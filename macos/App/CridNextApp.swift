@@ -88,8 +88,10 @@ private struct TimetableWindow: View {
                 }
             } else if let timetable = library.active, let engine = library.engine {
                 WeekBoard(timetable: timetable, engine: engine, viewingDate: library.viewingDate,
-                          today: library.today, previous: { library.moveWeek(by: -1) },
+                          today: library.today, navigationRequest: library.weekNavigationRequest,
+                          previous: { library.moveWeek(by: -1) },
                           goToToday: library.showToday, next: { library.moveWeek(by: 1) },
+                          viewScrolledWeek: library.viewScrolledWeek,
                           editCourse: { library.sheet = .course($0) })
             } else {
                 welcomeView

@@ -2,6 +2,11 @@ import Foundation
 import Observation
 import WidgetKit
 
+struct WeekNavigationRequest: Equatable {
+    let date: Date
+    let sequence: UInt
+}
+
 @MainActor
 @Observable
 final class TimetableLibrary {
@@ -10,7 +15,8 @@ final class TimetableLibrary {
     private(set) var engine: ScheduleEngine?
     private(set) var storageIssue: String?
     private(set) var today = Date()
-    var viewingDate = Date()
+    private(set) var weekNavigationRequest: WeekNavigationRequest?
+    private(set) var viewingDate = Date()
     var sheet: EditorSheet?
     var error: String?
     var showingImporter = false
@@ -37,26 +43,37 @@ final class TimetableLibrary {
     func refreshDay() {
         let now = Date()
         let calendar = engine?.calendar ?? Calendar(identifier: .gregorian)
-        let wasViewingToday = calendar.isDate(viewingDate, inSameDayAs: today)
+        let wasViewingToday = ScheduleDate.weekStart(containing: viewingDate, calendar: calendar)
+            == ScheduleDate.weekStart(containing: today, calendar: calendar)
         let timeZoneChanged = calendar.timeZone != TimeZone.current
         if timeZoneChanged, let active {
             engine = ScheduleEngine(timetable: active)
         }
         if timeZoneChanged || !calendar.isDate(today, inSameDayAs: now) {
             today = now
-            if wasViewingToday { viewingDate = now }
+            if wasViewingToday { navigate(to: now) }
         }
     }
 
     func showToday() {
         today = Date()
-        viewingDate = today
+        navigate(to: today)
     }
 
     func moveWeek(by amount: Int) {
-        guard let engine,
+        guard amount != 0, let engine,
               let next = engine.calendar.date(byAdding: .day, value: amount * 7, to: viewingDate) else { return }
-        viewingDate = next
+        navigate(to: next)
+    }
+
+    func viewScrolledWeek(_ week: Date) {
+        guard let engine, engine.weekStart(containing: viewingDate) != week else { return }
+        viewingDate = week
+    }
+
+    private func navigate(to date: Date) {
+        viewingDate = date
+        weekNavigationRequest = WeekNavigationRequest(date: date, sequence: (weekNavigationRequest?.sequence ?? 0) &+ 1)
     }
 
     func createTimetable() {
@@ -144,7 +161,7 @@ final class TimetableLibrary {
             showToday()
             if let engine, engine.weekNumber(on: today) == nil, let active,
                let start = ScheduleDate.parse(active.term.startDate, calendar: engine.calendar) {
-                viewingDate = start
+                navigate(to: start)
             }
         }
     }

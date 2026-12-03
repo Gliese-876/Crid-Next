@@ -74,6 +74,10 @@ private func drawIcon(size: Int) -> Data? {
                     from: CGPoint(x: 340, y: 93), to: CGPoint(x: 615, y: 925))
     canvas.stroke(plate, color: color(0x15315A, opacity: 0.1), width: 1.6)
 
+    // Center the layered calendar as a single mark within the tile.
+    context.saveGState()
+    context.translateBy(x: -14, y: -5)
+
     let rear = rounded(CGRect(x: 284, y: 241, width: 540, height: 496), radius: 83)
     canvas.layer(rear, fillColor: color(0x2668BC), shadow: color(0x153768, opacity: 0.13),
                  offset: 8 * scale, blur: 12 * scale)
@@ -96,11 +100,11 @@ private func drawIcon(size: Int) -> Data? {
     canvas.stroke(paper, color: color(0x81ADDF, opacity: 0.24), width: 2)
 
     for x in [CGFloat(345), 617] {
-        let ring = rounded(CGRect(x: x, y: 218, width: 62, height: 123), radius: 28)
+        let ring = rounded(CGRect(x: x, y: 237, width: 62, height: 104), radius: 28)
         canvas.layer(ring, fillColor: color(0x488BDE), shadow: color(0x14366D, opacity: 0.25),
                      offset: 5 * scale, blur: 6 * scale)
         canvas.gradient(ring, colors: [0x9ACDFB, 0x478BDF],
-                        from: CGPoint(x: x, y: 218), to: CGPoint(x: x + 62, y: 341))
+                        from: CGPoint(x: x, y: 237), to: CGPoint(x: x + 62, y: 341))
     }
 
     let lightBlue: [UInt32] = [0xA1D5FD, 0x6AA9EF]
@@ -112,6 +116,7 @@ private func drawIcon(size: Int) -> Data? {
     canvas.course(CGRect(x: 627, y: 455, width: 112, height: 146), colors: mediumBlue)
     canvas.course(CGRect(x: 627, y: 637, width: 112, height: 78), colors: lightBlue)
 
+    context.restoreGState()
     guard let image = context.makeImage() else { return nil }
     return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
 }

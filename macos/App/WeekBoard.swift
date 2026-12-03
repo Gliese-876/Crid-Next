@@ -6,9 +6,11 @@ struct WeekBoard: View {
     let engine: ScheduleEngine
     let viewingDate: Date
     let today: Date
+    let navigationRequest: WeekNavigationRequest?
     let previous: () -> Void
     let goToToday: () -> Void
     let next: () -> Void
+    let viewScrolledWeek: (Date) -> Void
     let editCourse: (Int) -> Void
 
     @State private var openedDay: Date?
@@ -17,16 +19,33 @@ struct WeekBoard: View {
 
     var body: some View {
         let first = engine.weekStart(containing: viewingDate)
-        let days = (0..<7).compactMap { offset -> BoardDay? in
-            guard let date = engine.calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
-            return BoardDay(date: date, week: engine.weekNumber(on: date),
-                            isToday: engine.calendar.isDate(date, inSameDayAs: today), lessons: engine.lessons(on: date))
-        }
         VStack(spacing: 0) {
-            heading(days)
+            heading(first)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
                 .padding(.bottom, 16)
+            WeekSheet(firstWeek: first, calendar: engine.calendar, request: navigationRequest,
+                      viewScrolledWeek: viewScrolledWeek) { weekStart in
+                weekPage(weekStart)
+            }
+            .id(WeekSheetIdentity(timetable: timetable.id, timeZone: engine.calendar.timeZone,
+                                  firstWeekday: engine.calendar.firstWeekday))
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: first) { openedDay = nil }
+        .onChange(of: timetable.id) { openedDay = nil }
+    }
+
+    private func dates(inWeekStarting first: Date) -> [Date] {
+        (0..<7).compactMap { engine.calendar.date(byAdding: .day, value: $0, to: first) }
+    }
+
+    private func weekPage(_ weekStart: Date) -> some View {
+        let days = dates(inWeekStarting: weekStart).map { date in
+            BoardDay(date: date, week: engine.weekNumber(on: date),
+                     isToday: engine.calendar.isDate(date, inSameDayAs: today), lessons: engine.lessons(on: date))
+        }
+        return VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Spacer().frame(width: axisWidth)
                 ForEach(days) { day in dayHeader(day) }
@@ -35,21 +54,15 @@ struct WeekBoard: View {
             Divider()
             timeline(days)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .background {
-            WeekSwipeView { offset in
-                if offset > 0 { next() }
-                else { previous() }
-            }
-            .accessibilityHidden(true)
-        }
-        .onChange(of: first) { openedDay = nil }
     }
 
-    private func heading(_ days: [BoardDay]) -> some View {
-        let week = days.compactMap(\.week).first
-        let first = days.first?.date ?? viewingDate
-        let last = days.last?.date ?? viewingDate
+    private let weekControlHeight: CGFloat = 28
+    private let weekControlInset: CGFloat = 3
+
+    private func heading(_ first: Date) -> some View {
+        let dates = dates(inWeekStarting: first)
+        let week = dates.lazy.compactMap { engine.weekNumber(on: $0) }.first
+        let last = dates.last ?? first
         return HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
                 Group {
@@ -67,26 +80,28 @@ struct WeekBoard: View {
                 Button(action: goToToday) {
                     Text("Today")
                         .font(.callout.weight(.medium))
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 8)
+                        .frame(height: weekControlHeight)
+                        .padding(weekControlInset)
+                        .contentShape(Capsule())
+                        .glassEffect(.regular, in: .capsule)
                 }
                 .help("Go to Today")
-                .buttonStyle(.glass)
-                .controlSize(.large)
                 HStack(spacing: 2) {
                     weekArrow("chevron.left", title: "Previous Week", action: previous)
                     weekArrow("chevron.right", title: "Next Week", action: next)
                 }
-                .padding(3)
-                .buttonStyle(.plain)
+                .padding(weekControlInset)
                 .glassEffect(.regular, in: .capsule)
             }
+            .buttonStyle(.plain)
         }
     }
 
     private func weekArrow(_ symbol: String, title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .frame(width: 34, height: 28)
+                .frame(width: 34, height: weekControlHeight)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(Text(title))
@@ -131,7 +146,7 @@ struct WeekBoard: View {
         return GeometryReader { viewport in
             let scale = max(0.73, (viewport.size.height - 2 * topPadding) / CGFloat(end - start))
             let height = CGFloat(end - start) * scale + 2 * topPadding
-            ScrollView {
+            ScrollView(.vertical) {
                 HStack(spacing: 0) {
                     hourLabels(from: start, through: end, scale: scale)
                         .frame(width: axisWidth)
@@ -271,6 +286,121 @@ struct WeekBoard: View {
         }
         .padding(14)
         .frame(width: 290, alignment: .leading)
+    }
+}
+
+private struct WeekSheetIdentity: Hashable {
+    let timetable: UUID
+    let timeZone: TimeZone
+    let firstWeekday: Int
+}
+
+private struct WeekSheet<Page: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var windowCenter: Date
+    @State private var scrollWeek: Date?
+    @State private var scrollPhase: ScrollPhase = .idle
+    @State private var deferredWeek: Date?
+
+    let calendar: Calendar
+    let request: WeekNavigationRequest?
+    let viewScrolledWeek: (Date) -> Void
+    let page: (Date) -> Page
+    private let radius = 12
+
+    init(firstWeek: Date, calendar: Calendar, request: WeekNavigationRequest?,
+         viewScrolledWeek: @escaping (Date) -> Void, @ViewBuilder page: @escaping (Date) -> Page) {
+        _windowCenter = State(initialValue: firstWeek)
+        _scrollWeek = State(initialValue: firstWeek)
+        self.calendar = calendar
+        self.request = request
+        self.viewScrolledWeek = viewScrolledWeek
+        self.page = page
+    }
+
+    var body: some View {
+        GeometryReader { viewport in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach((-radius...radius).compactMap { week(offsetBy: $0, from: windowCenter) }, id: \.self) { date in
+                        page(date)
+                            .frame(width: viewport.size.width, height: viewport.size.height)
+                            .id(date)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden, axes: .horizontal)
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $scrollWeek, anchor: .center)
+            .defaultScrollAnchor(.center, for: .initialOffset)
+            .onChange(of: request) { _, request in
+                guard let request else { return }
+                let target = ScheduleDate.weekStart(containing: request.date, calendar: calendar)
+                if scrollPhase == .idle || scrollPhase == .animating {
+                    move(to: target)
+                } else {
+                    deferredWeek = target
+                }
+            }
+            .onScrollPhaseChange { _, phase in
+                scrollPhase = phase
+                guard phase == .idle else { return }
+                if let target = deferredWeek {
+                    deferredWeek = nil
+                    move(to: target)
+                } else {
+                    settle()
+                }
+            }
+            .onChange(of: scrollWeek) {
+                // The final target may arrive just after the idle phase callback.
+                if scrollPhase == .idle, deferredWeek == nil { settle() }
+            }
+        }
+    }
+
+    private func move(to target: Date) {
+        guard scrollWeek != target else { return }
+        let targetIsLoaded = contains(target, radius: radius)
+        let isAdjacent = scrollWeek.map { date in
+            week(offsetBy: -1, from: date) == target || week(offsetBy: 1, from: date) == target
+        } ?? false
+        if !reduceMotion, targetIsLoaded, isAdjacent {
+            withAnimation(.easeInOut(duration: 0.23)) { scrollWeek = target }
+        } else {
+            withoutAnimation {
+                if !targetIsLoaded { windowCenter = target }
+                scrollWeek = target
+            }
+        }
+    }
+
+    private func settle() {
+        guard let scrollWeek else { return }
+        viewScrolledWeek(scrollWeek)
+        // Replenish nearby pages only after native motion has stopped, keeping stable date IDs.
+        if !contains(scrollWeek, radius: radius - 3) {
+            withoutAnimation { windowCenter = scrollWeek }
+        }
+    }
+
+    private func contains(_ date: Date, radius: Int) -> Bool {
+        guard let first = week(offsetBy: -radius, from: windowCenter),
+              let last = week(offsetBy: radius, from: windowCenter) else { return false }
+        return (first...last).contains(date)
+    }
+
+    private func week(offsetBy offset: Int, from date: Date) -> Date? {
+        calendar.date(byAdding: .day, value: offset * 7, to: date).map {
+            ScheduleDate.weekStart(containing: $0, calendar: calendar)
+        }
+    }
+
+    private func withoutAnimation(_ update: () -> Void) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, update)
     }
 }
 

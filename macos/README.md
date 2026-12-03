@@ -22,7 +22,7 @@ xcodebuild -project macos/CridNext.xcodeproj -scheme CridNext \
   DEVELOPMENT_TEAM=YOUR_TEAM_ID build
 ```
 
-签名构建位于 `macos/build/xcode/Build/Products/Release/Crid Next.app`。打开一次应用，在桌面选择「编辑小组件」，搜索「Crid Next」。大号和超大号「周课表」显示七天。课量超出桌面空间时，卡片末尾会标出剩余节数，点进应用可以查看全部。macOS 的 Liquid Glass 外观由系统管理，组件跟随系统全彩、Clear 或 Tinted 渲染。
+签名构建位于 `macos/build/xcode/Build/Products/Release/Crid Next.app`。打开一次应用，在桌面选择「编辑小组件」，搜索「Crid Next」即可预览当前课表。大号和超大号「周课表」显示七天。课量超出桌面空间时，卡片末尾会标出剩余节数，点进应用可以查看全部。macOS 的 Liquid Glass 外观由系统管理，组件跟随系统全彩、Clear 或 Tinted 渲染。
 
 只有 Command Line Tools 时，可以从仓库根目录运行下面的命令，生成用于本机试用的 `macos/build/local/Crid Next.app`。此构建按当前用户的路径签名，主程序将桌面小组件所需的本地快照写入「资源库」的 Application Support 目录。团队签名的构建通过 App Group 共享课表。
 

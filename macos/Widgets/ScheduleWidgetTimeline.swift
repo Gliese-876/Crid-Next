@@ -91,20 +91,18 @@ struct ScheduleWidgetTimeline: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ScheduleWidgetEntry) -> Void) {
-        if context.isPreview {
-            completion(.sample(for: mode))
-            return
-        }
         let now = Date()
         do {
             guard let timetable = try TimetableStorage.loadActive() else {
-                completion(ScheduleWidgetEntry(date: now, content: .missingTimetable))
+                completion(context.isPreview ? .sample(for: mode, at: now)
+                           : ScheduleWidgetEntry(date: now, content: .missingTimetable))
                 return
             }
             let schedule = WidgetSchedule(timetable: timetable)
             completion(schedule.snapshot(for: mode, at: now))
         } catch {
-            completion(ScheduleWidgetEntry(date: now, content: .unavailable))
+            completion(context.isPreview ? .sample(for: mode, at: now)
+                       : ScheduleWidgetEntry(date: now, content: .unavailable))
         }
     }
 

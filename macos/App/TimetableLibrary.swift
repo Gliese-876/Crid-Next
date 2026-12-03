@@ -179,7 +179,11 @@ final class TimetableLibrary {
     private func updateWidgets(using storage: TimetableStorage, forceReload: Bool = true) {
         do {
             let published = try storage.publishLocalWidgetSnapshot()
-            if forceReload || published { WidgetCenter.shared.reloadAllTimelines() }
+            let defaults = UserDefaults.standard
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+            let buildChanged = build != defaults.string(forKey: "lastWidgetReloadBuild")
+            if forceReload || published || buildChanged { WidgetCenter.shared.reloadAllTimelines() }
+            if buildChanged { defaults.set(build, forKey: "lastWidgetReloadBuild") }
         } catch {
             self.error = String(localized: "Unable to update desktop widgets. Reopen Crid Next to try again.")
         }

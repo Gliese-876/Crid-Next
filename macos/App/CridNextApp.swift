@@ -97,6 +97,7 @@ private struct TimetableWindow: View {
                 welcomeView
             }
         }
+        .navigationTitle(library.active?.plan.name ?? "Crid Next")
         .toolbar {
             ToolbarItem(placement: .navigation) { timetableMenu }
             ToolbarItemGroup(placement: .primaryAction) {

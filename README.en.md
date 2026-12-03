@@ -17,6 +17,12 @@ The app supports timetable imports from both campuses' academic portals. Student
 
 [Changelog](CHANGELOG.md)
 
+## macOS
+
+See all seven days in a native SwiftUI timetable, click a class to edit it, or add the Week, Today, and Next Class widgets to your desktop. The app stores its data on your Mac and exchanges Crid Next JSON v1 timetables with Android.
+
+The macOS project targets macOS 27 for testing and supports macOS 26 and later. [Build, import, and widget setup](macos/README.md)
+
 ## Built around campus life
 
 ### Clear to read, natural to use

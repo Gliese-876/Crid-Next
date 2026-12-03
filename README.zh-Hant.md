@@ -17,6 +17,12 @@ Crid Next 是一款面向**北京師範大學北京校區與珠海校區**學生
 
 [更新紀錄](CHANGELOG.md)
 
+## macOS 版
+
+在 Mac 上用七天週課表查看整週安排，點選課程即可編輯，也可以在桌面放置「週課表」「今日課程」和「下一堂課」小工具。Mac 版使用 SwiftUI 和 WidgetKit，可與 Android 透過 Crid Next JSON v1 交換課表。課表儲存在本機，日常查看和編輯可離線完成。
+
+Mac 版以 macOS 27 為主要測試平台，最低支援 macOS 26，可從獨立專案建置。[macOS 建置、匯入與小工具說明](macos/README.md)
+
 ## 為真實的校園日常而做
 
 ### 看著清爽，用著順手

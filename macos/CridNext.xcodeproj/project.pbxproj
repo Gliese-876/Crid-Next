@@ -1,0 +1,363 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		C11000000000000000000001 /* CridNextWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C11000000000000000000003 /* CridNextWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		C11000000000000000000029 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C1100000000000000000002A /* LICENSE */; };
+		C1100000000000000000002B /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = C1100000000000000000002C /* AppIcon.icns */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C11000000000000000000018 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C11000000000000000000019 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C11000000000000000000017;
+			remoteInfo = CridNextWidgets;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C11000000000000000000015 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C11000000000000000000001 /* CridNextWidgets.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		C11000000000000000000002 /* Crid Next.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Crid Next.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		C11000000000000000000003 /* CridNextWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = CridNextWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C11000000000000000000004 /* CridNext.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = CridNext.xcconfig; sourceTree = "<group>"; };
+		C11000000000000000000005 /* AppInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = AppInfo.plist; sourceTree = "<group>"; };
+		C11000000000000000000006 /* WidgetsInfo.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = WidgetsInfo.plist; sourceTree = "<group>"; };
+		C11000000000000000000007 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+		C11000000000000000000008 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
+		C1100000000000000000002A /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; name = LICENSE; path = ../LICENSE; sourceTree = SOURCE_ROOT; };
+		C1100000000000000000002C /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		C11000000000000000000009 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {};
+			explicitFolders = ();
+			path = App;
+			sourceTree = "<group>";
+		};
+		C1100000000000000000000A /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {};
+			explicitFolders = ();
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		C1100000000000000000000B /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {};
+			explicitFolders = ();
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		C1100000000000000000000C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C1100000000000000000000D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		C1100000000000000000000E = {
+			isa = PBXGroup;
+			children = (
+				C11000000000000000000009 /* App */,
+				C1100000000000000000000A /* Shared */,
+				C1100000000000000000000B /* Widgets */,
+				C1100000000000000000000F /* Configuration */,
+				C1100000000000000000002A /* LICENSE */,
+				C11000000000000000000010 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C1100000000000000000000F /* Configuration */ = {
+			isa = PBXGroup;
+			children = (
+				C11000000000000000000004 /* CridNext.xcconfig */,
+				C11000000000000000000005 /* AppInfo.plist */,
+				C1100000000000000000002C /* AppIcon.icns */,
+				C11000000000000000000006 /* WidgetsInfo.plist */,
+				C11000000000000000000007 /* App.entitlements */,
+				C11000000000000000000008 /* Widgets.entitlements */,
+			);
+			path = Configuration;
+			sourceTree = "<group>";
+		};
+		C11000000000000000000010 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C11000000000000000000002 /* Crid Next.app */,
+				C11000000000000000000003 /* CridNextWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C11000000000000000000016 /* CridNext */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C11000000000000000000021 /* Build configuration list for PBXNativeTarget "CridNext" */;
+			buildPhases = (
+				C11000000000000000000011 /* Sources */,
+				C1100000000000000000000C /* Frameworks */,
+				C11000000000000000000013 /* Resources */,
+				C11000000000000000000015 /* Embed App Extensions */,
+			);
+			buildRules = ();
+			dependencies = (
+				C1100000000000000000001A /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				C11000000000000000000009 /* App */,
+				C1100000000000000000000A /* Shared */,
+			);
+			name = CridNext;
+			productName = "Crid Next";
+			productReference = C11000000000000000000002 /* Crid Next.app */;
+			productType = "com.apple.product-type.application";
+		};
+		C11000000000000000000017 /* CridNextWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C11000000000000000000022 /* Build configuration list for PBXNativeTarget "CridNextWidgets" */;
+			buildPhases = (
+				C11000000000000000000012 /* Sources */,
+				C1100000000000000000000D /* Frameworks */,
+				C11000000000000000000014 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				C1100000000000000000000A /* Shared */,
+				C1100000000000000000000B /* Widgets */,
+			);
+			name = CridNextWidgets;
+			productName = CridNextWidgets;
+			productReference = C11000000000000000000003 /* CridNextWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C11000000000000000000019 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 2700;
+				LastUpgradeCheck = 2700;
+				TargetAttributes = {
+					C11000000000000000000016 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					C11000000000000000000017 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = C11000000000000000000020 /* Build configuration list for PBXProject "CridNext" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+				"zh-Hant",
+			);
+			mainGroup = C1100000000000000000000E;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C11000000000000000000010 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C11000000000000000000016 /* CridNext */,
+				C11000000000000000000017 /* CridNextWidgets */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		C11000000000000000000013 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C11000000000000000000029 /* LICENSE in Resources */,
+				C1100000000000000000002B /* AppIcon.icns in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11000000000000000000014 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C11000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		C1100000000000000000001A /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C11000000000000000000017 /* CridNextWidgets */;
+			targetProxy = C11000000000000000000018 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		C11000000000000000000023 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C11000000000000000000004 /* CridNext.xcconfig */;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		C11000000000000000000024 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = C11000000000000000000004 /* CridNext.xcconfig */;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			};
+			name = Release;
+		};
+		C11000000000000000000025 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Configuration/App.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				EXECUTABLE_NAME = CridNext;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Configuration/AppInfo.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = cn.crid.next.macos;
+				PRODUCT_MODULE_NAME = CridNext;
+				PRODUCT_NAME = "Crid Next";
+			};
+			name = Debug;
+		};
+		C11000000000000000000026 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Configuration/App.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				EXECUTABLE_NAME = CridNext;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Configuration/AppInfo.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = cn.crid.next.macos;
+				PRODUCT_MODULE_NAME = CridNext;
+				PRODUCT_NAME = "Crid Next";
+			};
+			name = Release;
+		};
+		C11000000000000000000027 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Configuration/Widgets.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Configuration/WidgetsInfo.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = cn.crid.next.macos.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		C11000000000000000000028 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Configuration/Widgets.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Configuration/WidgetsInfo.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = cn.crid.next.macos.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C11000000000000000000020 /* Build configuration list for PBXProject "CridNext" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C11000000000000000000023 /* Debug */,
+				C11000000000000000000024 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C11000000000000000000021 /* Build configuration list for PBXNativeTarget "CridNext" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C11000000000000000000025 /* Debug */,
+				C11000000000000000000026 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C11000000000000000000022 /* Build configuration list for PBXNativeTarget "CridNextWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C11000000000000000000027 /* Debug */,
+				C11000000000000000000028 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C11000000000000000000019 /* Project object */;
+}

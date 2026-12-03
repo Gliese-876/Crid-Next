@@ -1,0 +1,21 @@
+// swift-tools-version: 6.0
+import Foundation
+import PackageDescription
+
+let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+let buildDirectories = ["build", "DerivedData"].filter {
+    FileManager.default.fileExists(atPath: directory.appending(path: $0).path)
+}
+
+let package = Package(
+    name: "CridNextCoreChecks",
+    platforms: [.macOS(.v13)],
+    targets: [
+        .executableTarget(
+            name: "CridNextCoreChecks",
+            path: ".",
+            exclude: ["App", "Widgets", "Configuration", "CridNext.xcodeproj", "scripts", "README.md"] + buildDirectories,
+            sources: ["Shared", "Tests"]
+        )
+    ]
+)

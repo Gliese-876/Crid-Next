@@ -330,6 +330,7 @@ private struct WeekSheet<Page: View>: View {
                 }
                 .scrollTargetLayout()
             }
+            .background { WeekTrackpadDamping().allowsHitTesting(false).accessibilityHidden(true) }
             .scrollIndicators(.hidden, axes: .horizontal)
             .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne, anchor: .center))
             .scrollPosition(id: $scrollWeek, anchor: .center)

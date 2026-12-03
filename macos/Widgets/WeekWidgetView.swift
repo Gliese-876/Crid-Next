@@ -95,7 +95,7 @@ private struct WeekDayColumn: View {
                     .accessibilityLabel(Text("No classes"))
             } else {
                 let shown = day.classCount > layout.capacity ? layout.capacity - 1 : layout.capacity
-                let visible = visibleClasses(maximum: shown)
+                let visible = isToday ? day.visibleClasses(maximum: shown, at: now) : Array(day.classes.prefix(shown))
                 ForEach(visible) { lesson in
                     classCard(lesson, isInClass: lesson.isInClass(at: now))
                 }
@@ -139,17 +139,6 @@ private struct WeekDayColumn: View {
         .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month().day()))
         .accessibilityAddTraits(.isHeader)
         .accessibilityAddTraits(isToday ? .isSelected : [])
-    }
-
-    private func visibleClasses(maximum: Int) -> [WidgetClass] {
-        guard isToday, day.classes.count > maximum else { return Array(day.classes.prefix(maximum)) }
-        let indices = day.classes.indices
-        var selected = Set(indices.lazy.filter { day.classes[$0].isInClass(at: now) }.prefix(maximum))
-        for index in indices {
-            if selected.count == maximum { break }
-            selected.insert(index)
-        }
-        return selected.sorted().map { day.classes[$0] }
     }
 
     private func classCard(_ lesson: WidgetClass, isInClass: Bool) -> some View {

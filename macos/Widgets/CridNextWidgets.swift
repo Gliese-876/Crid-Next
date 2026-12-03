@@ -82,7 +82,7 @@ struct ScheduleWidgetView: View {
         case .week(let week):
             WeekWidgetView(week: week, now: entry.date)
         case .today(let day):
-            TodayWidgetView(day: day)
+            TodayWidgetView(day: day, now: entry.date)
         case .next(let state):
             NextClassWidgetView(state: state)
         case .missingTimetable:
@@ -127,11 +127,12 @@ struct WidgetCourseCard<Details: View>: View {
     var body: some View {
         let swatch = lesson.swatch
         let tint = mode == .fullColor ? swatch : Color.primary
-        let backgroundOpacity = isInClass ? 0.32 : (contrast == .increased ? 0.22 : 0.12)
+        let shape = RoundedRectangle(cornerRadius: 4)
+        let backgroundOpacity = isInClass ? 0.44 : (contrast == .increased ? 0.22 : 0.12)
         HStack(spacing: 3) {
             Capsule()
                 .fill(tint.opacity(mode == .fullColor ? 1 : 0.72))
-                .frame(width: isInClass ? 3 : 2)
+                .frame(width: isInClass ? 4 : 2)
                 .widgetAccentable()
                 .accessibilityHidden(true)
             details()
@@ -139,11 +140,14 @@ struct WidgetCourseCard<Details: View>: View {
         }
         .padding(.horizontal, inset)
         .padding(.vertical, verticalInset)
-        .background(tint.opacity(backgroundOpacity), in: .rect(cornerRadius: 4))
+        .background {
+            shape.fill(tint.opacity(backgroundOpacity))
+                .overlay { if isInClass { shape.fill(Color.primary.opacity(0.12)) } }
+        }
         .overlay {
             if isInClass {
-                RoundedRectangle(cornerRadius: 4)
-                    .strokeBorder(Color.primary.opacity(0.78), lineWidth: 1)
+                shape
+                    .strokeBorder(Color.primary.opacity(0.92), lineWidth: 1.5)
                     .widgetAccentable()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

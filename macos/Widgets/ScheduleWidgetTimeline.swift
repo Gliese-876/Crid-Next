@@ -44,6 +44,16 @@ struct WidgetDay: Identifiable {
     let classCount: Int
 
     var id: Date { date }
+
+    func visibleClasses(maximum: Int, at now: Date) -> [WidgetClass] {
+        guard classes.count > maximum else { return classes }
+        var selected = Set(classes.indices.lazy.filter { classes[$0].isInClass(at: now) }.prefix(maximum))
+        for index in classes.indices {
+            if selected.count == maximum { break }
+            selected.insert(index)
+        }
+        return selected.sorted().map { classes[$0] }
+    }
 }
 
 struct WidgetWeek {
@@ -153,16 +163,16 @@ struct WidgetSchedule {
         }
     }
 
-    private func day(_ date: Date, displayLimit: Int = 24) -> WidgetDay {
+    private func day(_ date: Date) -> WidgetDay {
         let all = engine.lessons(on: date)
-        return WidgetDay(date: date, classes: all.prefix(displayLimit).map(WidgetClass.init), classCount: all.count)
+        return WidgetDay(date: date, classes: all.map(WidgetClass.init), classCount: all.count)
     }
 
     private func week(starting start: Date) -> WidgetWeek {
         let days = (0..<7).compactMap { addingDays($0, to: start) }
         let number = days.lazy.compactMap { engine.weekNumber(on: $0) }.first
         // Keep every lightweight weekly record so a running lesson can take a visible slot on a packed day.
-        return WidgetWeek(name: name, number: number, days: days.map { day($0, displayLimit: .max) })
+        return WidgetWeek(name: name, number: number, days: days.map(day))
     }
 
     private func weekTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {
@@ -180,13 +190,17 @@ struct WidgetSchedule {
     }
 
     private func todayTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {
-        let today = engine.calendar.startOfDay(for: now)
-        let entries = (0...2).compactMap { offset -> ScheduleWidgetEntry? in
-            guard let date = addingDays(offset, to: today) else { return nil }
-            return ScheduleWidgetEntry(date: offset == 0 ? now : date, content: .today(day(date)))
+        guard let window = boundaryWindow(at: now) else {
+            return Timeline(entries: [snapshot(for: .today, at: now)], policy: .never)
         }
-        let reload = addingDays(2, to: today)
-        return Timeline(entries: entries, policy: reload.map { .after($0) } ?? .never)
+        var days: [Date: WidgetDay] = [:]
+        let entries = window.entryDates.map { date in
+            let start = engine.calendar.startOfDay(for: date)
+            let schedule = days[start] ?? day(start)
+            days[start] = schedule
+            return ScheduleWidgetEntry(date: date, content: .today(schedule))
+        }
+        return Timeline(entries: entries, policy: .after(window.reload))
     }
 
     private func nextTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {

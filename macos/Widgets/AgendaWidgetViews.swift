@@ -3,6 +3,7 @@ import WidgetKit
 
 struct TodayWidgetView: View {
     let day: WidgetDay
+    let now: Date
 
     var body: some View {
         if day.classCount == 0 {
@@ -15,6 +16,14 @@ struct TodayWidgetView: View {
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 5)
+                    if day.classes.contains(where: { $0.isInClass(at: now) }) {
+                        Text("In Class")
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.primary.opacity(0.16), in: .capsule)
+                            .widgetAccentable()
+                    }
                     Text(day.date, format: .dateTime.month(.abbreviated).day())
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -23,8 +32,8 @@ struct TodayWidgetView: View {
                     let spacing: CGFloat = 4
                     let rows = max(1, Int((proxy.size.height + spacing) / (26 + spacing)))
                     let cells = min(2 * rows, day.classCount)
-                    let visibleCount = min(day.classes.count, day.classCount > cells ? cells - 1 : cells)
-                    let remaining = day.classCount - visibleCount
+                    let visible = day.visibleClasses(maximum: day.classCount > cells ? cells - 1 : cells, at: now)
+                    let remaining = day.classCount - visible.count
                     let rowsPerColumn = (cells + 1) / 2
                     let cellHeight = max(0, min(37, (proxy.size.height + spacing) / CGFloat(rowsPerColumn) - spacing))
                     HStack(alignment: .top, spacing: 6) {
@@ -32,9 +41,9 @@ struct TodayWidgetView: View {
                             VStack(spacing: spacing) {
                                 ForEach(0..<rowsPerColumn, id: \.self) { row in
                                     let index = column * rowsPerColumn + row
-                                    if index < visibleCount {
-                                        classCard(day.classes[index]).frame(height: cellHeight)
-                                    } else if index == visibleCount, remaining > 0 {
+                                    if visible.indices.contains(index) {
+                                        classCard(visible[index]).frame(height: cellHeight)
+                                    } else if index == visible.count, remaining > 0 {
                                         Text("\(remaining) more")
                                             .font(.caption.weight(.medium))
                                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,7 +62,7 @@ struct TodayWidgetView: View {
     }
 
     private func classCard(_ lesson: WidgetClass) -> some View {
-        WidgetCourseCard(lesson: lesson) {
+        WidgetCourseCard(lesson: lesson, isInClass: lesson.isInClass(at: now)) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: lesson.name)
                     .font(.system(size: 11, weight: .semibold))

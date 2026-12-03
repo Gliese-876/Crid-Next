@@ -97,9 +97,11 @@ private struct TimetableWindow: View {
                 welcomeView
             }
         }
-        .navigationTitle(library.active?.plan.name ?? "Crid Next")
         .toolbar {
-            ToolbarItem(placement: .navigation) { timetableMenu }
+            ToolbarItem(placement: .navigation) {
+                timetableMenu
+            }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarItemGroup(placement: .primaryAction) {
                 if library.active != nil {
                     Button {
@@ -115,7 +117,10 @@ private struct TimetableWindow: View {
                     }
                     .help("Add Course")
                 }
-                if library.storageIssue == nil { actionsMenu }
+            }
+            if library.storageIssue == nil {
+                ToolbarItem(placement: .primaryAction) { actionsMenu }
+                    .sharedBackgroundVisibility(.hidden)
             }
         }
         .fileImporter(isPresented: $library.showingImporter, allowedContentTypes: [.json]) { result in
@@ -166,7 +171,7 @@ private struct TimetableWindow: View {
     }
 
     private var timetableMenu: some View {
-        Menu {
+        GlassToolbarMenu {
             ForEach(library.index.timetables) { reference in
                 Button {
                     library.select(reference.id)
@@ -180,11 +185,14 @@ private struct TimetableWindow: View {
             Button("Import Timetable…") { library.showingImporter = true }
                 .disabled(library.readingImport)
         } label: {
-            if let timetable = library.active {
-                Label(timetable.plan.name, systemImage: "calendar")
-                    .lineLimit(1)
-            } else {
-                Label("Timetables", systemImage: "calendar")
+            HStack(spacing: 7) {
+                Image(systemName: "calendar").accessibilityHidden(true)
+                Group {
+                    if let timetable = library.active { Text(timetable.plan.name) }
+                    else { Text("Timetables") }
+                }
+                .lineLimit(1)
+                .frame(maxWidth: 190, alignment: .leading)
             }
         }
         .help("Switch Timetable")
@@ -192,7 +200,7 @@ private struct TimetableWindow: View {
     }
 
     private var actionsMenu: some View {
-        Menu {
+        GlassToolbarMenu {
             Button("Import Timetable…") { library.showingImporter = true }
                 .disabled(library.readingImport)
             Button("Export Timetable…", action: library.exportTimetable)
@@ -205,8 +213,9 @@ private struct TimetableWindow: View {
                 Button("Delete Timetable…", role: .destructive) { confirmDelete = true }
             }
         } label: {
-            Label("Timetable Actions", systemImage: "ellipsis.circle")
+            Image(systemName: "ellipsis.circle")
         }
+        .accessibilityLabel("Timetable Actions")
         .help("Timetable Actions")
     }
 
@@ -235,5 +244,20 @@ private struct TimetableWindow: View {
         let course = position.flatMap { timetable.plan.courses.indices.contains($0) ? timetable.plan.courses[$0] : nil }
         return CourseEditor(course: course, position: position, term: timetable.term, save: library.saveCourse,
                             remove: library.removeCourse)
+    }
+}
+
+private struct GlassToolbarMenu<Content: View, Label: View>: View {
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        Menu(content: content, label: label)
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .glassEffect(.regular, in: .capsule)
+            .padding(.horizontal, 4)
     }
 }

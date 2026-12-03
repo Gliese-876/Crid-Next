@@ -331,7 +331,7 @@ private struct WeekSheet<Page: View>: View {
                 .scrollTargetLayout()
             }
             .scrollIndicators(.hidden, axes: .horizontal)
-            .scrollTargetBehavior(.paging)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne, anchor: .center))
             .scrollPosition(id: $scrollWeek, anchor: .center)
             .defaultScrollAnchor(.center, for: .initialOffset)
             .onChange(of: request) { _, request in

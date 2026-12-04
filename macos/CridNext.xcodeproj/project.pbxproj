@@ -287,7 +287,7 @@
 				STRIP_INSTALLED_PRODUCT = YES;
 				STRIP_STYLE = "non-global";
 				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_LTO = YES_THIN;
+				"SWIFT_LTO[arch=arm64]" = YES_THIN;
 				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
 			};
 			name = Release;

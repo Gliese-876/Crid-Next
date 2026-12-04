@@ -67,7 +67,7 @@ swift run --package-path macos CridNextCoreChecks
 
 ### 安装包与内存
 
-Apple Silicon 本机签名构建包含主程序和 WidgetKit 扩展。两个版本使用同一 `ditto` ZIP 参数。图标保留原有七种像素尺寸，AppKit 在 1× 和 2× 下的 12 组图标绘制逐像素相同。Release 使用 Swift Thin LTO。
+Apple Silicon 本机签名构建包含主程序和 WidgetKit 扩展。两个版本使用同一 `ditto` ZIP 参数。图标保留原有七种像素尺寸，AppKit 在 1× 和 2× 下的 12 组图标绘制逐像素相同。Apple Silicon 的 Release 使用 Swift Thin LTO。
 
 | 指标 | 1.1.9 | 2.0.0 |
 | --- | ---: | ---: |

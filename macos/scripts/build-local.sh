@@ -23,7 +23,8 @@ setting() {
 
 minimum_os="$(setting MACOSX_DEPLOYMENT_TARGET)"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
-target="$(uname -m)-apple-macos$minimum_os"
+architecture="$(uname -m)"
+target="$architecture-apple-macos$minimum_os"
 swift_options=(
     -sdk "$sdk"
     -target "$target"
@@ -32,9 +33,11 @@ swift_options=(
     -parse-as-library
     -whole-module-optimization
     -Osize
-    -lto=llvm-thin
     -Xlinker -dead_strip
 )
+if [[ "$architecture" == arm64 ]]; then
+    swift_options+=(-lto=llvm-thin)
+fi
 
 compile_target() {
     local source_directory="$1" executable="$2" source

@@ -16,6 +16,7 @@ struct CoreChecks {
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
+            ("Light horizontal drags follow the native point deltas", checkLightSwipe),
             ("Fast swipes have the same bounded travel at 60 and 120 Hz", checkSwipeSpeed),
             ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
@@ -223,7 +224,7 @@ struct CoreChecks {
             let sign = -CGFloat(turn.rawValue)
             var gesture = WeekSwipeGesture()
             func deliver(_ sample: WeekSwipeGesture.Event) -> WeekSwipeGesture.Update {
-                gesture.update(sample, width: width, inside: true, canTurn: true)
+                gesture.update(sample, width: width, inside: true)
             }
 
             try expect(deliver(event(.began, at: 1)) == .passThrough, "A touch starts without moving the page")
@@ -235,16 +236,16 @@ struct CoreChecks {
             }
             let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
             guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
-            try expect(abs(longPosition * sign * width - 16.8) < 0.001,
+            try expect(abs(longPosition * sign * width - 24) < 0.001,
                        "A large packet cannot send the sheet straight to the neighboring page")
             try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
             let continued = deliver(event(.changed, sign * 9_000, at: 1.08))
             guard case .move(let continuedPosition) = continued else { throw CheckFailure("Expected more movement.") }
-            try expect(abs((continuedPosition - longPosition) * sign * width - 28) < 0.001,
+            try expect(abs((continuedPosition - longPosition) * sign * width - 40) < 0.001,
                        "A paused input stream cannot bank travel for the next event")
             let reversal = deliver(event(.changed, -sign * 12, at: 1.095))
             guard case .move(let reversePosition) = reversal else { throw CheckFailure("Expected immediate reversal.") }
-            try expect(abs(reversePosition - (continuedPosition - sign * 9 / width)) < 0.0001,
+            try expect(abs(reversePosition - (continuedPosition - sign * 12 / width)) < 0.0001,
                        "A small reversal moves immediately even after a long outward pull")
             try expect(deliver(event(.ended, at: 1.11)) == .finish(turn), "Release commits the adjacent week once")
             try expect(deliver(event(.ended, at: 1.12)) == .passThrough, "A duplicate release cannot commit")
@@ -260,8 +261,8 @@ struct CoreChecks {
 
         var gesture = WeekSwipeGesture()
         func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat, _ y: CGFloat = 0, at time: TimeInterval,
-                  inside: Bool = true, enabled: Bool = true) -> WeekSwipeGesture.Update {
-            gesture.update(event(phase, x, y, at: time), width: width, inside: inside, canTurn: enabled)
+                  inside: Bool = true) -> WeekSwipeGesture.Update {
+            gesture.update(event(phase, x, y, at: time), width: width, inside: inside)
         }
 
         try expect(send(.began, 6, at: 10) != .passThrough, "A small horizontal gesture is tracked")
@@ -273,8 +274,6 @@ struct CoreChecks {
         try expect(send(.ended, 0, at: 12.2) == .passThrough, "Ending a vertical scroll leaves the week alone")
         try expect(send(.began, -200, at: 13, inside: false) == .passThrough, "A drag must start over the board")
         try expect(send(.changed, -500, at: 13.1) == .passThrough, "Entering the board cannot start an existing contact")
-        try expect(send(.began, -200, at: 14, enabled: false) == .consume, "A second contact cannot join a settling page")
-        try expect(send(.ended, 0, at: 14.5) == .consume, "The blocked contact stays blocked after the animation")
         _ = send(.began, -600, at: 15)
         gesture.interrupt()
         try expect(send(.ended, 0, at: 15.1) == .passThrough, "A navigation button supersedes a held drag")
@@ -284,18 +283,6 @@ struct CoreChecks {
             try expect(send(.wheel, 50, at: 16 + 0.1 * Double(i)) == .consume, "A wheel burst does not repeat")
         }
         try expect(send(.wheel, -70, at: 18) == .finish(.next), "A separate wheel burst can turn again")
-
-        _ = send(.began, -700, at: 19)
-        gesture.resumeDisplayAfterLanding()
-        guard case .move(let resumedPosition) = send(.changed, -24, at: 19.1) else {
-            throw CheckFailure("Expected the held contact to resume with its new movement.")
-        }
-        try expect(abs(resumedPosition - (-18 / width)) < 0.0001, "A new view starts from the last visible position")
-        try expect(send(.ended, 0, at: 19.2) == .finish(.next), "Release still respects the held gesture direction")
-        _ = send(.began, -700, at: 20)
-        gesture.resumeDisplayAfterLanding()
-        _ = send(.changed, 24, at: 20.1)
-        try expect(send(.ended, 0, at: 20.2) == .finish(nil), "A reversal clears the unrevealed movement")
 
         var native = WeekSwipeGesture()
         var nativeTime: CGEventTimestamp = 1_000_000_000
@@ -308,16 +295,88 @@ struct CoreChecks {
             nativeTime += 8_333_333
             scroll.timestamp = nativeTime
             let sample = WeekSwipeGesture.Event(scroll: try unwrap(NSEvent(cgEvent: scroll)))
-            return native.update(sample, width: width, inside: true, canTurn: true)
+            return native.update(sample, width: width, inside: true)
         }
         try expect(receive(-2_000) == .passThrough, "An unphased precise event cannot start a page turn")
         try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
         let nativeDrag = try receive(-2_000, phase: 2)
         guard case .move(let nativePosition) = nativeDrag else { throw CheckFailure("Expected a native drag.") }
-        try expect(abs(nativePosition * width + 14) < 0.001, "Use native event timestamps to limit displayed travel")
+        try expect(abs(nativePosition * width + 20) < 0.001, "Use native event timestamps to limit displayed travel")
         try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
         try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")
         try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")
+    }
+
+    private static func checkLightSwipe() throws {
+        for width: CGFloat in [725, 920, 1_120, 1_600] {
+            for turn in WeekTurn.allCases {
+                let sign = -CGFloat(turn.rawValue)
+                var gesture = WeekSwipeGesture()
+                func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat, y: CGFloat = 0,
+                          at time: TimeInterval) -> WeekSwipeGesture.Update {
+                    gesture.update(.init(phase: phase, x: sign * x, y: y, timestamp: time),
+                                   width: width, inside: true)
+                }
+                func expectOffset(_ update: WeekSwipeGesture.Update, _ points: CGFloat) throws {
+                    guard case .move(let position) = update else {
+                        throw CheckFailure("Expected motion from the native point delta.")
+                    }
+                    try expect(abs(position * width * sign - points) < 0.000_001,
+                               "A light drag follows every point in either direction")
+                }
+
+                _ = send(.began, 0, at: 0)
+                try expect(send(.changed, 0.5, at: 0.02) == .passThrough, "Sub-point noise can accumulate")
+                try expectOffset(send(.changed, 0.5, at: 0.04), 1)
+                try expectOffset(send(.changed, 10, at: 0.06), 11)
+                try expect(send(.ended, 0, at: 0.08) == .finish(nil), "An 11-point nudge returns to its week")
+
+                _ = send(.began, 0, at: 1)
+                try expectOffset(send(.changed, 12, at: 1.02), 12)
+                try expect(send(.ended, 0, at: 1.03) == .finish(turn), "A 12-point drag selects the adjacent week")
+
+                _ = send(.began, 0, at: 1.1)
+                for i in 1...12 {
+                    try expectOffset(send(.changed, 1, at: 1.1 + Double(i) / 60), CGFloat(i))
+                }
+                try expect(send(.ended, 0, at: 1.32) == .finish(turn), "Small samples reach the same 12-point boundary")
+
+                _ = send(.began, 1, y: 1, at: 2)
+                try expectOffset(send(.changed, 2, y: 0, at: 2.02), 3)
+                try expectOffset(send(.changed, -2, at: 2.04), 1)
+                try expect(send(.ended, 0, at: 2.06) == .finish(nil), "A brief direction change can return home")
+                _ = send(.began, 1, y: 1, at: 3)
+                try expect(send(.changed, 0, y: 6, at: 3.02) == .passThrough, "Vertical movement can claim a diagonal start")
+                try expect(send(.changed, 12, at: 3.04) == .passThrough, "Vertical scrolling stays with the timetable")
+                _ = send(.ended, 0, at: 3.06)
+
+                try expectOffset(send(.began, 1, at: 3.2), 1)
+                try expect(send(.changed, 0, y: 2, at: 3.22) == .passThrough, "Allow the first vertical movement through")
+                try expect(send(.changed, 2, y: 6, at: 3.24) == .yieldToVertical,
+                           "The timetable reclaims a vertical scroll after initial sideways jitter")
+                try expect(send(.changed, 4, y: 11, at: 3.26) == .passThrough, "Keep the vertical scroll after handing it back")
+                try expect(send(.changed, 5, y: 14, at: 3.28) == .passThrough, "Later horizontal noise cannot turn the week")
+                try expect(send(.ended, 0, at: 3.3) == .passThrough, "Releasing a vertical drag keeps the current week")
+                try expect(send(.momentum, 0, y: 18, at: 3.32) == .passThrough, "Vertical momentum stays in the timetable")
+
+                for hz in [60, 120] {
+                    for rate: CGFloat in [80, 240, 480, 720, 1_000] {
+                        let delta = rate / CGFloat(hz)
+                        let samples = hz / 5
+                        _ = send(.began, 0, at: 4)
+                        for i in 1...samples {
+                            let update = send(.changed, delta, at: 4 + Double(i) / Double(hz))
+                            if delta * CGFloat(i) >= 1 {
+                                try expectOffset(update, delta * CGFloat(i))
+                            }
+                        }
+                        try expectOffset(send(.changed, -delta, at: 4 + Double(samples + 1) / Double(hz)),
+                                         delta * CGFloat(samples - 1))
+                        _ = send(.ended, 0, at: 4.3)
+                    }
+                }
+            }
+        }
     }
 
     private static func checkSwipeSpeed() throws {
@@ -329,7 +388,7 @@ struct CoreChecks {
                         var drag = WeekSwipeGesture()
                         func send(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
                             drag.update(.init(phase: phase, x: sign * amount, y: 0, timestamp: time),
-                                        width: width, inside: true, canTurn: true)
+                                        width: width, inside: true)
                         }
                         _ = send(.began, 0, at: 0)
                         for sample in 1...(hz / 10) {
@@ -337,7 +396,7 @@ struct CoreChecks {
                             guard case .move(let position) = send(.changed, points, at: time) else {
                                 throw CheckFailure("Expected a rate-limited drag.")
                             }
-                            try expect(abs(position * sign * width - 840 * time) < 0.001,
+                            try expect(abs(position * sign * width - 1_200 * time) < 0.001,
                                        "Faster input gives the same position at the same elapsed time")
                             try expect(send(.changed, points, at: time) == .consume,
                                        "Coalesced packets with equal timestamps add no displacement")
@@ -349,7 +408,7 @@ struct CoreChecks {
                 var flick = WeekSwipeGesture()
                 func input(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
                     flick.update(.init(phase: phase, x: sign * amount, y: 0, timestamp: time),
-                                 width: width, inside: true, canTurn: true)
+                                 width: width, inside: true)
                 }
                 _ = input(.began, 0, at: 1)
                 try expect(input(.changed, 4_000, at: 1) == .consume, "A zero-time flick cannot jump visually")
@@ -372,13 +431,13 @@ struct CoreChecks {
                     func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat, elapsed: TimeInterval? = nil) -> WeekSwipeGesture.Update {
                         timestamp += elapsed ?? interval
                         return gesture.update(.init(phase: phase, x: sign * points, y: 0, timestamp: timestamp),
-                                              width: width, inside: true, canTurn: true)
+                                              width: width, inside: true)
                     }
                     _ = send(.began, 0)
                     var position: CGFloat = 0
                     let steps = Int(ceil(width / 12))
                     for _ in 0..<steps {
-                        guard case .move(let updated) = send(.changed, width / (0.75 * CGFloat(steps)), elapsed: 1.0 / 60) else {
+                        guard case .move(let updated) = send(.changed, width / CGFloat(steps), elapsed: 1.0 / 60) else {
                             throw CheckFailure("Expected movement towards the edge.")
                         }
                         position = updated
@@ -397,18 +456,18 @@ struct CoreChecks {
                 }
 
                 let tolerance: CGFloat = 0.000_001
-                try expect(abs(try stretch(after: [32], interval: 0.03) - 18) < tolerance,
+                try expect(abs(try stretch(after: [32], interval: 0.03) - 24) < tolerance,
                            "A pull below the limit has progressive resistance")
                 for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32, 4_000], [9_400]] {
                     for interval in [0.03, 0.15] {
-                        try expect(abs(try stretch(after: pulls, interval: interval) - 24) < tolerance,
-                                   "At and beyond 64 points, every release starts exactly 24 points from alignment")
+                        try expect(abs(try stretch(after: pulls, interval: interval) - 32) < tolerance,
+                                   "At and beyond 64 points, every release starts exactly 32 points from alignment")
                     }
                 }
                 let sustained = Array(repeating: CGFloat(400), count: 48)
-                try expect(abs(try stretch(after: sustained + [-8], interval: 0.01) - 18) < tolerance,
+                try expect(abs(try stretch(after: sustained + [-8], interval: 0.01) - 24) < tolerance,
                            "The first reverse movement after a sustained pull acts on the visible edge")
-                try expect(abs(try stretch(after: sustained + [-8, 100], interval: 0.01) - 24) < tolerance,
+                try expect(abs(try stretch(after: sustained + [-8, 100], interval: 0.01) - 32) < tolerance,
                            "Changing direction again restores the same maximum stretch")
             }
         }

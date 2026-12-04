@@ -104,7 +104,7 @@ JSON 文件只保存一个课表方案及其课程。学期日期、作息和个
 
 ## 从 Crid，到 Crid Next
 
-Crid Next 延续了 [Crid](https://github.com/Gliese-876/Crid) 的课表应用方向，由同一作者使用 Kotlin、Jetpack Compose 和 Material 3 从零重写为原生 Android 应用。原 Crid 基于 Flutter，保留 Apache-2.0 许可并已归档，供查阅历史实现；后续开发在 Crid Next 继续。
+Crid Next 延续了 [Crid](https://github.com/Gliese-876/Crid) 的课表应用方向，由 Gliese-876 使用 Kotlin、Jetpack Compose 和 Material 3 从零重写为原生 Android 应用。原 Crid 基于 Flutter，保留 Apache-2.0 许可并已归档，供查阅历史实现；后续开发在 Crid Next 继续。
 
 两个项目使用独立的数据格式。从原 Crid 转用 Crid Next 时，请重新导入教务课表，或按上述方法转换为 Crid Next JSON，并重新设置学期和作息。
 
@@ -114,11 +114,13 @@ Crid Next 延续了 [Crid](https://github.com/Gliese-876/Crid) 的课表应用�
 
 欢迎在 [GitHub Issues](https://github.com/Gliese-876/Crid-Next/issues) 反馈问题或提出建议。导入问题请附匿名课表、预期结果和应用版本；界面问题可附设备型号及截图。提交文件前请移除真实姓名、学号和隐藏元数据。[公开测试样例说明](tests/README.md)介绍了现有样例和检查方式。
 
-作者：[![Gliese-876](https://img.shields.io/badge/Gliese--876-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Gliese-876)
+### 共同作者
 
-特别鸣谢：
+- [![Gliese-876](https://img.shields.io/badge/Gliese--876-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Gliese-876) 开发 Android 版，维护 Crid Next。
+- [![方缘（Fangyuanz06）](https://img.shields.io/badge/%E6%96%B9%E7%BC%98%EF%BC%88Fangyuanz06%EF%BC%89-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Fangyuanz06) 开发 macOS 版和桌面小组件，也参与项目测试与改进。
 
-- [![方缘（Fangyuanz06）](https://img.shields.io/badge/%E6%96%B9%E7%BC%98%EF%BC%88Fangyuanz06%EF%BC%89-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Fangyuanz06)：协助测试和改进。
+### 特别鸣谢
+
 - [![ChiHuchen](https://img.shields.io/badge/ChiHuchen-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/ChiHuchen)：提供北京校区课表数据。
 
 也感谢参与反馈与贡献的每个人。

@@ -65,4 +65,6 @@ swift run --package-path macos CridNextCoreChecks
 
 主程序随最后一个窗口关闭而退出。WidgetKit 读取当前课表的本地数据，在日期或课程切换时更新。新建、改动或切换当前课表会通知 WidgetKit 刷新。
 
+macOS 版和桌面小组件由 Crid Next 共同作者方缘开发。[方缘的 GitHub 主页](https://github.com/Fangyuanz06)
+
 项目遵循仓库的 MIT 许可，构建的应用内附许可全文。[MIT 许可](../LICENSE)

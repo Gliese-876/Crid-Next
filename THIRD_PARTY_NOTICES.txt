@@ -20,7 +20,7 @@ Source accounts: Gliese-876, Fangyuanz06 and ChiHuchen.
 https://github.com/Gliese-876
 https://github.com/Fangyuanz06
 https://github.com/ChiHuchen
-Local copies identify the author and acknowledged contributors. Copyright and
+Local copies identify the project authors and acknowledged contributors. Copyright and
 other applicable rights belong to their respective rightsholders, who are not
 necessarily the account holders. Public availability is not an MIT, CC0 or other
 open license. These images are excluded from Crid Next's MIT grant. The recorded

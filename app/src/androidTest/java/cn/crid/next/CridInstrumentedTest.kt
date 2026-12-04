@@ -385,6 +385,9 @@ class CridInstrumentedTest {
         }
         compose.onNodeWithTag("about_content").performScrollToNode(hasTestTag("about_author"))
         compose.onNodeWithText("Gliese-876").assertExists()
+        compose.onNodeWithTag("about_content").performScrollToNode(hasTestTag("about_contributor_Fangyuanz06"))
+        compose.onNode(hasTestTag("about_contributor_Fangyuanz06") and hasAnyAncestor(hasTestTag("about_authors")))
+            .assertTextContains("方缘 (@Fangyuanz06)").assertHasClickAction()
         compose.onNodeWithTag("about_content").performScrollToNode(hasTestTag("about_license"))
         compose.onNodeWithTag("about_license").performClick()
         compose.onNodeWithTag("about_license_text").assertTextContains("Permission is hereby granted",substring=true)

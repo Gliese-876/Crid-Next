@@ -26,15 +26,6 @@ internal fun aboutPersonLabel(name: String, username: String, text: UiText): Str
 // Add one entry per person; the About page renders each entry with its own profile link.
 internal val aboutAcknowledgements = listOf(
     AboutAcknowledgement(
-        name = "方缘",
-        profileUrl = "https://github.com/Fangyuanz06",
-        username = "Fangyuanz06",
-        contributionZhCn = "协助测试和改进",
-        contributionEn = "Testing and improvements",
-        contributionZhTw = "協助測試和改進",
-        avatarResource = R.drawable.avatar_fangyuanz06,
-    ),
-    AboutAcknowledgement(
         name = "",
         profileUrl = "https://github.com/ChiHuchen",
         username = "ChiHuchen",

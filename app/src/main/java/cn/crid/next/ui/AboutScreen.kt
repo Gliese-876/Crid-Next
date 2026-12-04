@@ -106,11 +106,16 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
                     }
                 }
                 item {
-                    AboutSection(text.t("作者", "Author", "作者")) {
+                    AboutSection(text.t("共同作者", "Co-authors", "共同作者"), Modifier.testTag("about_authors")) {
                         AboutRow("author", aboutPersonLabel("Gliese-876", "Gliese-876", text),
-                            text.t("开发与维护", "Development and maintenance", "開發與維護"), "open",
+                            text.t("Android 开发与项目维护", "Android development and project maintenance", "Android 開發與專案維護"), "open",
                             onClick = { openLink(AboutProjectLinks.AUTHOR) }, modifier = Modifier.testTag("about_author"),
                             avatarResource = R.drawable.avatar_gliese_876)
+                        AboutDivider()
+                        AboutRow("author", aboutPersonLabel(text.t("方缘", "方缘", "方緣"), "Fangyuanz06", text),
+                            text.t("macOS 版与桌面小组件", "macOS app and desktop widgets", "macOS 版與桌面小工具"), "open",
+                            onClick = { openLink(AboutProjectLinks.MACOS_AUTHOR) }, modifier = Modifier.testTag("about_contributor_Fangyuanz06"),
+                            avatarResource = R.drawable.avatar_fangyuanz06)
                     }
                 }
                 item {

@@ -4,7 +4,7 @@ The Android GitHub and Gitee icon paths are from [Simple Icons](https://github.c
 
 README download, source and contributor links use hosted [Shields.io badges](https://shields.io/badges/static-badge), wrapped in standard Markdown links.
 
-The following GitHub avatars identify the author and acknowledged contributors. They were retrieved on 2026-10-06 and are stored locally so the app's credits work offline. The lossless WebP copies retain the supplied image pixels. These records identify the source accounts, not the copyright owners of the underlying artwork.
+The following GitHub avatars identify the project authors and acknowledged contributors. They were retrieved on 2026-10-06 and are stored locally so the app's credits work offline. The lossless WebP copies retain the supplied image pixels. These records identify the source accounts, not the copyright owners of the underlying artwork.
 
 Avatar copyrights and any applicable personality, privacy or other rights belong to their respective rightsholders. Public availability and use as a GitHub avatar do not establish an MIT, CC0 or other open license. These images are excluded from Crid Next's MIT grant, and the source records below contain no additional open-license permission from the image rightsholders. Reuse or redistribution requires an applicable authorization or other legal basis. See [Licensing scope](../../LICENSING.md).
 

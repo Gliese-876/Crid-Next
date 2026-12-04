@@ -104,7 +104,7 @@ Timetables are stored on your device, and file imports are processed locally. Wh
 
 ## From Crid to Crid Next
 
-Crid Next continues the timetable app idea behind [Crid](https://github.com/Gliese-876/Crid). The same author rewrote it from scratch as a native Android app using Kotlin, Jetpack Compose, and Material 3. The original Flutter-based Crid retains its Apache-2.0 license and is archived for reference. Development continues in Crid Next.
+Crid Next continues the timetable app idea behind [Crid](https://github.com/Gliese-876/Crid). Gliese-876 rewrote it from scratch as a native Android app using Kotlin, Jetpack Compose, and Material 3. The original Flutter-based Crid retains its Apache-2.0 license and is archived for reference. Development continues in Crid Next.
 
 The projects use separate data formats. When moving from the original Crid, import your campus timetable again or convert it to Crid Next JSON using the workflow above, then set up the semester and daily periods.
 
@@ -114,11 +114,13 @@ Crid Next is also an experiment in **vibe coding with frontier models**. Real ti
 
 Report problems or suggest improvements through [GitHub Issues](https://github.com/Gliese-876/Crid-Next/issues). For import problems, include an anonymized timetable, the expected result, and the app version. For interface problems, include your device model and a screenshot when useful. Remove real names, student IDs, and hidden metadata before submitting files. The [public fixture guide](tests/README.md) describes the existing examples and checks.
 
-Author: [![Gliese-876](https://img.shields.io/badge/Gliese--876-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Gliese-876)
+### Co-authors
 
-Special thanks:
+- [![Gliese-876](https://img.shields.io/badge/Gliese--876-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Gliese-876) developed the Android app and maintains Crid Next.
+- [![Fangyuanz06 (方缘)](https://img.shields.io/badge/Fangyuanz06%20%28%E6%96%B9%E7%BC%98%29-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Fangyuanz06) developed the macOS app and desktop widgets and helped test and improve Crid Next.
 
-- [![Fangyuanz06 (方缘)](https://img.shields.io/badge/Fangyuanz06%20%28%E6%96%B9%E7%BC%98%29-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Fangyuanz06) for testing and improvements.
+### Special thanks
+
 - [![ChiHuchen](https://img.shields.io/badge/ChiHuchen-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/ChiHuchen) for Beijing campus timetable data.
 
 Thanks to everyone who shares feedback or contributes.

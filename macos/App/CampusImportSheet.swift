@@ -10,7 +10,8 @@ struct CampusImportSheet: View {
     let importFile: (URL) -> Void
     let showError: (String) -> Void
 
-    private let beijing = URL(string: "https://ss.bnu.edu.cn/")!
+    // Open the HTTPS form of the CAS link supplied by the Beijing portal.
+    private let beijing = URL(string: "https://cas.bnu.edu.cn/cas/login?service=https%3A%2F%2Fss.bnu.edu.cn%2Fwww%2Fpublic%2Fhome%2Fcas-bnu")!
     private let zhuhai = URL(string: "https://jwxt.bnuzh.edu.cn/caslogin")!
 
     var body: some View {

@@ -56,24 +56,33 @@ private struct WeekStripPosition: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(WeekStripOffset(width: width, bounds: pager.offsetBounds(for: width), position: pager.offset))
+            .offset(x: pager.offset * width)
             .allowsHitTesting(pager.offset == 0 && !pager.isSettling)
     }
 }
 
-private struct WeekStripOffset: GeometryEffect {
-    let width: CGFloat
-    let bounds: ClosedRange<CGFloat>
-    var position: CGFloat
+/// Both parts of the rebound have zero velocity at the crest and at the final alignment.
+private struct WeekTurnAnimation: CustomAnimation {
+    let travelDuration: TimeInterval
+    let returnDuration: TimeInterval
+    let overshoot: Double
 
-    var animatableData: CGFloat {
-        get { position }
-        set { position = newValue }
+    init(distance: CGFloat, returningFromEdge: Bool) {
+        travelDuration = returningFromEdge ? 0.18 : 0.48
+        returnDuration = returningFromEdge ? 0.08 : 0.14
+        overshoot = min(0.045, (returningFromEdge ? 0.8 : 7) / distance)
     }
 
-    func effectValue(size: CGSize) -> ProjectionTransform {
-        let visiblePosition = min(bounds.upperBound, max(bounds.lowerBound, position))
-        return ProjectionTransform(CGAffineTransform(translationX: visiblePosition * width, y: 0))
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        guard time < travelDuration + returnDuration else { return nil }
+        let progress: Double
+        if time < travelDuration {
+            progress = (1 + overshoot) * UnitCurve.easeInOut.value(at: time / travelDuration)
+        } else {
+            let t = (time - travelDuration) / returnDuration
+            progress = 1 + overshoot * (1 - UnitCurve.easeInOut.value(at: t))
+        }
+        return value.scaled(by: progress)
     }
 }
 
@@ -98,7 +107,7 @@ private final class WeekPager {
     private(set) var offset: CGFloat = 0
 
     @ObservationIgnored private var swipe = WeekSwipeGesture()
-    @ObservationIgnored private var pendingWeek: Date?
+    @ObservationIgnored private var pending: (week: Date, swipeWidth: CGFloat?)?
 
     init(week: Date, calendar: Calendar) {
         self.week = week
@@ -113,23 +122,16 @@ private final class WeekPager {
         return [current]
     }
 
-    func offsetBounds(for width: CGFloat) -> ClosedRange<CGFloat> {
-        let edge = -CGFloat(neighbor?.column ?? 0) * (1 + WeekSwipeGesture.edgeStretchLimit(for: width))
-        return min(0, edge)...max(0, edge)
-    }
-
     func track(_ event: WeekSwipeGesture.Event, width: CGFloat, inside: Bool,
                reduceMotion: Bool, onLanding: @escaping (Date) -> Void) -> Bool {
-        switch swipe.update(event, width: width, inside: inside, canTurn: pendingWeek == nil) {
+        switch swipe.update(event, width: width, inside: inside, canTurn: pending == nil) {
         case .passThrough:
             return false
         case .consume:
             return true
         case .move(let position):
             if !isSettling, !reduceMotion, offset != position {
-                var transaction = Transaction()
-                transaction.tracksVelocity = abs(position) < 1
-                withTransaction(transaction) {
+                withTransaction(Transaction(animation: nil)) {
                     if position != 0 {
                         let side: WeekTurn = position > 0 ? .previous : .next
                         if neighbor?.column != side.rawValue, let date = date(offsetBy: side.rawValue, from: week) {
@@ -141,12 +143,13 @@ private final class WeekPager {
             }
         case .finish(let direction):
             if let animation {
-                if let direction, pendingWeek == nil {
-                    pendingWeek = date(offsetBy: direction.rawValue, from: animation.week)
+                if let direction, pending == nil, let target = date(offsetBy: direction.rawValue, from: animation.week) {
+                    pending = (target, width)
                 }
             } else {
                 let target = direction.flatMap { date(offsetBy: $0.rawValue, from: week) } ?? week
-                move(to: target, reduceMotion: reduceMotion, onLanding: onLanding)
+                move(to: target, swipeWidth: direction == nil ? nil : width,
+                     reduceMotion: reduceMotion, onLanding: onLanding)
             }
         }
         return true
@@ -156,10 +159,10 @@ private final class WeekPager {
         let target = ScheduleDate.weekStart(containing: date, calendar: calendar)
         swipe.interrupt()
         if isSettling {
-            pendingWeek = target
+            pending = (target, nil)
         } else if !reduceMotion, offset != 0, target != week, neighbor?.date != target {
             // Finish the visible drag before transitioning to a different destination.
-            pendingWeek = target
+            pending = (target, nil)
             move(to: week, reduceMotion: reduceMotion, onLanding: onLanding)
         } else {
             move(to: target, reduceMotion: reduceMotion, onLanding: onLanding)
@@ -168,13 +171,13 @@ private final class WeekPager {
 
     func stop() {
         swipe.interrupt()
-        pendingWeek = nil
+        pending = nil
         animation = nil
         offset = 0
         neighbor = nil
     }
 
-    private func move(to target: Date, reduceMotion: Bool, onLanding: @escaping (Date) -> Void) {
+    private func move(to target: Date, swipeWidth: CGFloat? = nil, reduceMotion: Bool, onLanding: @escaping (Date) -> Void) {
         guard target != week || offset != 0 else {
             if neighbor != nil { neighbor = nil }
             return
@@ -193,11 +196,14 @@ private final class WeekPager {
 
         let landing = Landing(week: target)
         animation = landing
-        // A stretched edge always starts back with the same normalized spring velocity.
-        let spring: Animation = abs(offset) > 1 && target != week
-            ? .interpolatingSpring(duration: 0.24, bounce: 0, initialVelocity: 1)
-            : .smooth(duration: 0.32)
-        withAnimation(spring, completionCriteria: .logicallyComplete) {
+        let release: Animation
+        if let width = swipeWidth, width > 0 {
+            release = Animation(WeekTurnAnimation(distance: abs(destination - offset) * width,
+                                                  returningFromEdge: abs(offset) > 1))
+        } else {
+            release = .easeInOut(duration: 0.32)
+        }
+        withAnimation(release, completionCriteria: .removed) {
             offset = destination
         } completion: { [weak self] in
             guard let self, animation?.token == landing.token else { return }
@@ -215,10 +221,10 @@ private final class WeekPager {
             animation = nil
             neighbor = nil
         }
-        if let pendingWeek {
-            self.pendingWeek = nil
-            if pendingWeek != target {
-                move(to: pendingWeek, reduceMotion: reduceMotion, onLanding: onLanding)
+        if let pending {
+            self.pending = nil
+            if pending.week != target {
+                move(to: pending.week, swipeWidth: pending.swipeWidth, reduceMotion: reduceMotion, onLanding: onLanding)
                 return
             }
         }

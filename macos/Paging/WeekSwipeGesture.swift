@@ -9,8 +9,9 @@ enum WeekTurn: Int, CaseIterable, Sendable {
 struct WeekSwipeGesture {
     private static let trackingGain: CGFloat = 0.75
     private static let edgePullThreshold: CGFloat = 64
+    private static let maximumPointsPerSecond: CGFloat = 840
 
-    static func edgeStretchLimit(for width: CGFloat) -> CGFloat {
+    private static func edgeStretchLimit(for width: CGFloat) -> CGFloat {
         guard width > 0 else { return 0 }
         return edgePullThreshold * trackingGain / (2 * width)
     }
@@ -38,7 +39,9 @@ struct WeekSwipeGesture {
         var isHorizontal: Bool?
         var pending = CGPoint.zero
         var position: CGFloat = 0
-        var unrevealedPosition: CGFloat = 0
+        var turnIntent: CGFloat = 0
+        var lastDirection: FloatingPointSign?
+        var sampleTime: TimeInterval?
     }
 
     private var drag: Drag?
@@ -46,7 +49,9 @@ struct WeekSwipeGesture {
     private var lastHorizontalEvent: TimeInterval?
 
     mutating func update(_ event: Event, width: CGFloat, inside: Bool, canTurn: Bool) -> Update {
-        guard width > 0, width.isFinite, event.x.isFinite, event.y.isFinite else { return .passThrough }
+        guard width > 0, width.isFinite, event.x.isFinite, event.y.isFinite, event.timestamp.isFinite else {
+            return .passThrough
+        }
 
         switch event.phase {
         case .mayBegin:
@@ -65,7 +70,7 @@ struct WeekSwipeGesture {
             consumesMomentum = true
             lastHorizontalEvent = event.timestamp
             guard drag.canTurn, canTurn else { return .consume }
-            let position = abs(drag.position) * width >= 32 ? drag.position : drag.unrevealedPosition
+            let position = abs(drag.position) * width >= 32 ? drag.position : drag.turnIntent
             let reachesThreshold = abs(position) * width >= 32
             if event.phase == .ended, reachesThreshold {
                 return .finish(position < 0 ? .next : .previous)
@@ -93,14 +98,15 @@ struct WeekSwipeGesture {
     }
 
     mutating func resumeDisplayAfterLanding() {
-        guard var drag, drag.canTurn, drag.isHorizontal == true, drag.position != 0 else { return }
-        drag.unrevealedPosition = drag.position
-        drag.position = 0
-        self.drag = drag
+        drag?.position = 0
     }
 
     private mutating func track(_ event: Event, width: CGFloat) -> Update {
         guard var drag else { return consumesMomentum ? .consume : .passThrough }
+        // AppKit timestamps are independent of how quickly the main thread drains its queue.
+        // A pause grants at most one short step, and equal timestamps grant no extra distance.
+        let elapsed = drag.sampleTime.map { max(0, min(1.0 / 30, event.timestamp - $0)) } ?? (1.0 / 120)
+        drag.sampleTime = max(drag.sampleTime ?? event.timestamp, event.timestamp)
         var delta = event.x
         if drag.isHorizontal == nil {
             drag.pending.x += event.x
@@ -117,10 +123,16 @@ struct WeekSwipeGesture {
         guard drag.canTurn else { return .consume }
         let movement = Self.trackingGain * delta / width
         guard movement != 0 else { return .consume }
-        if movement.sign != drag.unrevealedPosition.sign {
-            drag.unrevealedPosition = 0
+        // A brief flick can select a week before the sheet has had time to move 32 points.
+        // Excess input only informs that decision. Reversing starts from the visible sheet.
+        if drag.lastDirection != movement.sign {
+            drag.turnIntent = drag.position
+            drag.lastDirection = movement.sign
         }
-        let position = dragPosition(from: drag.position, by: movement, width: width)
+        drag.turnIntent = max(-1, min(1, drag.turnIntent + movement))
+        let target = dragPosition(from: drag.position, by: movement, width: width)
+        let step = Self.maximumPointsPerSecond * elapsed / width
+        let position = min(drag.position + step, max(drag.position - step, target))
         guard position != drag.position else { return .consume }
         drag.position = position
         return .move(position)

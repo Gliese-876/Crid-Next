@@ -17,7 +17,7 @@ enum ScheduleWidgetMode: String, Sendable {
     var description: LocalizedStringKey {
         switch self {
         case .week: "See all seven days of your active timetable."
-        case .today: "See today's classes in order, with their times and rooms."
+        case .today: "Medium shows today's classes. Large shows the full week."
         case .next: "See the current or next class, including its time and room."
         }
     }
@@ -28,6 +28,10 @@ enum ScheduleWidgetMode: String, Sendable {
         case .today: [.systemMedium, .systemLarge]
         case .next: [.systemSmall, .systemMedium]
         }
+    }
+
+    func contentMode(for family: WidgetFamily) -> Self {
+        self == .today && family == .systemLarge ? .week : self
     }
 }
 
@@ -65,6 +69,7 @@ private extension ScheduleWidgetMode {
 }
 
 struct ScheduleWidgetView: View {
+    @Environment(\.widgetFamily) private var family
     let mode: ScheduleWidgetMode
     let entry: ScheduleWidgetEntry
 
@@ -80,13 +85,13 @@ struct ScheduleWidgetView: View {
     private var content: some View {
         switch entry.content {
         case .week(let week):
-            WeekWidgetView(week: week, now: entry.date)
+            WeekWidgetView(week: week, now: entry.date, family: family)
         case .today(let day):
             TodayWidgetView(day: day, now: entry.date)
         case .next(let state):
             NextClassWidgetView(state: state)
         case .missingTimetable:
-            WidgetMessage(title: mode.title, detail: "Add a timetable in Crid Next.", symbol: "calendar.badge.plus")
+            WidgetMessage(title: mode.contentMode(for: family).title, detail: "Add a timetable in Crid Next.", symbol: "calendar.badge.plus")
         case .unavailable:
             WidgetMessage(title: "Timetable Unavailable", detail: "Open Crid Next to check your timetable.", symbol: "calendar.badge.exclamationmark")
         }

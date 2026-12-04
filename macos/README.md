@@ -6,7 +6,7 @@
 
 1. 打开「从北师大教务系统获取课表」，选择北京或珠海校区。在系统浏览器登录，导出学生课表的列表或周网格，再点「导入已下载的课表」。支持 XLS、XLSX 和 HTML。「导入课表」也可直接打开这些文件，以及 Android 导出的 Crid Next JSON v1。[JSON 课表示例](../examples/timetable.json)
 2. 在保存前核对学期日期、周起始日、节次作息和导入提示。识别到北师大 2026–2027 秋季学期时，预填 2026 年 9 月 7 日至 2027 年 1 月 10 日。学期、作息和假期设置保存在设备上。[北师大教学安排](https://jwb.bnu.edu.cn/docs/2026-03/dc2edd85c53b482bb41e7f6d5383b331.pdf)
-3. 在课表上用触控板双指左右滑动，一次手势最多翻一周。拖过页边时会逐渐感到阻力，达到上限后松手，每次都会从相同位置弹回。点「今天」时，即使相距多周，当前周也会从相应方向滑入。开启系统「减少动态效果」时直接切换。也可以用「上一周」「下一周」翻页。在「课程」中可以找到待排的授课安排。选择「导出课表」可把当前课表保存为 Android 可读取的 JSON 文件。
+3. 在课表上用触控板双指左右滑动，一次手势最多翻一周。轻拖时课表跟手，快速划动时页面会限速。松手后课表略微越过目标，再回弹对齐。点「今天」时，即使相距多周，当前周也会从相应方向滑入。开启系统「减少动态效果」时直接切换。也可以用「上一周」「下一周」翻页。在「课程」中可以找到待排的授课安排。选择「导出课表」可把当前课表保存为 Android 可读取的 JSON 文件。
 4. 在「Crid Next › 设置 › 外观」选择「跟随系统」「浅色」或「深色」。默认跟随系统，选好即刻生效，下次打开时会记住。桌面小组件使用 macOS 的小组件外观。
 
 单双周和分段周次按实际授课周号保存。指定日期的课按该日期显示，显式时刻优先于节次。待排安排保留在课程管理和导出的 JSON 中。桌面小组件显示当前选中的课表。「下一节课」在上课时显示「正在上课」，「今日课程」和「周课表」会提亮正在进行的课程。
@@ -33,12 +33,13 @@ xcodebuild -project macos/CridNext.xcodeproj -scheme CridNext \
   DEVELOPMENT_TEAM=YOUR_TEAM_ID build
 ```
 
-签名构建位于 `macos/build/xcode/Build/Products/Release/Crid Next.app`。打开一次应用，在桌面选择「编辑小组件」，搜索「Crid Next」即可预览当前课表。大号和超大号「周课表」显示七天。课量超出桌面空间时，卡片末尾会标出剩余节数，点进应用可以查看全部。macOS 的 Liquid Glass 外观由系统管理，组件跟随系统全彩、Clear 或 Tinted 渲染。
+签名构建位于 `macos/build/xcode/Build/Products/Release/Crid Next.app`。打开一次应用，在桌面选择「编辑小组件」，搜索「Crid Next」即可预览当前课表。「今日课程」在中号显示当天课程，改成大号会直接显示同一个学期的完整七天。「周课表」支持大号和超大号。大号按开课时间对齐各天，相同时间的课处在同一行。课量密集时改为逐日紧凑排列，空间仍不足时标出剩余节数。正在上的课会提亮。小组件跟随 macOS 的全彩、Clear 或 Tinted 外观。[查看大号周课表示例](../docs/assets/macos-week-widget.png)
 
-只有 Command Line Tools 时，可以从仓库根目录运行下面的命令，生成用于本机试用的 `macos/build/local/Crid Next.app`。此构建按当前用户的路径签名，主程序将桌面小组件所需的本地快照写入「资源库」的 Application Support 目录。团队签名的构建通过 App Group 共享课表。
+只有 Command Line Tools 时，可以从仓库根目录运行下面的命令，构建并安装到 `~/Applications/Crid Next.app`。安装器会在更新时退出旧版小组件扩展，注册新扩展，并请求 WidgetKit 刷新桌面上的课表。此构建按当前用户的路径签名，主程序将桌面小组件所需的本地快照写入「资源库」的 Application Support 目录。团队签名的构建通过 App Group 共享课表。
 
 ```sh
 macos/scripts/build-local.sh
+macos/scripts/install-local.sh
 ```
 
 ## 验证
@@ -51,7 +52,7 @@ swift run --package-path macos CridNextCoreChecks
 
 ### 翻周与占用
 
-停稳时仅构建当前周。横滑开始后按方向构建一张邻周，跨周点「今天」时构建目标周。页边弹性回到对齐的位置时由 SwiftUI 弹簧完成。[Apple 的滚动弹性文档](https://developer.apple.com/documentation/appkit/nsscrollview/elasticity)
+停稳时仅构建当前周。横滑开始后按方向构建一张邻周，跨周点「今天」时构建目标周。拖动按 AppKit 事件时间限速至每秒 840 点。以 120 Hz 间隔回放单笔 480 点和 12,000 点的输入，两次位移均为 7 点。以 60 Hz 或 120 Hz 持续快划 100 毫秒，松手位置均为 84 点。[Apple 的事件时间文档](https://developer.apple.com/documentation/appkit/nsevent/timestamp)
 
 在同一台运行 macOS 27.2.1 的 Mac 上，用 28 节模拟课程回放相同的八次横滑。内存为系统报告的测试窗口进程物理足迹，应用包为本机 Apple Silicon 构建并包含 WidgetKit 扩展。
 
@@ -61,7 +62,7 @@ swift run --package-path macos CridNextCoreChecks
 | 测试窗口静置 | 59.3 MiB | 35.3 MiB | 35.4 MiB |
 | 八次翻周后 | 77.2 MiB | 61.9 MiB | 49.8 MiB |
 
-在 1.1.6 的测试窗口中，四组不同强度和松手时机的 AppKit 输入均在离页边 24 点的位置开始回弹。回放还覆盖了强拉后立即反向、连续手势的衔接、从相隔多周的位置返回「今天」以及减少动态效果。实际触控板手感仍需实体操作核对。
+在 macOS 27.2.1 的固定 60 Hz 显示器上，用 ScreenCaptureKit 只采集匿名课表测试窗口，比较连续画面的像素。1.1.7 的两轮回放中，快拖有连续位移时平均为 58.1 帧/秒，松手翻页的主要移动阶段为 57.4 帧/秒。对应的帧间隔第 95 百分位分别为 19.4 和 22.1 毫秒，最长 29.2 毫秒。从手势开始到首个明显画面变化，两轮中位数分别为 68 和 81 毫秒。首次构建邻周时，屏幕可能一次显示多笔输入的位移。两个方向均在越过目标 7 点后逐步归零。回放还覆盖了强拉后立即反向、连续手势、跨周返回「今天」和减少动态效果。实体触控板手感待手动核对。
 
 主程序随最后一个窗口关闭而退出。WidgetKit 读取当前课表的本地数据，在日期或课程切换时更新。新建、改动或切换当前课表会通知 WidgetKit 刷新。
 

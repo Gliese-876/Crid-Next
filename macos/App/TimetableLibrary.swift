@@ -34,7 +34,7 @@ final class TimetableLibrary {
             self.storage = storage
             apply(selection)
             storageIssue = nil
-            updateWidgets(using: storage, forceReload: false)
+            updateWidgets(using: storage, forceReload: CommandLine.arguments.contains("--reload-widgets"))
         } catch {
             storageIssue = error.localizedDescription
         }

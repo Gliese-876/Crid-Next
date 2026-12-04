@@ -4,7 +4,7 @@
 "In Class" = "正在上课";
 "In Class, %@" = "正在上课，%@";
 "See all seven days of your active timetable." = "查看当前课表一周七天的安排。";
-"See today's classes in order, with their times and rooms." = "按上课顺序查看今天的课程、时间和教室。";
+"Medium shows today's classes. Large shows the full week." = "中号显示今日课程，大号显示完整周课表。";
 "See the current or next class, including its time and room." = "查看正在进行或即将开始的课程、时间和教室。";
 "Add a timetable in Crid Next." = "在 Crid Next 中添加课表。";
 "Timetable Unavailable" = "课表暂不可用";

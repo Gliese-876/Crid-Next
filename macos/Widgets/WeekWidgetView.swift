@@ -7,12 +7,13 @@ struct WeekWidgetView: View {
 
     let week: WidgetWeek
     let now: Date
+    let family: WidgetFamily
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
             GeometryReader { proxy in
-                let layout = WeekLayout(size: proxy.size, days: week.days)
+                let layout = WeekLayout(size: proxy.size, days: week.days, family: family)
                 let calendar = ScheduleDate.calendar(in: timeZone)
                 HStack(alignment: .top, spacing: layout.columnSpacing) {
                     ForEach(week.days) { day in
@@ -61,8 +62,9 @@ private struct WeekLayout {
     let rowSpacing: CGFloat = 2
     let rowHeight: CGFloat
     let capacity: Int
+    let alignment: WeekTimeRows?
 
-    init(size: CGSize, days: [WidgetDay]) {
+    init(size: CGSize, days: [WidgetDay], family: WidgetFamily) {
         wide = size.width >= 440
         columnSpacing = wide ? 5 : 2
         let numberOfDays = max(1, days.count)
@@ -70,8 +72,53 @@ private struct WeekLayout {
         let heightForRows = max(0, size.height - headerHeight - rowSpacing)
         let tallestDay = days.map(\.classCount).max() ?? 0
         capacity = max(1, Int((heightForRows + rowSpacing) / (14 + rowSpacing)))
-        let rows = CGFloat(max(1, min(tallestDay, capacity)))
-        rowHeight = max(0, min(wide ? 46 : 42, (heightForRows + rowSpacing) / rows - rowSpacing))
+        let readableRows = Int((heightForRows + rowSpacing) / (26 + rowSpacing))
+        alignment = family == .systemLarge ? WeekTimeRows(days: days, maximum: readableRows) : nil
+        let rows = CGFloat(alignment?.count ?? max(1, min(tallestDay, capacity)))
+        rowHeight = max(0, min(wide ? 46 : 66, (heightForRows + rowSpacing) / rows - rowSpacing))
+    }
+
+    var titleLines: Int {
+        if !wide && rowHeight >= 53 { return 3 }
+        return rowHeight >= 40 ? 2 : 1
+    }
+}
+
+/// Each start time gets enough consecutive rows for the busiest day at that time.
+struct WeekTimeRows {
+    let count: Int
+    private let firstRows: [Int: Int]
+
+    init?(days: [WidgetDay], maximum: Int) {
+        guard maximum > 0, days.allSatisfy({ $0.classCount <= maximum && $0.classCount == $0.classes.count }) else { return nil }
+        var simultaneous: [Int: Int] = [:]
+        for day in days {
+            for (minute, lessons) in Dictionary(grouping: day.classes, by: \.startMinute) {
+                simultaneous[minute] = max(simultaneous[minute] ?? 0, lessons.count)
+            }
+        }
+        let count = simultaneous.values.reduce(0, +)
+        guard count > 0, count <= maximum else { return nil }
+        var starts: [Int: Int] = [:]
+        var row = 0
+        for (minute, length) in simultaneous.sorted(by: { $0.key < $1.key }) {
+            starts[minute] = row
+            row += length
+        }
+        self.count = count
+        firstRows = starts
+    }
+
+    func column(for day: WidgetDay) -> [WidgetClass?] {
+        var slots = [WidgetClass?](repeating: nil, count: count)
+        var nextRows = firstRows
+        for lesson in day.classes {
+            if let row = nextRows[lesson.startMinute] {
+                slots[row] = lesson
+                nextRows[lesson.startMinute] = row + 1
+            }
+        }
+        return slots
     }
 }
 
@@ -95,6 +142,15 @@ private struct WeekDayColumn: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .accessibilityLabel(day.holiday.map { Text($0.name) } ?? Text("No classes"))
+            } else if let alignment = layout.alignment {
+                let slots = alignment.column(for: day)
+                ForEach(slots.indices, id: \.self) { row in
+                    if let lesson = slots[row] {
+                        classCard(lesson, isInClass: lesson.isInClass(at: now))
+                    } else {
+                        Spacer(minLength: 0).frame(height: layout.rowHeight)
+                    }
+                }
             } else {
                 let shown = day.classCount > layout.capacity ? layout.capacity - 1 : layout.capacity
                 let visible = isToday ? day.visibleClasses(maximum: shown, at: now) : Array(day.classes.prefix(shown))
@@ -174,7 +230,7 @@ private struct WeekDayColumn: View {
     private func className(_ lesson: WidgetClass, isInClass: Bool) -> some View {
         Text(verbatim: lesson.name)
             .font(.system(size: layout.rowHeight < 17 ? 10 : 11, weight: isInClass ? .bold : .semibold))
-            .lineLimit(layout.rowHeight >= 40 ? 2 : 1)
+            .lineLimit(layout.titleLines)
             .minimumScaleFactor(0.87)
             .truncationMode(.tail)
     }

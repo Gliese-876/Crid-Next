@@ -16,6 +16,7 @@ struct CoreChecks {
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
+            ("Fast swipes have the same bounded travel at 60 and 120 Hz", checkSwipeSpeed),
             ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
@@ -234,18 +235,20 @@ struct CoreChecks {
             }
             let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
             guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
-            try expect(longPosition * sign > 1 && abs(longPosition) <= 1 + WeekSwipeGesture.edgeStretchLimit(for: width),
-                       "A fast drag stretches slightly past one page")
+            try expect(abs(longPosition * sign * width - 16.8) < 0.001,
+                       "A large packet cannot send the sheet straight to the neighboring page")
             try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
-            let continued = deliver(event(.changed, sign * 9_000, at: 1.04))
-            try expect(continued == .consume, "Extra outward input at the limit does not redraw the sheet")
-            let reversal = deliver(event(.changed, -sign * 24, at: 1.041))
+            let continued = deliver(event(.changed, sign * 9_000, at: 1.08))
+            guard case .move(let continuedPosition) = continued else { throw CheckFailure("Expected more movement.") }
+            try expect(abs((continuedPosition - longPosition) * sign * width - 28) < 0.001,
+                       "A paused input stream cannot bank travel for the next event")
+            let reversal = deliver(event(.changed, -sign * 12, at: 1.095))
             guard case .move(let reversePosition) = reversal else { throw CheckFailure("Expected immediate reversal.") }
-            try expect(abs(reversePosition - (longPosition - sign * 18 / width)) < 0.0001,
+            try expect(abs(reversePosition - (continuedPosition - sign * 9 / width)) < 0.0001,
                        "A small reversal moves immediately even after a long outward pull")
-            try expect(deliver(event(.ended, at: 1.05)) == .finish(turn), "Release commits the adjacent week once")
-            try expect(deliver(event(.ended, at: 1.06)) == .passThrough, "A duplicate release cannot commit")
-            try expect(deliver(event(.changed, sign * 2_500, at: 1.07)) == .consume, "An orphaned change cannot start a new turn")
+            try expect(deliver(event(.ended, at: 1.11)) == .finish(turn), "Release commits the adjacent week once")
+            try expect(deliver(event(.ended, at: 1.12)) == .passThrough, "A duplicate release cannot commit")
+            try expect(deliver(event(.changed, sign * 2_500, at: 1.13)) == .consume, "An orphaned change cannot start a new turn")
             for i in 1...8 {
                 try expect(deliver(event(.momentum, sign * 8_000, at: 1.07 + 0.6 * Double(i))) == .consume,
                            "Even a long momentum train cannot turn a second page")
@@ -295,12 +298,15 @@ struct CoreChecks {
         try expect(send(.ended, 0, at: 20.2) == .finish(nil), "A reversal clears the unrevealed movement")
 
         var native = WeekSwipeGesture()
+        var nativeTime: CGEventTimestamp = 1_000_000_000
         func receive(_ x: Int32, phase: Int64 = 0, momentum: Int64 = 0,
                      units: CGScrollEventUnit = .pixel) throws -> WeekSwipeGesture.Update {
             let scroll = try unwrap(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2,
                                             wheel1: 0, wheel2: x, wheel3: 0))
             scroll.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             scroll.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            nativeTime += 8_333_333
+            scroll.timestamp = nativeTime
             let sample = WeekSwipeGesture.Event(scroll: try unwrap(NSEvent(cgEvent: scroll)))
             return native.update(sample, width: width, inside: true, canTurn: true)
         }
@@ -308,11 +314,52 @@ struct CoreChecks {
         try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
         let nativeDrag = try receive(-2_000, phase: 2)
         guard case .move(let nativePosition) = nativeDrag else { throw CheckFailure("Expected a native drag.") }
-        try expect(nativePosition < -1 && nativePosition >= -(1 + WeekSwipeGesture.edgeStretchLimit(for: width)),
-                   "Decode the native drag and keep its elastic travel close to the edge")
+        try expect(abs(nativePosition * width + 14) < 0.001, "Use native event timestamps to limit displayed travel")
         try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
         try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")
         try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")
+    }
+
+    private static func checkSwipeSpeed() throws {
+        for width: CGFloat in [920, 1_600] {
+            for turn in WeekTurn.allCases {
+                let sign = -CGFloat(turn.rawValue)
+                for hz in [60, 120] {
+                    for points: CGFloat in [480, 12_000] {
+                        var drag = WeekSwipeGesture()
+                        func send(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
+                            drag.update(.init(phase: phase, x: sign * amount, y: 0, timestamp: time),
+                                        width: width, inside: true, canTurn: true)
+                        }
+                        _ = send(.began, 0, at: 0)
+                        for sample in 1...(hz / 10) {
+                            let time = Double(sample) / Double(hz)
+                            guard case .move(let position) = send(.changed, points, at: time) else {
+                                throw CheckFailure("Expected a rate-limited drag.")
+                            }
+                            try expect(abs(position * sign * width - 840 * time) < 0.001,
+                                       "Faster input gives the same position at the same elapsed time")
+                            try expect(send(.changed, points, at: time) == .consume,
+                                       "Coalesced packets with equal timestamps add no displacement")
+                        }
+                        try expect(send(.ended, 0, at: 0.1) == .finish(turn), "A fast release advances one week")
+                        try expect(send(.momentum, 12_000, at: 0.2) == .consume, "Momentum after a fling is discarded")
+                    }
+                }
+                var flick = WeekSwipeGesture()
+                func input(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
+                    flick.update(.init(phase: phase, x: sign * amount, y: 0, timestamp: time),
+                                 width: width, inside: true, canTurn: true)
+                }
+                _ = input(.began, 0, at: 1)
+                try expect(input(.changed, 4_000, at: 1) == .consume, "A zero-time flick cannot jump visually")
+                try expect(input(.ended, 0, at: 1) == .finish(turn), "A brief intentional flick can still turn a week")
+                _ = input(.began, 0, at: 2)
+                _ = input(.changed, 4_000, at: 2.008)
+                _ = input(.changed, -9, at: 2.024)
+                try expect(input(.ended, 0, at: 2.025) == .finish(nil), "Reversing a small visible drag cancels the flick")
+            }
+        }
     }
 
     private static func checkStrongPullLimit() throws {
@@ -322,14 +369,21 @@ struct CoreChecks {
                 func stretch(after pulls: [CGFloat], interval: TimeInterval) throws -> CGFloat {
                     var gesture = WeekSwipeGesture()
                     var timestamp: TimeInterval = 0
-                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat) -> WeekSwipeGesture.Update {
-                        timestamp += interval
+                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat, elapsed: TimeInterval? = nil) -> WeekSwipeGesture.Update {
+                        timestamp += elapsed ?? interval
                         return gesture.update(.init(phase: phase, x: sign * points, y: 0, timestamp: timestamp),
                                               width: width, inside: true, canTurn: true)
                     }
-                    guard case .move(var position) = send(.began, width / 0.75) else {
-                        throw CheckFailure("Expected to reach the edge of the adjacent week.")
+                    _ = send(.began, 0)
+                    var position: CGFloat = 0
+                    let steps = Int(ceil(width / 12))
+                    for _ in 0..<steps {
+                        guard case .move(let updated) = send(.changed, width / (0.75 * CGFloat(steps)), elapsed: 1.0 / 60) else {
+                            throw CheckFailure("Expected movement towards the edge.")
+                        }
+                        position = updated
                     }
+                    try expect(abs(position * sign - 1) < 0.000_001, "A sustained drag reaches the adjacent page edge")
                     for pull in pulls {
                         switch send(.changed, pull) {
                         case .move(let updated): position = updated
@@ -343,10 +397,10 @@ struct CoreChecks {
                 }
 
                 let tolerance: CGFloat = 0.000_001
-                try expect(abs(try stretch(after: [32], interval: 0.01) - 18) < tolerance,
+                try expect(abs(try stretch(after: [32], interval: 0.03) - 18) < tolerance,
                            "A pull below the limit has progressive resistance")
                 for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32, 4_000], [9_400]] {
-                    for interval in [0.008, 0.15] {
+                    for interval in [0.03, 0.15] {
                         try expect(abs(try stretch(after: pulls, interval: interval) - 24) < tolerance,
                                    "At and beyond 64 points, every release starts exactly 24 points from alignment")
                     }

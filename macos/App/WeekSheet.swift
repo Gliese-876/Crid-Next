@@ -128,7 +128,7 @@ private final class WeekPager {
         case .move(let position):
             if !isSettling, !reduceMotion, offset != position {
                 var transaction = Transaction()
-                transaction.tracksVelocity = true
+                transaction.tracksVelocity = abs(position) < 1
                 withTransaction(transaction) {
                     if position != 0 {
                         let side: WeekTurn = position > 0 ? .previous : .next
@@ -193,7 +193,11 @@ private final class WeekPager {
 
         let landing = Landing(week: target)
         animation = landing
-        withAnimation(.smooth(duration: 0.32), completionCriteria: .logicallyComplete) {
+        // Start the edge return immediately, with the rubber band as the only remaining travel.
+        let spring: Animation = abs(offset) > 1 && target != week
+            ? .interpolatingSpring(duration: 0.24, bounce: 0, initialVelocity: 0)
+            : .smooth(duration: 0.32)
+        withAnimation(spring, completionCriteria: .logicallyComplete) {
             offset = destination
         } completion: { [weak self] in
             guard let self, animation?.token == landing.token else { return }
@@ -202,6 +206,7 @@ private final class WeekPager {
     }
 
     private func land(on target: Date, reduceMotion: Bool, onLanding: @escaping (Date) -> Void) {
+        if isSettling { swipe.resumeDisplayAfterLanding() }
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) {

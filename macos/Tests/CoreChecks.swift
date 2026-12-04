@@ -218,11 +218,17 @@ struct CoreChecks {
             }
             let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
             guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
-            try expect(longPosition * sign > 1 && abs(longPosition) < 1 + WeekSwipeGesture.edgeStretchLimit,
+            try expect(longPosition * sign > 1 && abs(longPosition) <= 1 + WeekSwipeGesture.edgeStretchLimit,
                        "A fast drag stretches slightly past one page")
             try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
-            try expect(deliver(event(.changed, sign * 9_000, at: 1.04)) == longDrag,
+            let continued = deliver(event(.changed, sign * 9_000, at: 1.04))
+            guard case .move(let edgePosition) = continued else { throw CheckFailure("Expected edge resistance.") }
+            try expect(abs(edgePosition) >= abs(longPosition) && abs(edgePosition) <= 1 + WeekSwipeGesture.edgeStretchLimit,
                        "More travel stays inside the elastic limit")
+            let reversal = deliver(event(.changed, -sign * 24, at: 1.041))
+            guard case .move(let reversePosition) = reversal else { throw CheckFailure("Expected immediate reversal.") }
+            try expect(abs(reversePosition - (edgePosition - sign * 18 / width)) < 0.0001,
+                       "A small reversal moves immediately even after a long outward pull")
             try expect(deliver(event(.ended, at: 1.05)) == .finish(turn), "Release commits the adjacent week once")
             try expect(deliver(event(.ended, at: 1.06)) == .passThrough, "A duplicate release cannot commit")
             try expect(deliver(event(.changed, sign * 2_500, at: 1.07)) == .consume, "An orphaned change cannot start a new turn")
@@ -262,6 +268,18 @@ struct CoreChecks {
         }
         try expect(send(.wheel, -70, at: 18) == .finish(.next), "A separate wheel burst can turn again")
 
+        _ = send(.began, -700, at: 19)
+        gesture.resumeDisplayAfterLanding()
+        guard case .move(let resumedPosition) = send(.changed, -24, at: 19.1) else {
+            throw CheckFailure("Expected the held contact to resume with its new movement.")
+        }
+        try expect(abs(resumedPosition - (-18 / width)) < 0.0001, "A new view starts from the last visible position")
+        try expect(send(.ended, 0, at: 19.2) == .finish(.next), "Release still respects the held gesture direction")
+        _ = send(.began, -700, at: 20)
+        gesture.resumeDisplayAfterLanding()
+        _ = send(.changed, 24, at: 20.1)
+        try expect(send(.ended, 0, at: 20.2) == .finish(nil), "A reversal clears the unrevealed movement")
+
         var native = WeekSwipeGesture()
         func receive(_ x: Int32, phase: Int64 = 0, momentum: Int64 = 0,
                      units: CGScrollEventUnit = .pixel) throws -> WeekSwipeGesture.Update {
@@ -276,7 +294,7 @@ struct CoreChecks {
         try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
         let nativeDrag = try receive(-2_000, phase: 2)
         guard case .move(let nativePosition) = nativeDrag else { throw CheckFailure("Expected a native drag.") }
-        try expect(nativePosition < -1 && nativePosition > -(1 + WeekSwipeGesture.edgeStretchLimit),
+        try expect(nativePosition < -1 && nativePosition >= -(1 + WeekSwipeGesture.edgeStretchLimit),
                    "Decode the native drag and keep its elastic travel close to the edge")
         try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
         try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")

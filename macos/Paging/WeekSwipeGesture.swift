@@ -31,7 +31,8 @@ struct WeekSwipeGesture {
         let canTurn: Bool
         var isHorizontal: Bool?
         var pending = CGPoint.zero
-        var travel: CGFloat = 0
+        var position: CGFloat = 0
+        var unrevealedPosition: CGFloat = 0
     }
 
     private var drag: Drag?
@@ -58,9 +59,10 @@ struct WeekSwipeGesture {
             consumesMomentum = true
             lastHorizontalEvent = event.timestamp
             guard drag.canTurn, canTurn else { return .consume }
-            let reachesThreshold = abs(drag.travel) * width >= 32
+            let position = abs(drag.position) * width >= 32 ? drag.position : drag.unrevealedPosition
+            let reachesThreshold = abs(position) * width >= 32
             if event.phase == .ended, reachesThreshold {
-                return .finish(drag.travel < 0 ? .next : .previous)
+                return .finish(position < 0 ? .next : .previous)
             }
             return .finish(nil)
         case .momentum:
@@ -84,6 +86,13 @@ struct WeekSwipeGesture {
         drag = nil
     }
 
+    mutating func resumeDisplayAfterLanding() {
+        guard var drag, drag.canTurn, drag.isHorizontal == true, drag.position != 0 else { return }
+        drag.unrevealedPosition = drag.position
+        drag.position = 0
+        self.drag = drag
+    }
+
     private mutating func track(_ event: Event, width: CGFloat) -> Update {
         guard var drag else { return consumesMomentum ? .consume : .passThrough }
         var delta = event.x
@@ -100,16 +109,28 @@ struct WeekSwipeGesture {
         guard drag.isHorizontal == true else { return .passThrough }
         lastHorizontalEvent = event.timestamp
         guard drag.canTurn else { return .consume }
-        drag.travel = min(3, max(-3, drag.travel + 0.75 * delta / width))
-        return .move(dragPosition(for: drag.travel))
+        let movement = min(2, max(-2, 0.75 * delta / width))
+        if movement != 0, movement.sign != drag.unrevealedPosition.sign {
+            drag.unrevealedPosition = 0
+        }
+        drag.position = dragPosition(from: drag.position, by: movement)
+        return .move(drag.position)
     }
 
-    private func dragPosition(for travel: CGFloat) -> CGFloat {
-        let extra = abs(travel) - 1
-        guard extra > 0 else { return travel }
-        // Beyond one page the sheet stretches with increasing resistance.
-        let stretch = Self.edgeStretchLimit * extra / (Self.edgeStretchLimit + extra)
-        let position = 1 + stretch
-        return travel < 0 ? -position : position
+    private func dragPosition(from position: CGFloat, by delta: CGFloat) -> CGFloat {
+        let proposed = position + delta
+        let limit = Self.edgeStretchLimit
+        if abs(position) > 1, proposed.sign == position.sign {
+            // A reversal acts on the displayed stretch, so it responds immediately.
+            guard abs(proposed) > abs(position) else { return proposed }
+            let remaining = max(0, 1 + limit - abs(position))
+            let added = abs(delta) * remaining
+            let stretch = remaining * added / (limit * limit + added)
+            return position + (position < 0 ? -stretch : stretch)
+        }
+        let extra = abs(proposed) - 1
+        guard extra > 0 else { return proposed }
+        let stretched = 1 + limit * extra / (limit + extra)
+        return proposed < 0 ? -stretched : stretched
     }
 }

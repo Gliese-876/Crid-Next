@@ -25,6 +25,15 @@ struct TimetableSelection {
     let timetable: SavedTimetable?
 }
 
+extension SavedTimetable {
+    mutating func setCourse(_ course: Course, at position: Int?) throws {
+        if let position, !plan.courses.indices.contains(position) { throw StorageError.changed }
+        try PlanCodec.validate(course, at: position ?? plan.courses.count, in: term)
+        if let position { plan.courses[position] = course }
+        else { plan.courses.append(course) }
+    }
+}
+
 /// A reader opens the index and a single immutable revision. An atomic index
 /// replacement publishes the new selection only after its data is on disk.
 struct TimetableStorage {

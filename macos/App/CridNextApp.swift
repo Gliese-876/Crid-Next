@@ -87,7 +87,12 @@ struct TimetableFile: FileDocument {
         FileWrapper(regularFileWithContents: data)
     }
 
-    static func read(from url: URL) throws -> (plan: PlanPackage, term: ScheduleTerm?, warnings: [String]) {
+    enum ImportResult: Sendable {
+        case timetable(PlanPackage, ScheduleTerm?, [String])
+        case worksheets(Data, filename: String, names: [String])
+    }
+
+    static func read(from url: URL) throws -> ImportResult {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let file = try FileHandle(forReadingFrom: url)
@@ -100,9 +105,14 @@ struct TimetableFile: FileDocument {
         let maxBytes = isJSON ? 30_000_003 : CampusSpreadsheet.maxBytes
         data.append(try file.read(upToCount: maxBytes + 1 - data.count) ?? Data())
         guard data.count <= maxBytes else { throw EditorError.oversizedFile }
-        if isJSON { return (try PlanCodec.decode(data), nil, []) }
-        let campus = try CampusTimetableParser.parse(data, filename: url.deletingPathExtension().lastPathComponent)
-        return (campus.plan, campus.suggestedTerm, campus.warnings)
+        if isJSON { return .timetable(try PlanCodec.decode(data), nil, []) }
+        let filename = url.deletingPathExtension().lastPathComponent
+        do {
+            let campus = try CampusTimetableParser.parse(data, filename: filename)
+            return .timetable(campus.plan, campus.suggestedTerm, campus.warnings)
+        } catch CampusFileError.chooseWorksheet(let names) {
+            return .worksheets(data, filename: filename, names: names)
+        }
     }
 }
 
@@ -174,6 +184,10 @@ private struct TimetableWindow: View {
                            importWarnings: warnings, save: library.save)
             case .campus:
                 CampusImportSheet(importFile: library.importTimetable, showError: { library.error = $0 })
+            case .worksheets(let data, let filename, let names):
+                WorksheetPicker(names: names) { name in
+                    try await library.importWorksheet(name, from: data, filename: filename)
+                }
             case .course(let position):
                 if let timetable = library.active {
                     courseEditor(in: timetable, at: position)

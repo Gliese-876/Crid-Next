@@ -13,10 +13,10 @@ struct CampusImport: Sendable {
 }
 
 enum CampusTimetableParser {
-    static func parse(_ data: Data, filename: String) throws -> CampusImport {
+    static func parse(_ data: Data, filename: String, worksheet: String? = nil) throws -> CampusImport {
         let tables: [CampusTable]
         do {
-            tables = try CampusSpreadsheet.read(data)
+            tables = try CampusSpreadsheet.read(data, worksheet: worksheet)
         } catch let error as CampusFileError {
             throw error
         } catch {
@@ -144,7 +144,7 @@ enum CampusTimetableParser {
         state.semester = table.semester ?? state.semester
         let weekdays = Dictionary(rows[header].compactMap { cell in weekday(cell.text).map { (cell.column, $0) } },
                                   uniquingKeysWith: { _, last in last })
-        for cell in rows.dropFirst(header + 1).joined() where !cell.text.isEmpty {
+        for cell in rows.dropFirst(header + 1).joined() where !cell.text.campusTrimmed.isEmpty {
             if cell.span >= 7 {
                 for line in cell.text.components(separatedBy: .newlines) where !line.campusTrimmed.isEmpty {
                     if let match = pendingGrid.fullMatch(line.campusTrimmed) {
@@ -156,15 +156,19 @@ enum CampusTimetableParser {
                 continue
             }
             guard let day = weekdays[cell.column] else { continue }
-            let blocks = cell.blocks.isEmpty ? splitGridBlocks(cell.text) : cell.blocks
-            if blocks.isEmpty { state.errors.append(String(localized: "A weekly timetable cell has an unrecognized class time.")) }
-            for block in blocks { parseGridBlock(block, day: day, state: state) }
+            for record in cell.blocks.isEmpty ? [cell.text] : cell.blocks {
+                let blocks = splitGridBlocks(record)
+                if blocks.isEmpty {
+                    state.errors.append(String(localized: "Separate meetings in the same cell with a blank line, or import the list view."))
+                }
+                for block in blocks { parseGridBlock(block, day: day, state: state) }
+            }
         }
         state.warn(String(localized: "This weekly export has no credits."))
     }
 
     private static func parseGridBlock(_ block: String, day: Int, state: ParseState) {
-        let lines = block.components(separatedBy: .newlines).map(\.campusTrimmed)
+        let lines = block.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).map(\.campusTrimmed)
         guard let name = lines.first, !name.isEmpty,
               let index = lines.indices.dropFirst().first(where: { gridSchedule.fullMatch(normalize(lines[$0])) != nil }),
               let match = gridSchedule.fullMatch(normalize(lines[index])) else {
@@ -180,12 +184,22 @@ enum CampusTimetableParser {
     }
 
     private static func splitGridBlocks(_ text: String) -> [String] {
-        let lines = text.components(separatedBy: .newlines).filter { !$0.campusTrimmed.isEmpty }
-        let positions = lines.indices.filter { gridSchedule.fullMatch(normalize(lines[$0])) != nil }.map { max(0, $0 - 2) }
-        return positions.enumerated().map { offset, start in
-            let end = positions.indices.contains(offset + 1) ? positions[offset + 1] : lines.count
-            return lines[start..<end].joined(separator: "\n")
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines).map(\.campusTrimmed)
+        let times = lines.indices.filter { gridSchedule.fullMatch(normalize(lines[$0])) != nil }
+        guard times.count > 1 else { return [text] }
+        var start = 0
+        var blocks: [String] = []
+        for (previous, next) in zip(times, times.dropFirst()) {
+            // The line after a time belongs to its classroom, even when the classroom is empty.
+            // Free-form names, teachers and notes cannot identify the start of another meeting.
+            guard previous + 2 < next,
+                  let separator = lines[(previous + 2)..<next].firstIndex(of: ""),
+                  separator + 1 < next, !lines[separator + 1].isEmpty else { return [] }
+            blocks.append(lines[start..<separator].joined(separator: "\n"))
+            start = separator + 1
         }
+        blocks.append(lines[start...].joined(separator: "\n"))
+        return blocks
     }
 
     static func parseWeeks(_ source: String) -> [Int]? {

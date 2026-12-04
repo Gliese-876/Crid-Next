@@ -4,6 +4,7 @@ import Foundation
 enum CampusFileError: LocalizedError {
     case unsupported, oversized, damaged, formula
     case invalidTimetable(String)
+    case chooseWorksheet([String])
 
     var errorDescription: String? {
         switch self {
@@ -12,6 +13,7 @@ enum CampusFileError: LocalizedError {
         case .damaged: String(localized: "The spreadsheet could not be read. Download the timetable again.")
         case .formula: String(localized: "The spreadsheet contains formulas. Export the original timetable or paste the values into a new sheet.")
         case .invalidTimetable(let detail): detail
+        case .chooseWorksheet: String(localized: "Choose a worksheet to import.")
         }
     }
 }
@@ -40,14 +42,14 @@ enum CampusSpreadsheet {
     static let maxRows = 4096
     static let maxColumns = 128
 
-    static func read(_ data: Data) throws -> [CampusTable] {
+    static func read(_ data: Data, worksheet: String? = nil) throws -> [CampusTable] {
         guard data.count <= maxBytes else { throw CampusFileError.oversized }
         guard !data.isEmpty else { throw CampusFileError.damaged }
         if data.starts(with: [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]) {
-            return try BiffTimetable.read(data)
+            return try BiffTimetable.read(data, worksheet: worksheet)
         }
         if data.starts(with: [0x50, 0x4B, 0x03, 0x04]) {
-            return try XlsxTimetable.read(data)
+            return try XlsxTimetable.read(data, worksheet: worksheet)
         }
         guard let text = htmlText(data),
               text.prefix(4096).range(of: #"<(?:!DOCTYPE\s+html|html|table)\b"#,
@@ -55,6 +57,16 @@ enum CampusSpreadsheet {
             throw CampusFileError.unsupported
         }
         return try HTMLTimetable.read(text)
+    }
+
+    static func worksheetIndex(named name: String?, in names: [String]) throws -> Int {
+        guard !names.isEmpty, Set(names).count == names.count else { throw CampusFileError.damaged }
+        if let name {
+            guard let index = names.firstIndex(of: name) else { throw CampusFileError.damaged }
+            return index
+        }
+        guard names.count == 1 else { throw CampusFileError.chooseWorksheet(names) }
+        return 0
     }
 
     private static func htmlText(_ data: Data) -> String? {
@@ -108,12 +120,16 @@ private enum HTMLTimetable {
         "script", "style", "input", "button", "select", "option", "textarea", "template", "noscript"
     ]
 
-    static func read(_ original: String) throws -> [CampusTable] {
-        // Foundation receives Unicode through a UTF-8 buffer after the original encoding is decoded.
-        let text = original.replacingOccurrences(of: #"(?i)(charset\s*=\s*['"]?)[a-z0-9_-]+"#,
-                                                 with: "$1utf-8", options: .regularExpression)
+    static func read(_ text: String) throws -> [CampusTable] {
+        // TidyHTML recognizes a UTF-8 BOM even for fragments and HTML5 meta charset declarations.
         guard text.range(of: "<!ENTITY", options: .caseInsensitive) == nil else { throw CampusFileError.damaged }
-        let doc = try XMLDocument(data: Data(text.utf8), options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever])
+        let utf8Text = text.replacingOccurrences(
+            of: #"(?i)(<meta\b[^>]*?\bcharset\s*=\s*['"]?|<\?xml\b[^?>]*?\bencoding\s*=\s*['"])[a-z0-9._-]+"#,
+            with: "$1utf-8", options: .regularExpression
+        )
+        var utf8 = Data([0xEF, 0xBB, 0xBF])
+        utf8.append(contentsOf: utf8Text.drop(while: { $0 == "\u{FEFF}" }).utf8)
+        let doc = try XMLDocument(data: utf8, options: [.documentTidyHTML, .nodeLoadExternalEntitiesNever])
         let tables = try doc.nodes(forXPath: "//table[not(ancestor::table)]").compactMap { $0 as? XMLElement }
         guard tables.count <= 64 else { throw CampusFileError.oversized }
         return try tables.map(readTable)
@@ -141,10 +157,12 @@ private enum HTMLTimetable {
                     }
                 }
                 guard occupied.count <= CampusSpreadsheet.maxCells else { throw CampusFileError.oversized }
-                let text = lines(of: cell).filter { !$0.isEmpty }.joined(separator: "\n")
-                let blockNodes = try cell.nodes(forXPath: ".//*[contains(concat(' ',normalize-space(@class),' '),' xkinfo ')]/div")
-                let blocks = blockNodes.map { lines(of: $0, paragraphBreaks: false).joined(separator: "\n").trimmed }
-                    .filter { !$0.isEmpty }
+                let text = lines(of: cell).joined(separator: "\n")
+                // TidyHTML can move an inline xkinfo span inside each of its original block elements.
+                let record = ".//*[contains(concat(' ',normalize-space(@class),' '),' xkinfo ')]"
+                let blockNodes = try cell.nodes(forXPath: "\(record)/div | \(record)[not(div) and .//br]")
+                let blocks = blockNodes.map { lines(of: $0, paragraphBreaks: false).joined(separator: "\n") }
+                    .filter { !$0.trimmed.isEmpty }
                 cells.append(CampusCell(row: index, column: column, text: text, span: width, blocks: blocks))
                 column += width
             }
@@ -188,7 +206,11 @@ private enum HTMLTimetable {
 
     private static func lines(of node: XMLNode, paragraphBreaks: Bool = true) -> [String] {
         func content(_ node: XMLNode) -> String {
-            guard let element = node as? XMLElement else { return node.kind == .text ? node.stringValue ?? "" : "" }
+            guard let element = node as? XMLElement else {
+                guard node.kind == .text, let text = node.stringValue else { return "" }
+                // In a record only BR marks a field boundary. Indentation is ordinary HTML whitespace.
+                return text.components(separatedBy: .newlines).joined(separator: " ")
+            }
             let tag = element.name ?? ""
             let classes = element.attribute(forName: "class")?.stringValue?.split(whereSeparator: \.isWhitespace) ?? []
             if ignored.contains(tag) || classes.contains("choice") { return "" }

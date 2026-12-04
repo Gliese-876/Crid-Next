@@ -1,6 +1,42 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+struct WorksheetPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: String
+    @State private var importing = false
+    @State private var issue: String?
+    let names: [String]
+    let select: (String) async throws -> Void
+
+    init(names: [String], select: @escaping (String) async throws -> Void) {
+        self.names = names
+        self.select = select
+        _selected = State(initialValue: names.first ?? "")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Worksheet", selection: $selected) {
+                ForEach(names, id: \.self) { name in Text(verbatim: name).tag(name) }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            EditorFooter(issue: issue, actionTitle: "Import") { dismiss() } commit: {
+                importing = true
+            }
+        }
+        .frame(width: 420)
+        .disabled(importing)
+        .task(id: importing) {
+            guard importing else { return }
+            do { try await select(selected) }
+            catch { issue = error.localizedDescription }
+            importing = false
+        }
+    }
+}
+
 struct CampusImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL

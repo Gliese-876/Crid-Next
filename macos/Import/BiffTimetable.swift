@@ -116,19 +116,24 @@ private struct CompoundWorkbook {
 }
 
 enum BiffTimetable {
-    static func read(_ data: Data) throws -> [CampusTable] {
+    static func read(_ data: Data, worksheet: String?) throws -> [CampusTable] {
         let book = SpreadsheetBytes(data: try CompoundWorkbook(data).workbook())
         var position = 0
-        var sheetOffsets: [Int] = []
+        var sheets: [(name: String, offset: Int)] = []
         var strings: [String] = []
         var hasEnd = false
         while position < book.count {
             let record = try next(book, position: &position)
             switch record.type {
             case 0x0085: // BOUNDSHEET
-                if try record.bytes.byte(5) == 0 {
-                    sheetOffsets.append(Int(try record.bytes.uint32(0)))
-                    guard sheetOffsets.count <= 64 else { throw CampusFileError.oversized }
+                if try record.bytes.byte(5) == 0, try record.bytes.byte(4) == 0 {
+                    let wide = try record.bytes.byte(7) & 1 != 0
+                    let length = Int(try record.bytes.byte(6)) * (wide ? 2 : 1)
+                    let data = try record.bytes.slice(8, length)
+                    guard let name = String(data: data, encoding: wide ? .utf16LittleEndian : .isoLatin1),
+                          !name.isEmpty else { throw CampusFileError.damaged }
+                    sheets.append((name, Int(try record.bytes.uint32(0))))
+                    guard sheets.count <= 64 else { throw CampusFileError.oversized }
                 }
             case 0x00FC: // SST followed by any CONTINUE records
                 var chunks = [record.bytes]
@@ -149,10 +154,11 @@ enum BiffTimetable {
             }
             if hasEnd { break }
         }
-        guard hasEnd, !sheetOffsets.isEmpty, Set(sheetOffsets).count == sheetOffsets.count else {
+        guard hasEnd, Set(sheets.map(\.offset)).count == sheets.count else {
             throw CampusFileError.damaged
         }
-        return try sheetOffsets.map { try sheet(in: book, at: $0, strings: strings) }
+        let index = try CampusSpreadsheet.worksheetIndex(named: worksheet, in: sheets.map(\.name))
+        return [try sheet(in: book, at: sheets[index].offset, strings: strings)]
     }
 
     private static func sheet(in book: SpreadsheetBytes, at offset: Int, strings: [String]) throws -> CampusTable {
@@ -164,7 +170,7 @@ enum BiffTimetable {
             guard row < CampusSpreadsheet.maxRows, column < CampusSpreadsheet.maxColumns,
                   cells.count < CampusSpreadsheet.maxCells else { throw CampusFileError.oversized }
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !value.isEmpty { cells.append(CampusCell(row: row, column: column, text: value)) }
+            if !value.isEmpty { cells.append(CampusCell(row: row, column: column, text: text)) }
         }
         while position < book.count {
             let record = try next(book, position: &position)

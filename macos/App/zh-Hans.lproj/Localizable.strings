@@ -97,6 +97,11 @@
 "Teacher" = "教师";
 "Note" = "备注";
 "Import" = "导入";
+"Worksheet" = "工作表";
+"Choose a worksheet to import." = "请选择要导入的工作表。";
+"Separate meetings in the same cell with a blank line, or import the list view." = "请用空行分隔同一单元格中的多门课，或导入列表课表。";
+"No meeting falls within the term. Adjust the weekday or teaching weeks." = "这项授课安排在本学期内没有上课日期，请调整星期或周次。";
+"The timetable exceeds the 15 MiB exchange limit. Split it into smaller timetables to export." = "课表超过 15 MiB，请拆成较小的课表后再导出。";
 "Save" = "保存";
 "Cancel" = "取消";
 "Done" = "完成";

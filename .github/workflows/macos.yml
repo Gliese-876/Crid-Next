@@ -2,7 +2,6 @@ name: macOS
 
 on:
   push:
-    branches: [feat/macos-native]
     paths:
       - 'macos/**'
       - 'examples/timetable.json'

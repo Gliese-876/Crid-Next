@@ -7,8 +7,10 @@ struct CoreChecks {
         var checks: [(String, () throws -> Void)] = [
             ("Upstream example and UTF-8 BOM", checkUpstreamExample),
             ("Android export fields and semantic round-trip", checkExchange),
+            ("Android's byte limit on timetable exports", checkExportSize),
             ("BNU exports match the six upstream fixtures", checkCampusExports),
             ("Compressed XLSX, shared strings and formula rejection", checkCampusXlsx),
+            ("Chinese HTML encodings and empty grid fields", checkCampusHTML),
             ("Unrecognized campus exports are rejected", checkCampusRejections),
             ("Invalid JSON, version and private fields", checkRejections),
             ("Term dates and period validation", checkTerm),
@@ -21,6 +23,7 @@ struct CoreChecks {
         ]
         #if os(macOS)
         checks.append(("Local storage revisions and selection", checkStoredRevisions))
+        checks.append(("Course edits stay within the selected term", checkCourseEdits))
         checks.append(("Holiday settings survive timetable switches", checkStoredHolidays))
         checks.append(("Corruption preserves local files", checkCorruptStorage))
         #endif
@@ -85,6 +88,18 @@ struct CoreChecks {
         locallyEdited.courses[0].extra["ＡＰＩ＿Ｋｅｙ"] = "private-value"
         let sanitized = try PlanCodec.decode(PlanCodec.encode(locallyEdited))
         try expect(sanitized == plan, "Strip only restricted extra fields from export")
+    }
+
+    private static func checkExportSize() throws {
+        let lesson = Lesson(weeks: [1], startPeriod: 1, endPeriod: 1, note: String(repeating: "课", count: 7_500))
+        var plan = PlanPackage(name: "课表", courses: [Course(name: "物理", lessons: Array(repeating: lesson, count: 670))])
+        let below = try PlanCodec.encode(plan)
+        try expect(below.count < 15 * 1024 * 1024 && below.count > 14 * 1024 * 1024, "Export within the Android byte limit")
+        plan.courses[0].lessons.append(contentsOf: Array(repeating: lesson, count: 50))
+        try expectRejected(.exportTooLarge) { try PlanCodec.encode(plan) }
+        let legacy = try JSONEncoder().encode(plan)
+        try expect(legacy.count > 15 * 1024 * 1024 && (try PlanCodec.decode(legacy)) == plan,
+                   "Existing Mac files over the exchange limit remain readable")
     }
 
     private static func checkRejections() throws {
@@ -409,6 +424,27 @@ struct CoreChecks {
         }
     }
 
+    private static func checkCampusHTML() throws {
+        let table = "<table><tr><th>课程名称</th><th>上课时间地点</th></tr><tr><td>物理</td><td>1周 一[1-2] A</td></tr></table>"
+        for meta in ["", "<meta charset='utf-8'>", "<meta http-equiv='Content-Type' content='text/html; charset=utf-8'>"] {
+            let html = "<!doctype html><html><head>\(meta)</head><body>\(table)</body></html>"
+            let plan = try CampusTimetableParser.parse(Data(html.utf8), filename: "课表").plan
+            try expect(plan.courses.first?.name == "物理" && plan.courses.first?.lessons.first?.location == "A", "Read Chinese HTML")
+        }
+        func grid(_ record: String) throws -> Course {
+            let days = "一二三四五六日".map { "<th>星期\($0)</th>" }.joined()
+            let html = "<html><table><tr>\(days)</tr><tr><td><span class='xkinfo'><div>\(record)</div></span></td></tr></table></html>"
+            return try unwrap(CampusTimetableParser.parse(Data(html.utf8), filename: "课表").plan.courses.first)
+        }
+        let valid = try grid("物理<br><br>1-3[1-2]<br>教室A")
+        try expect(valid.name == "物理" && valid.lessons.first?.teacher == "" && valid.lessons.first?.location == "教室A",
+                   "Keep an empty teacher field in place")
+        do {
+            _ = try grid("<br>甲老师<br>1-3[1-2]<br>教室A")
+            throw CheckFailure("A teacher must not become the missing course name")
+        } catch CampusFileError.invalidTimetable {}
+    }
+
     private static func checkCampusXlsx() throws {
         let temp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let files = temp.appending(path: "source")
@@ -417,7 +453,16 @@ struct CoreChecks {
         try FileManager.default.createDirectory(at: sheets, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: temp) }
         let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-        try "<workbook xmlns=\"\(ns)\"/>".write(to: workbook.appending(path: "workbook.xml"), atomically: true, encoding: .utf8)
+        let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        let rels = workbook.appending(path: "_rels")
+        try FileManager.default.createDirectory(at: rels, withIntermediateDirectories: true)
+        try """
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="main" Type="\(rel)/worksheet" Target="/xl/worksheets/current.xml"/>
+          <Relationship Id="old" Type="\(rel)/worksheet" Target="worksheets/history.xml"/>
+          <Relationship Id="other" Type="\(rel)/worksheet" Target="worksheets/sheet3.xml"/>
+        </Relationships>
+        """.write(to: rels.appending(path: "workbook.xml.rels"), atomically: true, encoding: .utf8)
         try """
         <sst xmlns="\(ns)">
           <si><t>课程名称</t></si><si><t>上课时间地点</t></si>
@@ -425,15 +470,37 @@ struct CoreChecks {
         </sst>
         """.write(to: workbook.appending(path: "sharedStrings.xml"), atomically: true, encoding: .utf8)
 
-        func archive(_ name: String, formula: String) throws -> Data {
+        func archive(_ name: String, formula: String = "", historyState: String = "hidden", grid: String? = nil) throws -> Data {
             try """
+            <workbook xmlns="\(ns)" xmlns:r="\(rel)"><sheets>
+              <sheet name="当期" sheetId="2" r:id="main"/>
+              <sheet name="历史" sheetId="1" r:id="old" state="\(historyState)"/>
+              <sheet name="内部" sheetId="3" r:id="other" state="veryHidden"/>
+            </sheets></workbook>
+            """.write(to: workbook.appending(path: "workbook.xml"), atomically: true, encoding: .utf8)
+            let list = """
             <worksheet xmlns="\(ns)"><sheetData>
               <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
               <row r="2"><c r="A2" t="s"><v>2</v></c>
                 <c r="B2" t="inlineStr">\(formula)<is><t>1-5单周 一[1-2] 示例教室</t></is></c>
               </row></sheetData>
             </worksheet>
-            """.write(to: sheets.appending(path: "sheet1.xml"), atomically: true, encoding: .utf8)
+            """
+            let current: String
+            if let grid {
+                let headings = zip("ABCDEFG", "一二三四五六日").map { "<c r=\"\($0)1\" t=\"inlineStr\"><is><t>星期\($1)</t></is></c>" }.joined()
+                current = """
+                <worksheet xmlns="\(ns)"><sheetData><row r="1">\(headings)</row>
+                <row r="2"><c r="A2" t="inlineStr"><is><t xml:space="preserve">\(grid)</t></is></c></row>
+                </sheetData></worksheet>
+                """
+            } else { current = list }
+            try current.write(to: sheets.appending(path: "current.xml"), atomically: true, encoding: .utf8)
+            let history = list.replacingOccurrences(of: "示例教室", with: "旧教室")
+            try history.write(to: sheets.appending(path: "history.xml"), atomically: true, encoding: .utf8)
+            for unused in ["sheet1.xml", "sheet3.xml"] {
+                try "unused".write(to: sheets.appending(path: unused), atomically: true, encoding: .utf8)
+            }
             let output = temp.appending(path: name).appendingPathExtension("xlsx")
             let zip = Process()
             zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
@@ -448,6 +515,30 @@ struct CoreChecks {
         let imported = try CampusTimetableParser.parse(archive("Values", formula: ""), filename: "Example")
         try expect(imported.plan.courses.first?.name == "示例课程", "Read Excel shared strings and rich text runs")
         try expect(imported.plan.courses.first?.lessons.first?.weeks == [1, 3, 5], "Parse alternating weeks from an XLSX inline string")
+        try expect(imported.plan.courses.first?.lessons.map(\.location) == ["示例教室"], "Ignore hidden, very hidden and undeclared sheets")
+        let multiple = try archive("Multiple", historyState: "visible")
+        do {
+            _ = try CampusTimetableParser.parse(multiple, filename: "Example")
+            throw CheckFailure("Visible worksheets need a selection")
+        } catch CampusFileError.chooseWorksheet(let names) {
+            try expect(names == ["当期", "历史"], "Offer visible worksheets in workbook order")
+        }
+        for (name, room) in [("历史", "旧教室"), ("当期", "示例教室")] {
+            let course = try unwrap(CampusTimetableParser.parse(multiple, filename: "Example", worksheet: name).plan.courses.first)
+            try expect(course.lessons.map(\.location) == [room], "Import only the selected worksheet")
+        }
+        let pair = "物理\n甲老师\n乙老师\n1-3[1-2]\nA101"
+        let two = try CampusTimetableParser.parse(archive("Grid", grid: pair + "\n\n化学\n\n1-3[3-4]\nB201"), filename: "Grid")
+        try expect(two.plan.courses.map(\.name) == ["物理", "化学"] &&
+                   two.plan.courses.map { $0.lessons[0].teacher } == ["甲老师；乙老师", ""] &&
+                   two.plan.courses.map { $0.lessons[0].location } == ["A101", "B201"], "Keep both teachers and an empty teacher field")
+        for (name, grid) in [("MissingName", "\n甲老师\n1-3[1-2]\nA101"),
+                             ("Ambiguous", pair + "\n化学\n1-3[3-4]\nB201")] {
+            do {
+                _ = try CampusTimetableParser.parse(archive(name, grid: grid), filename: "Grid")
+                throw CheckFailure("Reject a grid with ambiguous course names")
+            } catch CampusFileError.invalidTimetable {}
+        }
         do {
             _ = try CampusTimetableParser.parse(archive("Formula", formula: "<f>1+1</f>"), filename: "Formula")
             throw CheckFailure("XLSX formulas should be rejected.")
@@ -502,6 +593,35 @@ struct CoreChecks {
     }
 
     #if os(macOS)
+    private static func checkCourseEdits() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-12-27")
+        let outside = Lesson(weeks: [20], weekday: 1, startPeriod: 1, endPeriod: 2)
+        let imported = Course(name: "Later", lessons: [outside])
+        var timetable = SavedTimetable(plan: PlanPackage(name: "Autumn", courses: [imported]), term: term)
+        let valid = Course(name: "Physics", lessons: [Lesson(weeks: [1, 16], weekday: 1, startPeriod: 1, endPeriod: 2)])
+        try timetable.setCourse(valid, at: nil)
+        try expect(timetable.plan.courses == [imported, valid], "An explicitly retained import does not block an unrelated edit")
+        for week in [17, 20] {
+            var edited = valid
+            edited.lessons[0].weeks = [week]
+            try expectRejected { try timetable.setCourse(edited, at: 1) }
+            try expectRejected { try timetable.setCourse(edited, at: nil) }
+        }
+        var dated = valid
+        dated.lessons[0].date = "2026-12-28"
+        try expectRejected { try timetable.setCourse(dated, at: 1) }
+        try expect(timetable.plan.courses == [imported, valid], "Reject before changing the timetable")
+        try timetable.setCourse(valid, at: 0)
+
+        var short = SavedTimetable(plan: PlanPackage(name: "Short", courses: []),
+                                   term: ScheduleTerm(startDate: "2026-09-09", endDate: "2026-09-11"))
+        var single = valid
+        single.lessons[0].weeks = [1]
+        try expectRejected { try short.setCourse(single, at: nil) }
+        single.lessons[0].weekday = 3
+        try short.setCourse(single, at: nil)
+    }
+
     private static func checkStoredRevisions() throws {
         try withTemporaryStorage { storage in
             let fresh = try storage.loadSelection()

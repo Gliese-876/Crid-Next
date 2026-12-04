@@ -2,6 +2,7 @@ import Foundation
 
 enum PlanCodecError: LocalizedError, Equatable {
     case fileTooLarge
+    case exportTooLarge
     case tooDeep
     case invalidStructure
     case invalidFormat
@@ -20,6 +21,7 @@ enum PlanCodecError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .fileTooLarge: String(localized: "The timetable file is too large.")
+        case .exportTooLarge: String(localized: "The timetable exceeds the 15 MiB exchange limit. Split it into smaller timetables to export.")
         case .tooDeep: String(localized: "The timetable file is nested too deeply.")
         case .invalidStructure: String(localized: "The timetable file is invalid or contains unsupported fields.")
         case .invalidFormat: String(localized: "This is not a Crid Next timetable file.")
@@ -68,12 +70,17 @@ enum PlanCodec {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(safePlan)
+        guard data.count <= 15 * 1024 * 1024 else { throw PlanCodecError.exportTooLarge }
         try checkTextSize(data)
         return data
     }
 
     static func validate(_ plan: PlanPackage, term: ScheduleTerm? = nil) throws {
         try validate(plan, term: term, allowRestrictedFields: false)
+    }
+
+    static func validate(_ course: Course, at index: Int, in term: ScheduleTerm) throws {
+        try validate(course, at: index, limits: TermLimits(term), allowRestrictedFields: false)
     }
 
     private static func validate(_ plan: PlanPackage, term: ScheduleTerm?, allowRestrictedFields: Bool) throws {
@@ -85,23 +92,23 @@ enum PlanCodec {
         for (courseIndex, course) in plan.courses.enumerated() {
             meetingCount += course.lessons.count
             guard meetingCount <= 3_000 else { throw PlanCodecError.lessonLimit }
-            guard isNotBlank(course.name), !course.lessons.isEmpty else {
-                throw PlanCodecError.invalidCourse(courseIndex + 1)
-            }
-            guard course.name.utf16.count <= 300, course.credits.utf16.count <= 100,
-                  course.extra.count <= 100,
-                  course.extra.allSatisfy({ $0.key.utf16.count <= 100 && $0.value.utf16.count <= 8_000 }) else {
-                throw PlanCodecError.textLimit
-            }
-            if !allowRestrictedFields && course.extra.keys.contains(where: isRestricted) {
-                throw PlanCodecError.privateMetadata
-            }
-            for (lessonIndex, lesson) in course.lessons.enumerated() {
-                guard lesson.location.utf16.count <= 1_000, lesson.teacher.utf16.count <= 1_000,
-                      lesson.note.utf16.count <= 8_000 else { throw PlanCodecError.textLimit }
-                if let failure = lessonFailure(lesson, limits: limits) {
-                    throw PlanCodecError.invalidLesson(courseIndex + 1, lessonIndex + 1, failure)
-                }
+            try validate(course, at: courseIndex, limits: limits, allowRestrictedFields: allowRestrictedFields)
+        }
+    }
+
+    private static func validate(_ course: Course, at index: Int, limits: TermLimits?, allowRestrictedFields: Bool) throws {
+        guard isNotBlank(course.name), !course.lessons.isEmpty else { throw PlanCodecError.invalidCourse(index + 1) }
+        guard course.name.utf16.count <= 300, course.credits.utf16.count <= 100,
+              course.extra.count <= 100,
+              course.extra.allSatisfy({ $0.key.utf16.count <= 100 && $0.value.utf16.count <= 8_000 }) else {
+            throw PlanCodecError.textLimit
+        }
+        if !allowRestrictedFields && course.extra.keys.contains(where: isRestricted) { throw PlanCodecError.privateMetadata }
+        for (lessonIndex, lesson) in course.lessons.enumerated() {
+            guard lesson.location.utf16.count <= 1_000, lesson.teacher.utf16.count <= 1_000,
+                  lesson.note.utf16.count <= 8_000 else { throw PlanCodecError.textLimit }
+            if let failure = lessonFailure(lesson, limits: limits) {
+                throw PlanCodecError.invalidLesson(index + 1, lessonIndex + 1, failure)
             }
         }
     }
@@ -135,6 +142,9 @@ enum PlanCodec {
             }
         }
         if lesson.unscheduled { return nil }
+        if let limits, lesson.date == nil, !limits.canSchedule(weeks: lesson.weeks, weekday: lesson.weekday) {
+            return String(localized: "No meeting falls within the term. Adjust the weekday or teaching weeks.")
+        }
         if !hasPeriods && !hasTimes { return String(localized: "Enter periods or the start and end times.") }
 
         if hasPeriods {
@@ -208,7 +218,7 @@ enum PlanCodec {
 }
 
 private struct TermLimits {
-    let calendar = ScheduleDate.calendar(in: .gmt)
+    let calendar: Calendar
     let first: Date
     let last: Date
     let maximumWeek: Int
@@ -216,18 +226,24 @@ private struct TermLimits {
 
     init(_ term: ScheduleTerm) throws {
         try term.validate()
+        let calendar = ScheduleDate.calendar(in: .gmt, weekStartsSunday: term.weekStartsSunday)
+        self.calendar = calendar
         guard let first = ScheduleDate.parse(term.startDate, calendar: calendar),
               let last = ScheduleDate.parse(term.endDate, calendar: calendar) else {
             throw PlanCodecError.invalidTermDates
         }
         self.first = first
         self.last = last
-        // Android validates against either week layout, including a partial final natural week.
-        let sunday = ScheduleDate.calendar(in: .gmt, weekStartsSunday: true)
-        maximumWeek = max(ScheduleDate.weekNumber(from: first, to: last, calendar: calendar),
-                          ScheduleDate.weekNumber(from: first, to: last, calendar: sunday))
+        maximumWeek = ScheduleDate.weekNumber(from: first, to: last, calendar: calendar)
         periods = Dictionary(uniqueKeysWithValues: term.periods.map {
             ($0.number, (ScheduleTime.minutes($0.start), ScheduleTime.minutes($0.end)))
         })
+    }
+
+    func canSchedule(weeks: [Int], weekday: Int) -> Bool {
+        let offset = calendar.firstWeekday == 1 ? weekday % 7 : weekday - 1
+        let firstOffset = (calendar.component(.weekday, from: first) - calendar.firstWeekday + 7) % 7
+        let lastOffset = (calendar.component(.weekday, from: last) - calendar.firstWeekday + 7) % 7
+        return weeks.contains { ($0 > 1 || offset >= firstOffset) && ($0 < maximumWeek || offset <= lastOffset) }
     }
 }

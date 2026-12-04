@@ -89,13 +89,29 @@ final class TimetableLibrary {
             defer { readingImport = false }
             do {
                 let imported = try await Task.detached(priority: .userInitiated) { try TimetableFile.read(from: url) }.value
-                let term = imported.term ?? active?.term.ifCompatible(with: imported.plan) ?? suggestedTerm(for: imported.plan)
-                sheet = .setup(SavedTimetable(plan: imported.plan, term: term), isNew: true,
-                               fromImport: true, warnings: imported.warnings)
+                switch imported {
+                case .timetable(let plan, let term, let warnings):
+                    presentImported(plan, term: term, warnings: warnings)
+                case .worksheets(let data, let filename, let names):
+                    sheet = .worksheets(data, filename: filename, names: names)
+                }
             } catch {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    func importWorksheet(_ name: String, from data: Data, filename: String) async throws {
+        let imported = try await Task.detached(priority: .userInitiated) {
+            try CampusTimetableParser.parse(data, filename: filename, worksheet: name)
+        }.value
+        try Task.checkCancellation()
+        presentImported(imported.plan, term: imported.suggestedTerm, warnings: imported.warnings)
+    }
+
+    private func presentImported(_ plan: PlanPackage, term: ScheduleTerm?, warnings: [String]) {
+        let term = term ?? active?.term.ifCompatible(with: plan) ?? suggestedTerm(for: plan)
+        sheet = .setup(SavedTimetable(plan: plan, term: term), isNew: true, fromImport: true, warnings: warnings)
     }
 
     func exportTimetable() {
@@ -139,12 +155,7 @@ final class TimetableLibrary {
 
     func saveCourse(_ course: Course, at position: Int?) throws {
         guard var timetable = active else { throw StorageError.changed }
-        if let position {
-            guard timetable.plan.courses.indices.contains(position) else { throw StorageError.changed }
-            timetable.plan.courses[position] = course
-        } else {
-            timetable.plan.courses.append(course)
-        }
+        try timetable.setCourse(course, at: position)
         try save(timetable, isNew: false)
     }
 
@@ -219,6 +230,7 @@ final class TimetableLibrary {
 enum EditorSheet: Identifiable {
     case setup(SavedTimetable, isNew: Bool, fromImport: Bool, warnings: [String] = [])
     case campus
+    case worksheets(Data, filename: String, names: [String])
     case course(Int?)
     case allCourses
 
@@ -226,6 +238,7 @@ enum EditorSheet: Identifiable {
         switch self {
         case .setup: "term"
         case .campus: "campus"
+        case .worksheets: "worksheets"
         case .course(let position): "course-\(position ?? -1)"
         case .allCourses: "courses"
         }

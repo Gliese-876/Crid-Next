@@ -3,9 +3,10 @@ import Foundation
 import zlib
 
 enum XlsxTimetable {
-    static func read(_ data: Data) throws -> [CampusTable] {
+    static func read(_ data: Data, worksheet: String?) throws -> [CampusTable] {
         let archive = try WorkbookZip(data)
-        guard archive.contains("xl/workbook.xml") else { throw CampusFileError.damaged }
+        let sheets = try visibleWorksheets(in: archive)
+        let index = try CampusSpreadsheet.worksheetIndex(named: worksheet, in: sheets.map(\.name))
         let shared: [String]
         if let data = try archive.read("xl/sharedStrings.xml") {
             let document = try xml(data)
@@ -15,14 +16,35 @@ enum XlsxTimetable {
         } else {
             shared = []
         }
-        let sheets = archive.names.filter {
-            $0.range(of: #"^xl/worksheets/sheet[0-9]+\.xml$"#, options: .regularExpression) != nil
-        }.sorted { $0.compare($1, options: .numeric) == .orderedAscending }
-        guard !sheets.isEmpty, sheets.count <= 64 else { throw CampusFileError.damaged }
-        return try sheets.map { path in
-            guard let data = try archive.read(path) else { throw CampusFileError.damaged }
-            return try sheet(xml(data), shared: shared)
+        guard let data = try archive.read(sheets[index].path) else { throw CampusFileError.damaged }
+        return [try sheet(xml(data), shared: shared)]
+    }
+
+    private static func visibleWorksheets(in archive: WorkbookZip) throws -> [(name: String, path: String)] {
+        guard let workbook = try archive.read("xl/workbook.xml"),
+              let relationships = try archive.read("xl/_rels/workbook.xml.rels") else { throw CampusFileError.damaged }
+        let relations = try xml(relationships).nodes(forXPath: "/*[local-name()='Relationships']/*[local-name()='Relationship']")
+        let base = URL(fileURLWithPath: "/xl/workbook.xml")
+        var paths: [String: String] = [:]
+        for case let relation as XMLElement in relations {
+            guard relation.attribute(forName: "Type")?.stringValue?.hasSuffix("/worksheet") == true,
+                  relation.attribute(forName: "TargetMode")?.stringValue != "External" else { continue }
+            guard let id = relation.attribute(forName: "Id")?.stringValue, paths[id] == nil,
+                  let target = relation.attribute(forName: "Target")?.stringValue,
+                  let url = URL(string: target, relativeTo: base)?.absoluteURL, url.isFileURL,
+                  url.host == nil || url.host == "", url.query == nil, url.fragment == nil else { throw CampusFileError.damaged }
+            paths[id] = String(url.standardized.path.dropFirst())
         }
+        let nodes = try xml(workbook).nodes(forXPath: "/*[local-name()='workbook']/*[local-name()='sheets']/*[local-name()='sheet']")
+        guard nodes.count <= 64 else { throw CampusFileError.oversized }
+        var result: [(name: String, path: String)] = []
+        for case let node as XMLElement in nodes {
+            guard (node.attribute(forName: "state")?.stringValue ?? "visible") == "visible" else { continue }
+            guard let id = node.attributes?.first(where: { $0.localName == "id" })?.stringValue,
+                  let name = node.attribute(forName: "name")?.stringValue, !name.isEmpty else { throw CampusFileError.damaged }
+            if let path = paths[id] { result.append((name, path)) }
+        }
+        return result
     }
 
     private static func sheet(_ document: XMLDocument, shared: [String]) throws -> CampusTable {
@@ -55,7 +77,7 @@ enum XlsxTimetable {
             }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
-                cells.append(CampusCell(row: position.row, column: position.column, text: trimmed,
+                cells.append(CampusCell(row: position.row, column: position.column, text: text,
                                         span: spans[position.row * CampusSpreadsheet.maxColumns + position.column] ?? 1))
             }
         }
@@ -88,7 +110,6 @@ enum XlsxTimetable {
 private struct WorkbookZip {
     private let bytes: SpreadsheetBytes
     private let entries: [String: Entry]
-    var names: Dictionary<String, Entry>.Keys { entries.keys }
 
     init(_ data: Data) throws {
         let bytes = SpreadsheetBytes(data: data)
@@ -127,8 +148,6 @@ private struct WorkbookZip {
         self.bytes = bytes
         self.entries = entries
     }
-
-    func contains(_ path: String) -> Bool { entries[path] != nil }
 
     func read(_ path: String) throws -> Data? {
         guard let entry = entries[path] else { return nil }

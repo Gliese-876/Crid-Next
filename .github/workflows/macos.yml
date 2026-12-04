@@ -1,0 +1,54 @@
+name: macOS
+
+on:
+  push:
+    paths:
+      - 'macos/**'
+      - 'examples/timetable.json'
+      - 'tests/expected/**'
+      - 'tests/测试用例/**'
+      - 'LICENSE'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'macos/**'
+      - 'examples/timetable.json'
+      - 'tests/expected/**'
+      - 'tests/测试用例/**'
+      - 'LICENSE'
+      - '.github/workflows/macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+      - name: Check JSON and scheduling
+        run: swift run --package-path macos CridNextCoreChecks
+      - name: Build app and widget extension
+        run: |
+          xcodebuild \
+            -project macos/CridNext.xcodeproj \
+            -scheme CridNext \
+            -configuration Release \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/CridNext" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+          app="$RUNNER_TEMP/CridNext/Build/Products/Release/Crid Next.app"
+          test -x "$app/Contents/MacOS/CridNext"
+          test -x "$app/Contents/PlugIns/CridNextWidgets.appex/Contents/MacOS/CridNextWidgets"
+          cmp LICENSE "$app/Contents/Resources/LICENSE"
+          cmp macos/Configuration/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"

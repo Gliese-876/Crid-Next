@@ -188,8 +188,8 @@ private func iconElement(_ type: String, containing content: Data) -> Data {
     return element
 }
 
-guard (2...3).contains(CommandLine.arguments.count) else {
-    print("Usage: swift draw-app-icon.swift AppIcon.icns [preview.png]")
+guard (2...4).contains(CommandLine.arguments.count) else {
+    print("Usage: swift draw-app-icon.swift CridNextBlue.icns [preview.png [CridNextWidget.icns]]")
     exit(64)
 }
 
@@ -199,15 +199,22 @@ let representations = [
     ("ic09", 512), ("ic10", 1024)
 ]
 var elements = Data()
+var widgetElements = Data()
 var preview: Data?
 for (type, size) in representations {
     guard let png = drawIcon(size: size) else { throw CocoaError(.fileWriteUnknown) }
     let compressed = compressImageData(png, size: size)
     if size == 512 { preview = compressed }
-    elements.append(iconElement(type, containing: compressed))
+    let element = iconElement(type, containing: compressed)
+    elements.append(element)
+    if size <= 128 { widgetElements.append(element) }
 }
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 try iconElement("icns", containing: elements).write(to: output, options: .atomic)
-if CommandLine.arguments.count == 3, let preview {
+if CommandLine.arguments.count >= 3, let preview {
     try preview.write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic)
+}
+if CommandLine.arguments.count == 4 {
+    try iconElement("icns", containing: widgetElements).write(
+        to: URL(fileURLWithPath: CommandLine.arguments[3]), options: .atomic)
 }

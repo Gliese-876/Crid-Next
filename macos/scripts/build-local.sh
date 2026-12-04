@@ -90,14 +90,17 @@ sign_standalone_bundle() {
 bundle_name="Crid Next.app"
 app="$staging/$bundle_name/Contents"
 widgets="$app/PlugIns/CridNextWidgets.appex/Contents"
-mkdir -p "$app/MacOS" "$app/Resources" "$widgets/MacOS"
+mkdir -p "$app/MacOS" "$app/Resources" "$widgets/MacOS" "$widgets/Resources"
 
 compile_target "$project_dir/App" "$app/MacOS/CridNext"
 # WidgetKit uses the macOS app-extension entry point when chronod starts the service.
 compile_target "$project_dir/Widgets" "$widgets/MacOS/CridNextWidgets" \
     -application-extension -Xlinker -e -Xlinker _NSExtensionMain
 cp "$project_dir/../LICENSE" "$app/Resources/LICENSE"
-cp "$configuration/AppIcon.icns" "$app/Resources/AppIcon.icns"
+icon_file="$(plutil -extract CFBundleIconFile raw "$configuration/AppInfo.plist")"
+cp "$configuration/$icon_file" "$app/Resources/$icon_file"
+widget_icon="$(plutil -extract CFBundleIconFile raw "$configuration/WidgetsInfo.plist")"
+cp "$project_dir/Widgets/$widget_icon" "$widgets/Resources/$widget_icon"
 copy_localizations "$project_dir/App" "$app/Resources"
 copy_localizations "$project_dir/Widgets" "$widgets/Resources"
 write_standalone_info "$configuration/AppInfo.plist" "$app/Info.plist" CridNext cn.crid.next.macos

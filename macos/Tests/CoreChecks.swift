@@ -14,6 +14,7 @@ struct CoreChecks {
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
+            ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
             ("Local wall-clock time across daylight saving", checkDaylightSaving)
@@ -218,16 +219,14 @@ struct CoreChecks {
             }
             let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
             guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
-            try expect(longPosition * sign > 1 && abs(longPosition) <= 1 + WeekSwipeGesture.edgeStretchLimit,
+            try expect(longPosition * sign > 1 && abs(longPosition) <= 1 + WeekSwipeGesture.edgeStretchLimit(for: width),
                        "A fast drag stretches slightly past one page")
             try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
             let continued = deliver(event(.changed, sign * 9_000, at: 1.04))
-            guard case .move(let edgePosition) = continued else { throw CheckFailure("Expected edge resistance.") }
-            try expect(abs(edgePosition) >= abs(longPosition) && abs(edgePosition) <= 1 + WeekSwipeGesture.edgeStretchLimit,
-                       "More travel stays inside the elastic limit")
+            try expect(continued == .consume, "Extra outward input at the limit does not redraw the sheet")
             let reversal = deliver(event(.changed, -sign * 24, at: 1.041))
             guard case .move(let reversePosition) = reversal else { throw CheckFailure("Expected immediate reversal.") }
-            try expect(abs(reversePosition - (edgePosition - sign * 18 / width)) < 0.0001,
+            try expect(abs(reversePosition - (longPosition - sign * 18 / width)) < 0.0001,
                        "A small reversal moves immediately even after a long outward pull")
             try expect(deliver(event(.ended, at: 1.05)) == .finish(turn), "Release commits the adjacent week once")
             try expect(deliver(event(.ended, at: 1.06)) == .passThrough, "A duplicate release cannot commit")
@@ -294,11 +293,56 @@ struct CoreChecks {
         try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
         let nativeDrag = try receive(-2_000, phase: 2)
         guard case .move(let nativePosition) = nativeDrag else { throw CheckFailure("Expected a native drag.") }
-        try expect(nativePosition < -1 && nativePosition >= -(1 + WeekSwipeGesture.edgeStretchLimit),
+        try expect(nativePosition < -1 && nativePosition >= -(1 + WeekSwipeGesture.edgeStretchLimit(for: width)),
                    "Decode the native drag and keep its elastic travel close to the edge")
         try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
         try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")
         try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")
+    }
+
+    private static func checkStrongPullLimit() throws {
+        for width: CGFloat in [720, 1_120, 1_600] {
+            for turn in WeekTurn.allCases {
+                let sign = -CGFloat(turn.rawValue)
+                func stretch(after pulls: [CGFloat], interval: TimeInterval) throws -> CGFloat {
+                    var gesture = WeekSwipeGesture()
+                    var timestamp: TimeInterval = 0
+                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat) -> WeekSwipeGesture.Update {
+                        timestamp += interval
+                        return gesture.update(.init(phase: phase, x: sign * points, y: 0, timestamp: timestamp),
+                                              width: width, inside: true, canTurn: true)
+                    }
+                    guard case .move(var position) = send(.began, width / 0.75) else {
+                        throw CheckFailure("Expected to reach the edge of the adjacent week.")
+                    }
+                    for pull in pulls {
+                        switch send(.changed, pull) {
+                        case .move(let updated): position = updated
+                        case .consume: break
+                        default: throw CheckFailure("Unexpected loss of the active drag.")
+                        }
+                    }
+                    try expect(send(.ended, 0) == .finish(turn), "Release commits only the adjacent week")
+                    try expect(send(.momentum, 5_000) == .consume, "Momentum cannot change the release")
+                    return (position * sign - 1) * width
+                }
+
+                let tolerance: CGFloat = 0.000_001
+                try expect(abs(try stretch(after: [32], interval: 0.01) - 18) < tolerance,
+                           "A pull below the limit has progressive resistance")
+                for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32, 4_000], [9_400]] {
+                    for interval in [0.008, 0.15] {
+                        try expect(abs(try stretch(after: pulls, interval: interval) - 24) < tolerance,
+                                   "At and beyond 64 points, every release starts exactly 24 points from alignment")
+                    }
+                }
+                let sustained = Array(repeating: CGFloat(400), count: 48)
+                try expect(abs(try stretch(after: sustained + [-8], interval: 0.01) - 18) < tolerance,
+                           "The first reverse movement after a sustained pull acts on the visible edge")
+                try expect(abs(try stretch(after: sustained + [-8, 100], interval: 0.01) - 24) < tolerance,
+                           "Changing direction again restores the same maximum stretch")
+            }
+        }
     }
 
     private static func checkNext() throws {

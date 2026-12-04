@@ -1,22 +1,35 @@
+import AppKit
 import SwiftUI
 
-struct HolidaySettingsEditor: View {
+struct AppSettingsEditor: View {
     let settings: HolidaySettings
+    let canEditHolidays: Bool
     let save: (HolidaySettings) throws -> Void
+    @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
     @State private var makeupDays: [MakeupDay]
     @State private var issue: String?
 
     private let calendar = ScheduleDate.calendar(in: .current)
     private let workdays = TeachingHolidays.workdays.sorted()
 
-    init(settings: HolidaySettings, save: @escaping (HolidaySettings) throws -> Void) {
+    init(settings: HolidaySettings, canEditHolidays: Bool, save: @escaping (HolidaySettings) throws -> Void) {
         self.settings = settings
+        self.canEditHolidays = canEditHolidays
         self.save = save
         _makeupDays = State(initialValue: settings.makeupDays)
     }
 
     var body: some View {
         Form {
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    Text("Follow System").tag(AppAppearance.system)
+                    Text("Light").tag(AppAppearance.light)
+                    Text("Dark").tag(AppAppearance.dark)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { _, value in value.apply(to: .shared) }
+            }
             Section("Holidays") {
                 Toggle("Public Holidays", isOn: preference(\.enabled))
                 if settings.enabled {
@@ -31,6 +44,7 @@ struct HolidaySettingsEditor: View {
                         .foregroundStyle(.secondary)
                 }
             }
+            .disabled(!canEditHolidays)
             if settings.enabled, settings.mode == .withMakeup {
                 Section("Confirmed Make-up Days") {
                     Text("Add a make-up day when the school confirms which timetable it follows.")
@@ -62,11 +76,12 @@ struct HolidaySettingsEditor: View {
                         .buttonStyle(.glass)
                     }
                 }
+                .disabled(!canEditHolidays)
             }
             if let issue { Text(issue).foregroundStyle(.red) }
         }
         .formStyle(.grouped)
-        .frame(width: 520, height: settings.enabled && settings.mode == .withMakeup ? 480 : 245)
+        .frame(width: 520, height: settings.enabled && settings.mode == .withMakeup ? 545 : 310)
         .onChange(of: settings.makeupDays) { makeupDays = settings.makeupDays }
     }
 

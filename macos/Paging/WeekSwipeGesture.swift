@@ -7,7 +7,13 @@ enum WeekTurn: Int, CaseIterable, Sendable {
 
 /// One finger contact owns one drag. Momentum and stray changes never create a new contact.
 struct WeekSwipeGesture {
-    static let edgeStretchLimit: CGFloat = 0.035
+    private static let trackingGain: CGFloat = 0.75
+    private static let edgePullThreshold: CGFloat = 64
+
+    static func edgeStretchLimit(for width: CGFloat) -> CGFloat {
+        guard width > 0 else { return 0 }
+        return edgePullThreshold * trackingGain / (2 * width)
+    }
 
     enum Phase: Equatable {
         case mayBegin, began, changed, ended, cancelled, momentum, wheel
@@ -109,28 +115,31 @@ struct WeekSwipeGesture {
         guard drag.isHorizontal == true else { return .passThrough }
         lastHorizontalEvent = event.timestamp
         guard drag.canTurn else { return .consume }
-        let movement = min(2, max(-2, 0.75 * delta / width))
-        if movement != 0, movement.sign != drag.unrevealedPosition.sign {
+        let movement = Self.trackingGain * delta / width
+        guard movement != 0 else { return .consume }
+        if movement.sign != drag.unrevealedPosition.sign {
             drag.unrevealedPosition = 0
         }
-        drag.position = dragPosition(from: drag.position, by: movement)
-        return .move(drag.position)
+        let position = dragPosition(from: drag.position, by: movement, width: width)
+        guard position != drag.position else { return .consume }
+        drag.position = position
+        return .move(position)
     }
 
-    private func dragPosition(from position: CGFloat, by delta: CGFloat) -> CGFloat {
-        let proposed = position + delta
-        let limit = Self.edgeStretchLimit
-        if abs(position) > 1, proposed.sign == position.sign {
-            // A reversal acts on the displayed stretch, so it responds immediately.
-            guard abs(proposed) > abs(position) else { return proposed }
-            let remaining = max(0, 1 + limit - abs(position))
-            let added = abs(delta) * remaining
-            let stretch = remaining * added / (limit * limit + added)
-            return position + (position < 0 ? -stretch : stretch)
-        }
-        let extra = abs(proposed) - 1
-        guard extra > 0 else { return proposed }
-        let stretched = 1 + limit * extra / (limit + extra)
-        return proposed < 0 ? -stretched : stretched
+    private func dragPosition(from position: CGFloat, by delta: CGFloat, width: CGFloat) -> CGFloat {
+        let direction: CGFloat = delta < 0 ? -1 : 1
+        let start = position * direction
+        let end = start + abs(delta)
+        guard end > 1 else { return position + delta }
+
+        let limit = Self.edgeStretchLimit(for: width)
+        guard start < 1 + limit else { return direction * (1 + limit) }
+        // Resistance grows smoothly to a flat stop at the threshold. Recover the
+        // remaining pull from the visible stretch so reversing never unwinds hidden travel.
+        let visibleStretch = max(0, start - 1)
+        let remaining = sqrt(max(0, 1 - visibleStretch / limit))
+        let outwardTravel = end - max(1, start)
+        let remainingAfterPull = max(0, remaining - outwardTravel / (2 * limit))
+        return direction * (1 + limit * (1 - remainingAfterPull * remainingAfterPull))
     }
 }

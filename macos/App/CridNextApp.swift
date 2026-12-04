@@ -38,14 +38,37 @@ struct CridNextApp: App {
             }
         }
         Settings {
-            HolidaySettingsEditor(settings: library.index.holidays, save: library.saveHolidays)
-                .disabled(library.storageIssue != nil)
+            AppSettingsEditor(settings: library.index.holidays,
+                              canEditHolidays: library.storageIssue == nil, save: library.saveHolidays)
         }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        AppAppearance.load().apply(to: .shared)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+enum AppAppearance: String {
+    static let defaultsKey = "appAppearance"
+
+    case system, light, dark
+
+    static func load(from defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: defaultsKey).flatMap(Self.init(rawValue:)) ?? .system
+    }
+
+    @MainActor
+    func apply(to application: NSApplication) {
+        application.appearance = switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
 }
 
 struct TimetableFile: FileDocument {
@@ -130,10 +153,8 @@ private struct TimetableWindow: View {
                     .help("Add Course")
                 }
             }
-            if library.storageIssue == nil {
-                ToolbarItem(placement: .primaryAction) { actionsMenu }
-                    .sharedBackgroundVisibility(.hidden)
-            }
+            ToolbarItem(placement: .primaryAction) { actionsMenu }
+                .sharedBackgroundVisibility(.hidden)
         }
         .fileImporter(isPresented: $library.showingImporter, allowedContentTypes: TimetableFile.importTypes) { result in
             switch result {
@@ -218,18 +239,21 @@ private struct TimetableWindow: View {
 
     private var actionsMenu: some View {
         GlassToolbarMenu {
-            Button("Import Timetable…") { library.showingImporter = true }
-                .disabled(library.readingImport)
-            Button("Export Timetable…", action: library.exportTimetable)
-                .disabled(library.active?.plan.courses.isEmpty != false)
-            if let timetable = library.active {
-                Divider()
-                Button("Timetable Settings…") {
-                    library.sheet = .setup(timetable, isNew: false, fromImport: false)
+            if library.storageIssue == nil {
+                Button("Import Timetable…") { library.showingImporter = true }
+                    .disabled(library.readingImport)
+                Button("Export Timetable…", action: library.exportTimetable)
+                    .disabled(library.active?.plan.courses.isEmpty != false)
+                if let timetable = library.active {
+                    Divider()
+                    Button("Timetable Settings…") {
+                        library.sheet = .setup(timetable, isNew: false, fromImport: false)
+                    }
+                    Button("Delete Timetable…", role: .destructive) { confirmDelete = true }
                 }
-                Button("Delete Timetable…", role: .destructive) { confirmDelete = true }
+                Divider()
             }
-            SettingsLink { Text("Holiday Settings…") }
+            SettingsLink { Text("App Settings…") }
         } label: {
             Image(systemName: "ellipsis.circle")
         }

@@ -169,7 +169,11 @@
 "%@ has unscheduled meetings. Their teaching weeks were kept." = "%@ 有待排安排，原周次已保留。";
 "%@ has invalid teaching weeks or periods." = "%@ 的周次或节次无效。";
 "%@ has no classroom in the export." = "%@ 未提供教室。";
-"Holiday Settings…" = "节假日设置…";
+"App Settings…" = "应用设置…";
+"Appearance" = "外观";
+"Follow System" = "跟随系统";
+"Light" = "浅色";
+"Dark" = "深色";
 "Holidays" = "节假日";
 "Public Holidays" = "法定节假日";
 "Schedule Adjustments" = "调休";

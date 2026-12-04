@@ -56,7 +56,7 @@ private struct WeekStripPosition: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .modifier(WeekStripOffset(width: width, bounds: pager.offsetBounds, position: pager.offset))
+            .modifier(WeekStripOffset(width: width, bounds: pager.offsetBounds(for: width), position: pager.offset))
             .allowsHitTesting(pager.offset == 0 && !pager.isSettling)
     }
 }
@@ -113,8 +113,8 @@ private final class WeekPager {
         return [current]
     }
 
-    var offsetBounds: ClosedRange<CGFloat> {
-        let edge = -CGFloat(neighbor?.column ?? 0) * (1 + WeekSwipeGesture.edgeStretchLimit)
+    func offsetBounds(for width: CGFloat) -> ClosedRange<CGFloat> {
+        let edge = -CGFloat(neighbor?.column ?? 0) * (1 + WeekSwipeGesture.edgeStretchLimit(for: width))
         return min(0, edge)...max(0, edge)
     }
 
@@ -193,9 +193,9 @@ private final class WeekPager {
 
         let landing = Landing(week: target)
         animation = landing
-        // Start the edge return immediately, with the rubber band as the only remaining travel.
+        // A stretched edge always starts back with the same normalized spring velocity.
         let spring: Animation = abs(offset) > 1 && target != week
-            ? .interpolatingSpring(duration: 0.24, bounce: 0, initialVelocity: 0)
+            ? .interpolatingSpring(duration: 0.24, bounce: 0, initialVelocity: 1)
             : .smooth(duration: 0.32)
         withAnimation(spring, completionCriteria: .logicallyComplete) {
             offset = destination

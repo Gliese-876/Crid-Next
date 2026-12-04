@@ -15,7 +15,7 @@ let package = Package(
             name: "CridNextCoreChecks",
             path: ".",
             exclude: ["App", "Widgets", "Configuration", "CridNext.xcodeproj", "scripts", "README.md"] + buildDirectories,
-            sources: ["Shared", "Import", "Tests"]
+            sources: ["Shared", "Import", "Paging", "Tests"]
         )
     ]
 )

@@ -40,7 +40,7 @@ compile_target() {
     local sources=()
     local directories=("$source_directory" "$project_dir/Shared")
     if [[ "$source_directory" == "$project_dir/App" ]]; then
-        directories+=("$project_dir/Import")
+        directories+=("$project_dir/Import" "$project_dir/Paging")
     fi
     while IFS= read -r -d '' source; do
         sources+=("$source")

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 @main
@@ -12,6 +13,7 @@ struct CoreChecks {
             ("Invalid JSON, version and private fields", checkRejections),
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
+            ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
             ("Next lesson, including gaps between teaching days", checkNext),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
             ("Local wall-clock time across daylight saving", checkDaylightSaving)
@@ -190,6 +192,89 @@ struct CoreChecks {
         try expect(sundayStart.weekStart(containing: day("2026-09-02")) == day("2026-08-30"), "Optional Sunday week boundary")
         try expect(sundayStart.weekNumber(on: day("2026-09-06")) == 2, "First Sunday boundary starts week 2")
         try expect(sundayStart.lessons(on: day("2026-09-06")).map(\.courseName) == ["Sunday"], "ISO weekdays are independent of week start")
+    }
+
+
+    private static func checkWeekSwipe() throws {
+        func event(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat = 0, _ y: CGFloat = 0,
+                   at time: TimeInterval) -> WeekSwipeGesture.Event {
+            WeekSwipeGesture.Event(phase: phase, x: x, y: y, timestamp: time)
+        }
+
+        let width: CGFloat = 1_120
+        for turn in WeekTurn.allCases {
+            let sign = -CGFloat(turn.rawValue)
+            var gesture = WeekSwipeGesture()
+            func deliver(_ sample: WeekSwipeGesture.Event) -> WeekSwipeGesture.Update {
+                gesture.update(sample, width: width, inside: true, canTurn: true)
+            }
+
+            try expect(deliver(event(.began, at: 1)) == .passThrough, "A touch starts without moving the page")
+            let initialMove = deliver(event(.changed, sign * 120, 6, at: 1.01))
+            if case .move(let position) = initialMove {
+                try expect(position * sign > 0 && abs(position) < 1, "Follow a partial drag continuously")
+            } else {
+                throw CheckFailure("Expected a partial drag position.")
+            }
+            try expect(deliver(event(.changed, sign * 9_000, at: 1.02)) == .move(sign),
+                       "A long drag stops one page away")
+            try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
+            try expect(deliver(event(.changed, sign * 9_000, at: 1.04)) == .move(sign), "More travel cannot reveal a third page")
+            try expect(deliver(event(.ended, at: 1.05)) == .finish(turn), "Release commits the adjacent week once")
+            try expect(deliver(event(.ended, at: 1.06)) == .passThrough, "A duplicate release cannot commit")
+            try expect(deliver(event(.changed, sign * 2_500, at: 1.07)) == .consume, "An orphaned change cannot start a new turn")
+            for i in 1...8 {
+                try expect(deliver(event(.momentum, sign * 8_000, at: 1.07 + 0.6 * Double(i))) == .consume,
+                           "Even a long momentum train cannot turn a second page")
+            }
+            try expect(deliver(event(.began, sign * 200, at: 7)) != .passThrough,
+                       "A later finger contact can drag again")
+            try expect(deliver(event(.ended, at: 7.1)) == .finish(turn), "The next contact may turn one page")
+        }
+
+        var gesture = WeekSwipeGesture()
+        func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat, _ y: CGFloat = 0, at time: TimeInterval,
+                  inside: Bool = true, enabled: Bool = true) -> WeekSwipeGesture.Update {
+            gesture.update(event(phase, x, y, at: time), width: width, inside: inside, canTurn: enabled)
+        }
+
+        try expect(send(.began, 6, at: 10) != .passThrough, "A small horizontal gesture is tracked")
+        try expect(send(.ended, 0, at: 10.1) == .finish(nil), "A short movement returns to the same week")
+        _ = send(.began, -3_000, at: 11)
+        try expect(send(.cancelled, 0, at: 11.1) == .finish(nil), "Cancellation cannot commit a week")
+        try expect(send(.began, 8, 150, at: 12) == .passThrough, "Vertical scrolling passes through")
+        try expect(send(.changed, 300, 5, at: 12.1) == .passThrough, "The gesture cannot switch axes mid-drag")
+        try expect(send(.ended, 0, at: 12.2) == .passThrough, "Ending a vertical scroll leaves the week alone")
+        try expect(send(.began, -200, at: 13, inside: false) == .passThrough, "A drag must start over the board")
+        try expect(send(.changed, -500, at: 13.1) == .passThrough, "Entering the board cannot start an existing contact")
+        try expect(send(.began, -200, at: 14, enabled: false) == .consume, "A second contact cannot join a settling page")
+        try expect(send(.ended, 0, at: 14.5) == .consume, "The blocked contact stays blocked after the animation")
+        _ = send(.began, -600, at: 15)
+        gesture.interrupt()
+        try expect(send(.ended, 0, at: 15.1) == .passThrough, "A navigation button supersedes a held drag")
+
+        try expect(send(.wheel, 20, at: 16) == .finish(.previous), "A legacy horizontal wheel can turn once")
+        for i in 1...12 {
+            try expect(send(.wheel, 50, at: 16 + 0.1 * Double(i)) == .consume, "A wheel burst does not repeat")
+        }
+        try expect(send(.wheel, -70, at: 18) == .finish(.next), "A separate wheel burst can turn again")
+
+        var native = WeekSwipeGesture()
+        func receive(_ x: Int32, phase: Int64 = 0, momentum: Int64 = 0,
+                     units: CGScrollEventUnit = .pixel) throws -> WeekSwipeGesture.Update {
+            let scroll = try unwrap(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2,
+                                            wheel1: 0, wheel2: x, wheel3: 0))
+            scroll.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+            scroll.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            let sample = WeekSwipeGesture.Event(scroll: try unwrap(NSEvent(cgEvent: scroll)))
+            return native.update(sample, width: width, inside: true, canTurn: true)
+        }
+        try expect(receive(-2_000) == .passThrough, "An unphased precise event cannot start a page turn")
+        try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
+        try expect(receive(-2_000, phase: 2) == .move(-1), "Decode and cap the native drag")
+        try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
+        try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")
+        try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")
     }
 
     private static func checkNext() throws {

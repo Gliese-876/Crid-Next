@@ -77,6 +77,13 @@
 			path = Import;
 			sourceTree = "<group>";
 		};
+		C1100000000000000000002E /* Paging */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {};
+			explicitFolders = ();
+			path = Paging;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +107,7 @@
 			children = (
 				C11000000000000000000009 /* App */,
 				C1100000000000000000002D /* Import */,
+				C1100000000000000000002E /* Paging */,
 				C1100000000000000000000A /* Shared */,
 				C1100000000000000000000B /* Widgets */,
 				C1100000000000000000000F /* Configuration */,
@@ -149,6 +157,7 @@
 			fileSystemSynchronizedGroups = (
 				C11000000000000000000009 /* App */,
 				C1100000000000000000002D /* Import */,
+				C1100000000000000000002E /* Paging */,
 				C1100000000000000000000A /* Shared */,
 			);
 			name = CridNext;

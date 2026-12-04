@@ -7,6 +7,8 @@ enum WeekTurn: Int, CaseIterable, Sendable {
 
 /// One finger contact owns one drag. Momentum and stray changes never create a new contact.
 struct WeekSwipeGesture {
+    static let edgeStretchLimit: CGFloat = 0.035
+
     enum Phase: Equatable {
         case mayBegin, began, changed, ended, cancelled, momentum, wheel
     }
@@ -29,7 +31,7 @@ struct WeekSwipeGesture {
         let canTurn: Bool
         var isHorizontal: Bool?
         var pending = CGPoint.zero
-        var offset: CGFloat = 0
+        var travel: CGFloat = 0
     }
 
     private var drag: Drag?
@@ -56,9 +58,9 @@ struct WeekSwipeGesture {
             consumesMomentum = true
             lastHorizontalEvent = event.timestamp
             guard drag.canTurn, canTurn else { return .consume }
-            let reachesThreshold = abs(drag.offset) * width >= 32
+            let reachesThreshold = abs(drag.travel) * width >= 32
             if event.phase == .ended, reachesThreshold {
-                return .finish(drag.offset < 0 ? .next : .previous)
+                return .finish(drag.travel < 0 ? .next : .previous)
             }
             return .finish(nil)
         case .momentum:
@@ -98,7 +100,16 @@ struct WeekSwipeGesture {
         guard drag.isHorizontal == true else { return .passThrough }
         lastHorizontalEvent = event.timestamp
         guard drag.canTurn else { return .consume }
-        drag.offset = min(1, max(-1, drag.offset + 0.75 * delta / width))
-        return .move(drag.offset)
+        drag.travel = min(3, max(-3, drag.travel + 0.75 * delta / width))
+        return .move(dragPosition(for: drag.travel))
+    }
+
+    private func dragPosition(for travel: CGFloat) -> CGFloat {
+        let extra = abs(travel) - 1
+        guard extra > 0 else { return travel }
+        // Beyond one page the sheet stretches with increasing resistance.
+        let stretch = Self.edgeStretchLimit * extra / (Self.edgeStretchLimit + extra)
+        let position = 1 + stretch
+        return travel < 0 ? -position : position
     }
 }

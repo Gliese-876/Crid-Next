@@ -216,10 +216,13 @@ struct CoreChecks {
             } else {
                 throw CheckFailure("Expected a partial drag position.")
             }
-            try expect(deliver(event(.changed, sign * 9_000, at: 1.02)) == .move(sign),
-                       "A long drag stops one page away")
+            let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
+            guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
+            try expect(longPosition * sign > 1 && abs(longPosition) < 1 + WeekSwipeGesture.edgeStretchLimit,
+                       "A fast drag stretches slightly past one page")
             try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
-            try expect(deliver(event(.changed, sign * 9_000, at: 1.04)) == .move(sign), "More travel cannot reveal a third page")
+            try expect(deliver(event(.changed, sign * 9_000, at: 1.04)) == longDrag,
+                       "More travel stays inside the elastic limit")
             try expect(deliver(event(.ended, at: 1.05)) == .finish(turn), "Release commits the adjacent week once")
             try expect(deliver(event(.ended, at: 1.06)) == .passThrough, "A duplicate release cannot commit")
             try expect(deliver(event(.changed, sign * 2_500, at: 1.07)) == .consume, "An orphaned change cannot start a new turn")
@@ -271,7 +274,10 @@ struct CoreChecks {
         }
         try expect(receive(-2_000) == .passThrough, "An unphased precise event cannot start a page turn")
         try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
-        try expect(receive(-2_000, phase: 2) == .move(-1), "Decode and cap the native drag")
+        let nativeDrag = try receive(-2_000, phase: 2)
+        guard case .move(let nativePosition) = nativeDrag else { throw CheckFailure("Expected a native drag.") }
+        try expect(nativePosition < -1 && nativePosition > -(1 + WeekSwipeGesture.edgeStretchLimit),
+                   "Decode the native drag and keep its elastic travel close to the edge")
         try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
         try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")
         try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")

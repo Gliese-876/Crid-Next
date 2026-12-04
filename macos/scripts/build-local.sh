@@ -31,7 +31,8 @@ swift_options=(
     -swift-version 6
     -parse-as-library
     -whole-module-optimization
-    -O
+    -Osize
+    -Xlinker -dead_strip
 )
 
 compile_target() {
@@ -48,6 +49,7 @@ compile_target() {
 
     xcrun --sdk macosx swiftc "${swift_options[@]}" \
         -module-name "${executable##*/}" "$@" "${sources[@]}" -o "$executable"
+    xcrun --sdk macosx strip -x "$executable"
 }
 
 copy_localizations() {

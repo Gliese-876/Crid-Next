@@ -23,10 +23,14 @@ struct WeekSheet<Page: View>: View {
                 ForEach(pager.pages) { entry in
                     page(entry.date)
                         .frame(width: viewport.size.width, height: viewport.size.height)
-                        .modifier(WeekPagePosition(pager: pager, column: entry.column, width: viewport.size.width))
+                        .offset(x: CGFloat(entry.column) * viewport.size.width)
+                        .accessibilityHidden(entry.column != 0)
+                        .allowsHitTesting(entry.column == 0)
+                        .transition(.identity)
                 }
             }
             .frame(width: viewport.size.width, height: viewport.size.height, alignment: .topLeading)
+            .modifier(WeekStripPosition(pager: pager, width: viewport.size.width))
             .clipped()
             .background {
                 WeekTrackpadInput { event, width, inside in
@@ -46,22 +50,20 @@ struct WeekSheet<Page: View>: View {
     }
 }
 
-private struct WeekPagePosition: ViewModifier {
+private struct WeekStripPosition: ViewModifier {
     let pager: WeekPager
-    let column: Int
     let width: CGFloat
 
     func body(content: Content) -> some View {
         content
-            .modifier(WeekPageOffset(column: column, width: width, position: pager.offset))
-            .accessibilityHidden(column != 0)
-            .allowsHitTesting(column == 0 && pager.offset == 0 && !pager.isSettling)
+            .modifier(WeekStripOffset(width: width, bounds: pager.offsetBounds, position: pager.offset))
+            .allowsHitTesting(pager.offset == 0 && !pager.isSettling)
     }
 }
 
-private struct WeekPageOffset: GeometryEffect {
-    let column: Int
+private struct WeekStripOffset: GeometryEffect {
     let width: CGFloat
+    let bounds: ClosedRange<CGFloat>
     var position: CGFloat
 
     var animatableData: CGFloat {
@@ -70,24 +72,29 @@ private struct WeekPageOffset: GeometryEffect {
     }
 
     func effectValue(size: CGSize) -> ProjectionTransform {
-        // Keep the moving sheet inside its three rendered pages, even at high release velocity.
-        let visiblePosition = min(1, max(-1, position))
-        return ProjectionTransform(CGAffineTransform(translationX: (CGFloat(column) + visiblePosition) * width, y: 0))
+        let visiblePosition = min(bounds.upperBound, max(bounds.lowerBound, position))
+        return ProjectionTransform(CGAffineTransform(translationX: visiblePosition * width, y: 0))
     }
 }
 
 @MainActor
 @Observable
 private final class WeekPager {
-    struct Page: Identifiable {
+    struct Page: Identifiable, Equatable {
         let date: Date
         let column: Int
         var id: Date { date }
     }
 
+    private struct Landing {
+        let token = UUID()
+        let week: Date
+    }
+
     private var week: Date
+    private var neighbor: Page?
     private let calendar: Calendar
-    private var animation: UUID?
+    private var animation: Landing?
     private(set) var offset: CGFloat = 0
 
     @ObservationIgnored private var swipe = WeekSwipeGesture()
@@ -101,28 +108,46 @@ private final class WeekPager {
     var isSettling: Bool { animation != nil }
 
     var pages: [Page] {
-        (-1...1).compactMap { column in
-            date(offsetBy: column).map { Page(date: $0, column: column) }
-        }
+        let current = Page(date: week, column: 0)
+        if let neighbor { return [current, neighbor] }
+        return [current]
+    }
+
+    var offsetBounds: ClosedRange<CGFloat> {
+        let edge = -CGFloat(neighbor?.column ?? 0) * (1 + WeekSwipeGesture.edgeStretchLimit)
+        return min(0, edge)...max(0, edge)
     }
 
     func track(_ event: WeekSwipeGesture.Event, width: CGFloat, inside: Bool,
                reduceMotion: Bool, onLanding: @escaping (Date) -> Void) -> Bool {
-        switch swipe.update(event, width: width, inside: inside, canTurn: !isSettling) {
+        switch swipe.update(event, width: width, inside: inside, canTurn: pendingWeek == nil) {
         case .passThrough:
             return false
         case .consume:
             return true
         case .move(let position):
-            if !isSettling, !reduceMotion {
+            if !isSettling, !reduceMotion, offset != position {
                 var transaction = Transaction()
                 transaction.tracksVelocity = true
-                withTransaction(transaction) { offset = position }
+                withTransaction(transaction) {
+                    if position != 0 {
+                        let side: WeekTurn = position > 0 ? .previous : .next
+                        if neighbor?.column != side.rawValue, let date = date(offsetBy: side.rawValue, from: week) {
+                            neighbor = Page(date: date, column: side.rawValue)
+                        }
+                    }
+                    offset = position
+                }
             }
         case .finish(let direction):
-            guard !isSettling else { return true }
-            let target = direction.flatMap { date(offsetBy: $0.rawValue) } ?? week
-            move(to: target, reduceMotion: reduceMotion, onLanding: onLanding)
+            if let animation {
+                if let direction, pendingWeek == nil {
+                    pendingWeek = date(offsetBy: direction.rawValue, from: animation.week)
+                }
+            } else {
+                let target = direction.flatMap { date(offsetBy: $0.rawValue, from: week) } ?? week
+                move(to: target, reduceMotion: reduceMotion, onLanding: onLanding)
+            }
         }
         return true
     }
@@ -132,6 +157,10 @@ private final class WeekPager {
         swipe.interrupt()
         if isSettling {
             pendingWeek = target
+        } else if !reduceMotion, offset != 0, target != week, neighbor?.date != target {
+            // Finish the visible drag before transitioning to a different destination.
+            pendingWeek = target
+            move(to: week, reduceMotion: reduceMotion, onLanding: onLanding)
         } else {
             move(to: target, reduceMotion: reduceMotion, onLanding: onLanding)
         }
@@ -142,31 +171,32 @@ private final class WeekPager {
         pendingWeek = nil
         animation = nil
         offset = 0
+        neighbor = nil
     }
 
     private func move(to target: Date, reduceMotion: Bool, onLanding: @escaping (Date) -> Void) {
-        guard target != week || offset != 0 else { return }
-        let destination: CGFloat?
-        if target == week {
-            destination = 0
-        } else if target == date(offsetBy: -1) {
-            destination = 1
-        } else if target == date(offsetBy: 1) {
-            destination = -1
-        } else {
-            destination = nil
+        guard target != week || offset != 0 else {
+            if neighbor != nil { neighbor = nil }
+            return
         }
 
-        guard let destination, !reduceMotion, destination != offset else {
+        let column = target == week ? 0 : target < week ? -1 : 1
+        let destination = -CGFloat(column)
+        guard !reduceMotion, destination != offset else {
             land(on: target, reduceMotion: reduceMotion, onLanding: onLanding)
             return
         }
-        let token = UUID()
-        animation = token
+        if column != 0 {
+            let page = Page(date: target, column: column)
+            if neighbor != page { neighbor = page }
+        }
+
+        let landing = Landing(week: target)
+        animation = landing
         withAnimation(.smooth(duration: 0.32), completionCriteria: .logicallyComplete) {
             offset = destination
         } completion: { [weak self] in
-            guard let self, animation == token else { return }
+            guard let self, animation?.token == landing.token else { return }
             land(on: target, reduceMotion: reduceMotion, onLanding: onLanding)
         }
     }
@@ -178,17 +208,20 @@ private final class WeekPager {
             week = target
             offset = 0
             animation = nil
+            neighbor = nil
         }
         if let pendingWeek {
             self.pendingWeek = nil
-            move(to: pendingWeek, reduceMotion: reduceMotion, onLanding: onLanding)
-        } else {
-            onLanding(target)
+            if pendingWeek != target {
+                move(to: pendingWeek, reduceMotion: reduceMotion, onLanding: onLanding)
+                return
+            }
         }
+        onLanding(target)
     }
 
-    private func date(offsetBy weeks: Int) -> Date? {
-        calendar.date(byAdding: .day, value: weeks * 7, to: week)
+    private func date(offsetBy weeks: Int, from date: Date) -> Date? {
+        calendar.date(byAdding: .day, value: weeks * 7, to: date)
             .map { ScheduleDate.weekStart(containing: $0, calendar: calendar) }
     }
 }

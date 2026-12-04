@@ -165,13 +165,13 @@ struct WeekBoard: View {
                 }
                 .frame(height: height)
                 .padding(.trailing, 14)
-                .background(alignment: .topLeading) {
-                    Rectangle().fill(.clear)
-                        .overlay(alignment: .top) {
-                            hourLines(from: start, through: end, scale: scale)
-                                .padding(.leading, axisWidth)
-                                .padding(.trailing, 14)
-                        }
+                .background {
+                    WeekGrid(hours: (end - start) / 60, inset: topPadding)
+                        .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                        .padding(.leading, axisWidth)
+                        .padding(.trailing, 14)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
                 .overlay(alignment: .top) {
                     if days.allSatisfy({ $0.lessons.isEmpty }) {
@@ -198,19 +198,6 @@ struct WeekBoard: View {
         .accessibilityHidden(true)
     }
 
-    private func hourLines(from start: Int, through end: Int, scale: CGFloat) -> some View {
-        ZStack(alignment: .top) {
-            ForEach(Array(stride(from: start, through: end, by: 60)), id: \.self) { minute in
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor).opacity(0.55))
-                    .frame(height: 0.5)
-                    .offset(y: topPadding + CGFloat(minute - start) * scale)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
     private func dayColumn(_ day: BoardDay, from start: Int, scale: CGFloat, height: CGFloat) -> some View {
         GeometryReader { column in
             let placements = LessonPlacement.place(day.lessons, minimumMinutes: Int(ceil(23 / scale)))
@@ -220,6 +207,7 @@ struct WeekBoard: View {
                 let width = max(1, laneWidth - 3)
                 let cardHeight = min(height - topPadding - CGFloat(lesson.startMinute - start) * scale,
                                      max(22, CGFloat(lesson.endMinute - lesson.startMinute) * scale - 2))
+                let details = lessonAccessibility(lesson)
                 Button {
                     editCourse(lesson.courseIndex)
                 } label: {
@@ -227,8 +215,8 @@ struct WeekBoard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(lesson.courseName))
-                .accessibilityValue(Text(lessonAccessibility(lesson)))
-                .help(lessonAccessibility(lesson))
+                .accessibilityValue(Text(details))
+                .help(details)
                 .offset(x: 4 + CGFloat(placement.lane) * laneWidth,
                         y: topPadding + CGFloat(lesson.startMinute - start) * scale + 1)
             }
@@ -239,10 +227,6 @@ struct WeekBoard: View {
             } else if day.isToday {
                 Color.accentColor.opacity(0.045)
             }
-        }
-        .overlay(alignment: .leading) {
-            Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.55)).frame(width: 0.5)
-                .allowsHitTesting(false)
         }
     }
 
@@ -304,6 +288,26 @@ struct WeekBoard: View {
         }
         .padding(14)
         .frame(width: 290, alignment: .leading)
+    }
+}
+
+private struct WeekGrid: Shape {
+    let hours: Int
+    let inset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let rowHeight = (rect.height - 2 * inset) / CGFloat(hours)
+        let columnWidth = rect.width / 7
+        return Path { path in
+            for hour in 0...hours {
+                let y = rect.minY + inset + CGFloat(hour) * rowHeight
+                path.addRect(CGRect(x: rect.minX, y: y, width: rect.width, height: 0.5))
+            }
+            for day in 0..<7 {
+                let x = rect.minX + CGFloat(day) * columnWidth
+                path.addRect(CGRect(x: x, y: rect.minY, width: 0.5, height: rect.height))
+            }
+        }
     }
 }
 

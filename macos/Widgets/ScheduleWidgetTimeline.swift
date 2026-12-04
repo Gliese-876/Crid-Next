@@ -98,34 +98,36 @@ struct ScheduleWidgetTimeline: TimelineProvider {
     let mode: ScheduleWidgetMode
 
     func placeholder(in context: Context) -> ScheduleWidgetEntry {
-        .sample(for: mode)
+        .sample(for: mode.contentMode(for: context.family))
     }
 
     func getSnapshot(in context: Context, completion: @escaping (ScheduleWidgetEntry) -> Void) {
         let now = Date()
+        let contentMode = mode.contentMode(for: context.family)
         do {
             guard let active = try TimetableStorage.loadActive() else {
-                completion(context.isPreview ? .sample(for: mode, at: now)
+                completion(context.isPreview ? .sample(for: contentMode, at: now)
                            : ScheduleWidgetEntry(date: now, content: .missingTimetable))
                 return
             }
             let schedule = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
-            completion(schedule.snapshot(for: mode, at: now))
+            completion(schedule.snapshot(for: contentMode, at: now))
         } catch {
-            completion(context.isPreview ? .sample(for: mode, at: now)
+            completion(context.isPreview ? .sample(for: contentMode, at: now)
                        : ScheduleWidgetEntry(date: now, content: .unavailable))
         }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<ScheduleWidgetEntry>) -> Void) {
         let now = Date()
+        let contentMode = mode.contentMode(for: context.family)
         do {
             guard let active = try TimetableStorage.loadActive() else {
                 // The app requests a reload after saving or activating a timetable.
                 completion(Timeline(entries: [ScheduleWidgetEntry(date: now, content: .missingTimetable)], policy: .never))
                 return
             }
-            completion(WidgetSchedule(timetable: active.timetable, holidays: active.holidays).timeline(for: mode, at: now))
+            completion(WidgetSchedule(timetable: active.timetable, holidays: active.holidays).timeline(for: contentMode, at: now))
         } catch {
             let day = Calendar.current.startOfDay(for: now)
             let retry = Calendar.current.date(byAdding: .day, value: 1, to: day)

@@ -7,13 +7,11 @@ enum WeekTurn: Int, CaseIterable, Sendable {
 
 /// One finger contact owns one drag. Momentum and stray changes never create a new contact.
 struct WeekSwipeGesture {
-    private static let trackingGain: CGFloat = 0.75
-    private static let edgePullThreshold: CGFloat = 64
-
-    static func edgeStretchLimit(for width: CGFloat) -> CGFloat {
-        guard width > 0 else { return 0 }
-        return edgePullThreshold * trackingGain / (2 * width)
-    }
+    private static let horizontalActivation: CGFloat = 1
+    static let axisLockDistance: CGFloat = 4
+    private static let turnDistance: CGFloat = 12
+    static let maximumEdgeStretch: CGFloat = 32
+    static let maximumPointsPerSecond: CGFloat = 1_200
 
     enum Phase: Equatable {
         case mayBegin, began, changed, ended, cancelled, momentum, wheel
@@ -28,51 +26,71 @@ struct WeekSwipeGesture {
 
     enum Update: Equatable {
         case passThrough
+        case yieldToVertical
         case consume
         case move(CGFloat)
         case finish(WeekTurn?)
     }
 
+    private enum Axis {
+        case undecided, tentativeHorizontal, horizontal, vertical
+
+        var tracksHorizontal: Bool { self == .tentativeHorizontal || self == .horizontal }
+    }
+
     private struct Drag {
-        let canTurn: Bool
-        var isHorizontal: Bool?
+        var axis = Axis.undecided
         var pending = CGPoint.zero
         var position: CGFloat = 0
-        var unrevealedPosition: CGFloat = 0
+        var turnIntent: CGFloat = 0
+        var lastDirection: FloatingPointSign?
+        var sampleTime: TimeInterval?
+        var motionTime: TimeInterval?
+        var velocity: CGFloat = 0
     }
 
     private var drag: Drag?
     private var consumesMomentum = false
     private var lastHorizontalEvent: TimeInterval?
+    private(set) var releaseVelocity: CGFloat = 0
 
-    mutating func update(_ event: Event, width: CGFloat, inside: Bool, canTurn: Bool) -> Update {
-        guard width > 0, width.isFinite, event.x.isFinite, event.y.isFinite else { return .passThrough }
+    mutating func update(_ event: Event, width: CGFloat, inside: Bool) -> Update {
+        guard width > 0, width.isFinite, event.x.isFinite, event.y.isFinite, event.timestamp.isFinite else {
+            return .passThrough
+        }
 
         switch event.phase {
         case .mayBegin:
             return .passThrough
         case .began:
-            let reset = drag?.isHorizontal == true && drag?.canTurn == true
+            let reset = drag?.axis.tracksHorizontal == true
+            releaseVelocity = 0
             consumesMomentum = false
-            drag = inside ? Drag(canTurn: canTurn) : nil
+            drag = inside ? Drag() : nil
             let movement = track(event, width: width)
             return reset && movement == .passThrough ? .move(0) : movement
         case .changed:
             return track(event, width: width)
         case .ended, .cancelled:
             defer { drag = nil }
-            guard let drag, drag.isHorizontal == true else { return .passThrough }
+            releaseVelocity = 0
+            guard let drag, drag.axis.tracksHorizontal else { return .passThrough }
             consumesMomentum = true
             lastHorizontalEvent = event.timestamp
-            guard drag.canTurn, canTurn else { return .consume }
-            let position = abs(drag.position) * width >= 32 ? drag.position : drag.unrevealedPosition
-            let reachesThreshold = abs(position) * width >= 32
+            let position = abs(drag.position) >= Self.turnDistance ? drag.position : drag.turnIntent
+            let reachesThreshold = abs(position) >= Self.turnDistance
             if event.phase == .ended, reachesThreshold {
+                if let motionTime = drag.motionTime {
+                    // A finger that pauses before lifting should release from rest.
+                    let age = max(0, event.timestamp - motionTime)
+                    let recent = min(1, max(0, (0.12 - age) / 0.08))
+                    releaseVelocity = drag.velocity * recent
+                }
                 return .finish(position < 0 ? .next : .previous)
             }
             return .finish(nil)
         case .momentum:
-            guard consumesMomentum || drag?.isHorizontal == true else { return .passThrough }
+            guard consumesMomentum || drag?.axis.tracksHorizontal == true else { return .passThrough }
             lastHorizontalEvent = event.timestamp
             return .consume
         case .wheel:
@@ -81,65 +99,82 @@ struct WeekSwipeGesture {
             // It is one turn until there has been a pause in horizontal input.
             let firstInBurst = lastHorizontalEvent.map { event.timestamp - $0 >= 0.5 } ?? true
             lastHorizontalEvent = event.timestamp
-            guard drag == nil, firstInBurst, canTurn else { return .consume }
+            guard drag == nil, firstInBurst else { return .consume }
             consumesMomentum = true
+            releaseVelocity = 0
             return .finish(event.x < 0 ? .next : .previous)
         }
     }
 
     mutating func interrupt() {
-        if drag?.isHorizontal == true { consumesMomentum = true }
+        if drag?.axis.tracksHorizontal == true { consumesMomentum = true }
         drag = nil
-    }
-
-    mutating func resumeDisplayAfterLanding() {
-        guard var drag, drag.canTurn, drag.isHorizontal == true, drag.position != 0 else { return }
-        drag.unrevealedPosition = drag.position
-        drag.position = 0
-        self.drag = drag
+        releaseVelocity = 0
     }
 
     private mutating func track(_ event: Event, width: CGFloat) -> Update {
         guard var drag else { return consumesMomentum ? .consume : .passThrough }
+        defer { self.drag = drag }
+        // AppKit timestamps are independent of how quickly the main thread drains its queue.
+        // A pause grants at most one short step, and equal timestamps grant no extra distance.
+        let elapsed = drag.sampleTime.map { max(0, event.timestamp - $0) } ?? (1.0 / 120)
+        drag.sampleTime = max(drag.sampleTime ?? event.timestamp, event.timestamp)
         var delta = event.x
-        if drag.isHorizontal == nil {
+        if drag.axis == .undecided || drag.axis == .tentativeHorizontal {
             drag.pending.x += event.x
             drag.pending.y += event.y
-            if max(abs(drag.pending.x), abs(drag.pending.y)) >= 5 {
-                drag.isHorizontal = abs(drag.pending.x) > abs(drag.pending.y) * 1.12
-                delta = drag.pending.x
+            let horizontal = abs(drag.pending.x)
+            let vertical = abs(drag.pending.y)
+            // Show the first horizontal point, but let a vertical scroll reclaim a diagonal start.
+            if vertical >= Self.axisLockDistance, vertical > horizontal * 1.12 {
+                let hadMoved = drag.axis == .tentativeHorizontal
+                drag.axis = .vertical
+                return hadMoved ? .yieldToVertical : .passThrough
+            }
+            if horizontal >= Self.horizontalActivation, horizontal > vertical * 1.12 {
+                if drag.axis == .undecided { delta = drag.pending.x }
+                drag.axis = horizontal >= Self.axisLockDistance ? .horizontal : .tentativeHorizontal
             }
         }
 
-        defer { self.drag = drag }
-        guard drag.isHorizontal == true else { return .passThrough }
+        guard drag.axis.tracksHorizontal else { return .passThrough }
+        if drag.axis == .tentativeHorizontal, delta == 0, event.y != 0 { return .passThrough }
         lastHorizontalEvent = event.timestamp
-        guard drag.canTurn else { return .consume }
-        let movement = Self.trackingGain * delta / width
-        guard movement != 0 else { return .consume }
-        if movement.sign != drag.unrevealedPosition.sign {
-            drag.unrevealedPosition = 0
+        guard delta != 0 else { return .consume }
+        // A brief flick can select a week before the sheet has reached the turn distance.
+        // Excess input only informs that decision. Reversing starts from the visible sheet.
+        if drag.lastDirection != delta.sign {
+            drag.turnIntent = drag.position
+            drag.lastDirection = delta.sign
         }
-        let position = dragPosition(from: drag.position, by: movement, width: width)
+        drag.turnIntent = max(-width, min(width, drag.turnIntent + delta))
+        let target = dragPosition(from: drag.position, by: delta, width: width)
+        let step = Self.maximumPointsPerSecond * min(1.0 / 30, elapsed)
+        let position = min(drag.position + step, max(drag.position - step, target))
         guard position != drag.position else { return .consume }
+        // Measure the displayed motion, so a burst above the rate cap cannot amplify the release.
+        let speed = (position - drag.position) / elapsed
+        let blend = drag.motionTime == nil || speed.sign != drag.velocity.sign ? 1 : -expm1(-elapsed / 0.025)
+        drag.velocity += (speed - drag.velocity) * blend
+        drag.motionTime = event.timestamp
         drag.position = position
-        return .move(position)
+        return .move(position / width)
     }
 
     private func dragPosition(from position: CGFloat, by delta: CGFloat, width: CGFloat) -> CGFloat {
         let direction: CGFloat = delta < 0 ? -1 : 1
         let start = position * direction
         let end = start + abs(delta)
-        guard end > 1 else { return position + delta }
+        guard end > width else { return position + delta }
 
-        let limit = Self.edgeStretchLimit(for: width)
-        guard start < 1 + limit else { return direction * (1 + limit) }
+        let limit = Self.maximumEdgeStretch
+        guard start < width + limit else { return direction * (width + limit) }
         // Resistance grows smoothly to a flat stop at the threshold. Recover the
         // remaining pull from the visible stretch so reversing never unwinds hidden travel.
-        let visibleStretch = max(0, start - 1)
+        let visibleStretch = max(0, start - width)
         let remaining = sqrt(max(0, 1 - visibleStretch / limit))
-        let outwardTravel = end - max(1, start)
+        let outwardTravel = end - max(width, start)
         let remainingAfterPull = max(0, remaining - outwardTravel / (2 * limit))
-        return direction * (1 + limit * (1 - remainingAfterPull * remainingAfterPull))
+        return direction * (width + limit * (1 - remainingAfterPull * remainingAfterPull))
     }
 }

@@ -129,7 +129,14 @@ struct ScheduledLesson: Equatable, Sendable {
     var status: TeachingDayStatus = .regular
 }
 
-struct ScheduleEngine: Sendable {
+struct TeachingDay: Equatable, Sendable {
+    let date: Date
+    let week: Int?
+    let status: TeachingDayStatus
+    let lessons: [ScheduledLesson]
+}
+
+final class ScheduleEngine: Sendable {
     let calendar: Calendar
     private let term: TermRange?
     private let recurring: [Int: [Record]]
@@ -193,31 +200,54 @@ struct ScheduleEngine: Sendable {
     }
 
     func weekNumber(on date: Date) -> Int? {
+        weekNumber(forDay: calendar.startOfDay(for: date))
+    }
+
+    private func weekNumber(forDay day: Date) -> Int? {
         guard let term else { return nil }
-        let day = calendar.startOfDay(for: date)
         guard (term.first...term.last).contains(day) else { return nil }
         return ScheduleDate.weekNumber(fromWeekStart: term.anchor, to: day, calendar: calendar)
     }
 
     func dayStatus(on date: Date) -> TeachingDayStatus {
-        let day = calendar.startOfDay(for: date)
-        if let holiday = TeachingHolidays.rest(on: ScheduleDate.format(day, calendar: calendar), mode: holidayMode) {
+        status(forDay: calendar.startOfDay(for: date))
+    }
+
+    private func status(forDay day: Date) -> TeachingDayStatus {
+        if let holidayMode,
+           let holiday = TeachingHolidays.rest(on: ScheduleDate.format(day, calendar: calendar), mode: holidayMode) {
             return .holiday(holiday)
         }
         return makeupDays[day] == nil ? .regular : .makeup
     }
 
+    func teachingWeek(starting first: Date) -> [TeachingDay] {
+        (0..<7).compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
+            let day = calendar.startOfDay(for: date)
+            let week = weekNumber(forDay: day)
+            let status = status(forDay: day)
+            let lessons = week.map { scheduledLessons(on: day, week: $0, status: status) } ?? []
+            return TeachingDay(date: date, week: week, status: status, lessons: lessons)
+        }
+    }
+
     func lessons(on date: Date, includingCancelled: Bool = false) -> [ScheduledLesson] {
         let day = calendar.startOfDay(for: date)
-        guard let term, (term.first...term.last).contains(day) else { return [] }
-        let status = dayStatus(on: day)
+        guard let week = weekNumber(forDay: day) else { return [] }
+        let status = status(forDay: day)
         if status.holiday != nil, !includingCancelled { return [] }
-        let source = makeupDays[day] ?? day
-        let week = ScheduleDate.weekNumber(fromWeekStart: term.anchor, to: source, calendar: calendar)
+        return scheduledLessons(on: day, week: week, status: status)
+    }
+
+    private func scheduledLessons(on day: Date, week: Int, status: TeachingDayStatus) -> [ScheduledLesson] {
+        let makeup = makeupDays[day]
+        let source = makeup ?? day
+        let sourceWeek = makeup.flatMap(weekNumber(forDay:)) ?? week
         let weekday = (calendar.component(.weekday, from: source) + 5) % 7 + 1
         let fixedStatus = status.holiday == nil ? .regular : status
         var records = (fixed[day] ?? []).map { (record: $0, status: fixedStatus) }
-        for record in recurring[weekday, default: []] where record.lesson.weeks.contains(week) {
+        for record in recurring[weekday, default: []] where record.lesson.weeks.contains(sourceWeek) {
             records.append((record, status))
         }
         records.sort { left, right in
@@ -226,8 +256,16 @@ struct ScheduleEngine: Sendable {
             return (lhs.startMinute, lhs.endMinute, lhs.nameKey, lhs.courseIndex, lhs.lessonIndex)
                 < (rhs.startMinute, rhs.endMinute, rhs.nameKey, rhs.courseIndex, rhs.lessonIndex)
         }
+        var times: [Int: Date?] = [:]
+        func timeOnDay(_ minute: Int) -> Date? {
+            guard records.count > 2 else { return time(minute, on: day) }
+            if let cached = times[minute] { return cached }
+            let date = time(minute, on: day)
+            times[minute] = .some(date)
+            return date
+        }
         return records.compactMap { record, status in
-            guard let start = time(record.startMinute, on: day), let end = time(record.endMinute, on: day),
+            guard let start = timeOnDay(record.startMinute), let end = timeOnDay(record.endMinute),
                   start < end else { return nil }
             return ScheduledLesson(courseName: record.courseName, courseIndex: record.courseIndex,
                                    lessonIndex: record.lessonIndex, color: record.color, lesson: record.lesson,

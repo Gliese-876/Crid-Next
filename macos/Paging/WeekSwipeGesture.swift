@@ -11,7 +11,7 @@ struct WeekSwipeGesture {
     static let axisLockDistance: CGFloat = 4
     private static let turnDistance: CGFloat = 12
     static let maximumEdgeStretch: CGFloat = 32
-    private static let maximumPointsPerSecond: CGFloat = 1_200
+    static let maximumPointsPerSecond: CGFloat = 1_200
 
     enum Phase: Equatable {
         case mayBegin, began, changed, ended, cancelled, momentum, wheel
@@ -45,11 +45,14 @@ struct WeekSwipeGesture {
         var turnIntent: CGFloat = 0
         var lastDirection: FloatingPointSign?
         var sampleTime: TimeInterval?
+        var motionTime: TimeInterval?
+        var velocity: CGFloat = 0
     }
 
     private var drag: Drag?
     private var consumesMomentum = false
     private var lastHorizontalEvent: TimeInterval?
+    private(set) var releaseVelocity: CGFloat = 0
 
     mutating func update(_ event: Event, width: CGFloat, inside: Bool) -> Update {
         guard width > 0, width.isFinite, event.x.isFinite, event.y.isFinite, event.timestamp.isFinite else {
@@ -61,6 +64,7 @@ struct WeekSwipeGesture {
             return .passThrough
         case .began:
             let reset = drag?.axis.tracksHorizontal == true
+            releaseVelocity = 0
             consumesMomentum = false
             drag = inside ? Drag() : nil
             let movement = track(event, width: width)
@@ -69,12 +73,19 @@ struct WeekSwipeGesture {
             return track(event, width: width)
         case .ended, .cancelled:
             defer { drag = nil }
+            releaseVelocity = 0
             guard let drag, drag.axis.tracksHorizontal else { return .passThrough }
             consumesMomentum = true
             lastHorizontalEvent = event.timestamp
             let position = abs(drag.position) >= Self.turnDistance ? drag.position : drag.turnIntent
             let reachesThreshold = abs(position) >= Self.turnDistance
             if event.phase == .ended, reachesThreshold {
+                if let motionTime = drag.motionTime {
+                    // A finger that pauses before lifting should release from rest.
+                    let age = max(0, event.timestamp - motionTime)
+                    let recent = min(1, max(0, (0.12 - age) / 0.08))
+                    releaseVelocity = drag.velocity * recent
+                }
                 return .finish(position < 0 ? .next : .previous)
             }
             return .finish(nil)
@@ -90,6 +101,7 @@ struct WeekSwipeGesture {
             lastHorizontalEvent = event.timestamp
             guard drag == nil, firstInBurst else { return .consume }
             consumesMomentum = true
+            releaseVelocity = 0
             return .finish(event.x < 0 ? .next : .previous)
         }
     }
@@ -97,6 +109,7 @@ struct WeekSwipeGesture {
     mutating func interrupt() {
         if drag?.axis.tracksHorizontal == true { consumesMomentum = true }
         drag = nil
+        releaseVelocity = 0
     }
 
     private mutating func track(_ event: Event, width: CGFloat) -> Update {
@@ -104,7 +117,7 @@ struct WeekSwipeGesture {
         defer { self.drag = drag }
         // AppKit timestamps are independent of how quickly the main thread drains its queue.
         // A pause grants at most one short step, and equal timestamps grant no extra distance.
-        let elapsed = drag.sampleTime.map { max(0, min(1.0 / 30, event.timestamp - $0)) } ?? (1.0 / 120)
+        let elapsed = drag.sampleTime.map { max(0, event.timestamp - $0) } ?? (1.0 / 120)
         drag.sampleTime = max(drag.sampleTime ?? event.timestamp, event.timestamp)
         var delta = event.x
         if drag.axis == .undecided || drag.axis == .tentativeHorizontal {
@@ -136,9 +149,14 @@ struct WeekSwipeGesture {
         }
         drag.turnIntent = max(-width, min(width, drag.turnIntent + delta))
         let target = dragPosition(from: drag.position, by: delta, width: width)
-        let step = Self.maximumPointsPerSecond * elapsed
+        let step = Self.maximumPointsPerSecond * min(1.0 / 30, elapsed)
         let position = min(drag.position + step, max(drag.position - step, target))
         guard position != drag.position else { return .consume }
+        // Measure the displayed motion, so a burst above the rate cap cannot amplify the release.
+        let speed = (position - drag.position) / elapsed
+        let blend = drag.motionTime == nil || speed.sign != drag.velocity.sign ? 1 : -expm1(-elapsed / 0.025)
+        drag.velocity += (speed - drag.velocity) * blend
+        drag.motionTime = event.timestamp
         drag.position = position
         return .move(position / width)
     }

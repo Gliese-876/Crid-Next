@@ -70,13 +70,24 @@ private final class WeekMotion: CustomAnimation {
         var stopped = false
     }
 
+    private static let edgeSpring = Spring(duration: 0.24, bounce: 0.36)
     private let sample = OSAllocatedUnfairLock(initialState: Sample())
-    private let spring: Spring?
+    private let timing: WeekReleaseMotion
     private let distance: CGFloat
+    private let travelCurve: UnitCurve
 
-    init(spring: Spring?, distance: CGFloat) {
-        self.spring = spring
+    init(timing: WeekReleaseMotion, distance: CGFloat) {
+        self.timing = timing
         self.distance = distance
+        if case .turn(let turn) = timing, distance > 0 {
+            // The first tangent matches the finger's velocity. A horizontal last
+            // tangent brings the paper to rest before its small return, if any.
+            let slope = turn.velocity * turn.duration / (distance + turn.overshoot)
+            travelCurve = .bezier(startControlPoint: UnitPoint(x: 0.43, y: min(1, 0.43 * slope)),
+                                  endControlPoint: UnitPoint(x: 0.55, y: 1))
+        } else {
+            travelCurve = .easeInOut
+        }
     }
 
     static func == (lhs: WeekMotion, rhs: WeekMotion) -> Bool { lhs === rhs }
@@ -85,13 +96,27 @@ private final class WeekMotion: CustomAnimation {
 
     func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
         let progress: Double
-        if let spring {
+        switch timing {
+        case .edgeSpring:
+            let spring = Self.edgeSpring
             progress = spring.value(target: 1.0, time: time)
             if time >= spring.duration, abs(1 - progress) * distance < 0.25,
                abs(spring.velocity(target: 1.0, time: time)) * distance < 8 { return nil }
-        } else {
-            guard time < 0.32 else { return nil }
-            progress = UnitCurve.easeInOut.value(at: time / 0.32)
+        case .easeInOut(let duration):
+            guard time < duration else { return nil }
+            progress = UnitCurve.easeInOut.value(at: time / duration)
+        case .easeOut(let duration):
+            guard time < duration else { return nil }
+            progress = UnitCurve.easeOut.value(at: time / duration)
+        case .turn(let turn):
+            let extra = turn.overshoot / distance
+            if time < turn.duration {
+                progress = (1 + extra) * travelCurve.value(at: time / turn.duration)
+            } else {
+                let elapsed = time - turn.duration
+                guard elapsed < turn.settlingDuration else { return nil }
+                progress = 1 + extra * (1 - UnitCurve.easeInOut.value(at: elapsed / turn.settlingDuration))
+            }
         }
         let active = sample.withLock { sample in
             guard !sample.stopped else { return false }
@@ -130,6 +155,15 @@ private final class WeekPager {
         let previous: Page?
         let next: Page?
         let bounds: ClosedRange<CGFloat>
+        var crossedEdge: WeekTurn?
+
+        mutating func recordCrossing(from start: CGFloat, to end: CGFloat) {
+            let direction: WeekTurn = end < start ? .next : .previous
+            guard let page = direction == .next ? next : previous else { return }
+            let sign = CGFloat(direction.rawValue)
+            let boundary = -CGFloat(page.column)
+            if (start - boundary) * sign >= 0, (end - boundary) * sign < 0 { crossedEdge = direction }
+        }
     }
 
     private let calendar: Calendar
@@ -163,7 +197,7 @@ private final class WeekPager {
                     land(on: selected)
                 } else {
                     allowsVerticalScroll = true
-                    move(to: selected, direction: nil, width: width, reduceMotion: reduceMotion)
+                    move(to: selected, source: .drag(nil), width: width, reduceMotion: reduceMotion)
                 }
             }
             return false
@@ -188,6 +222,7 @@ private final class WeekPager {
                 guard var drag = contact else { return }
                 let proposed = drag.origin + position
                 let displayed = min(drag.bounds.upperBound, max(drag.bounds.lowerBound, proposed))
+                drag.recordCrossing(from: offset, to: displayed)
                 drag.origin += displayed - proposed
                 contact = drag
                 display(drag.pages, at: displayed)
@@ -203,9 +238,11 @@ private final class WeekPager {
             } else {
                 destination = selected
             }
+            let crossedEdge = contact?.crossedEdge
             contact = nil
             let changed = destination.date != selected.date
-            move(to: destination, direction: direction, width: width, reduceMotion: reduceMotion)
+            move(to: destination, source: .drag(direction), width: width, reduceMotion: reduceMotion,
+                 crossedEdge: crossedEdge, velocity: swipe.releaseVelocity)
             if changed { onSelection(destination.date) }
         }
         return true
@@ -218,7 +255,7 @@ private final class WeekPager {
         allowsVerticalScroll = false
         takeControl()
         let destination = page(for: week, direction: week < selected.date ? .previous : .next)
-        move(to: destination, direction: nil, width: 0, reduceMotion: reduceMotion)
+        move(to: destination, source: .navigation, width: 0, reduceMotion: reduceMotion)
     }
 
     func stop() {
@@ -265,7 +302,8 @@ private final class WeekPager {
         if !result.isEmpty, result != pages { pages = result }
     }
 
-    private func move(to page: Page, direction: WeekTurn?, width: CGFloat, reduceMotion: Bool) {
+    private func move(to page: Page, source: WeekReleaseMotion.Source, width: CGFloat, reduceMotion: Bool,
+                      crossedEdge: WeekTurn? = nil, velocity: CGFloat = 0) {
         let destination = -CGFloat(page.column)
         selected = page
         guard !reduceMotion, destination != offset else {
@@ -273,17 +311,10 @@ private final class WeekPager {
             return
         }
         display(pages, at: offset, destination: page)
-        let spring: Spring?
-        if let direction {
-            let pastEdge = (offset - destination) * CGFloat(direction.rawValue) < 0
-            spring = pastEdge ? Spring(duration: 0.34, bounce: 0.37) : Spring(duration: 0.72, bounce: 0.21)
-        } else if width > 0 {
-            spring = abs(offset - destination) * width <= WeekSwipeGesture.maximumEdgeStretch
-                ? Spring(duration: 0.26, bounce: 0.12) : Spring(duration: 0.72, bounce: 0.21)
-        } else {
-            spring = nil
-        }
-        let motion = WeekMotion(spring: spring, distance: abs(offset - destination) * width)
+        let remaining = offset - destination
+        let timing = WeekReleaseMotion.resolve(for: source, remainingPages: remaining, width: width,
+                                               crossedEdge: crossedEdge, velocity: velocity)
+        let motion = WeekMotion(timing: timing, distance: abs(remaining) * width)
         landing = Landing(from: offset, to: destination, motion: motion)
         withAnimation(Animation(motion), completionCriteria: .removed) {
             offset = destination

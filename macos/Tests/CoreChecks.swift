@@ -17,6 +17,8 @@ struct CoreChecks {
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
             ("Light horizontal drags follow the native point deltas", checkLightSwipe),
+            ("A release preserves recent finger velocity and forgets a held flick", checkReleaseVelocity),
+            ("Week releases follow finger speed and reserve the edge spring for an overpull", checkWeekReleaseMotion),
             ("Fast swipes have the same bounded travel at 60 and 120 Hz", checkSwipeSpeed),
             ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
@@ -376,6 +378,85 @@ struct CoreChecks {
                     }
                 }
             }
+        }
+    }
+
+    private static func checkReleaseVelocity() throws {
+        for hz in [60, 120] {
+            for sign: CGFloat in [-1, 1] {
+                func speed(at rate: CGFloat, after pause: TimeInterval, reverse: Bool = false,
+                           cancelled: Bool = false) -> CGFloat {
+                    var gesture = WeekSwipeGesture()
+                    var time = 0.0
+                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat) {
+                        _ = gesture.update(.init(phase: phase, x: points, y: 0, timestamp: time),
+                                           width: 1_120, inside: true)
+                    }
+                    send(.began, 0)
+                    for sample in 1...(hz / 5) {
+                        time = Double(sample) / Double(hz)
+                        send(.changed, sign * rate / CGFloat(hz))
+                    }
+                    if reverse {
+                        time += 1 / Double(hz)
+                        send(.changed, -sign * 240 / CGFloat(hz))
+                    }
+                    time += pause
+                    send(cancelled ? .cancelled : .ended, 0)
+                    return gesture.releaseVelocity * sign
+                }
+
+                try expect(abs(speed(at: 480, after: 0.01) - 480) < 0.001, "A moving release retains its direction and speed")
+                try expect(abs(speed(at: 480, after: 0.08) - 240) < 0.001, "The release fades continuously while the finger pauses")
+                try expect(speed(at: 1_200, after: 0.15) == 0, "Holding before lift removes the previous velocity")
+                try expect(abs(speed(at: 12_000, after: 0.01) - 1_200) < 0.001, "A strong flick retains the same bounded release")
+                try expect(abs(speed(at: 720, after: 0.01, reverse: true) + 240) < 0.001,
+                           "A reversal immediately uses the finger's new direction")
+                try expect(speed(at: 480, after: 0, cancelled: true) == 0, "Cancellation has no release impulse")
+            }
+        }
+    }
+
+    private static func checkWeekReleaseMotion() throws {
+        let width: CGFloat = 1_120
+        func motion(_ source: WeekReleaseMotion.Source, _ remaining: CGFloat,
+                    crossed: WeekTurn? = nil, speed: CGFloat = 0) -> WeekReleaseMotion {
+            WeekReleaseMotion.resolve(for: source, remainingPages: remaining, width: width, crossedEdge: crossed,
+                                      velocity: speed)
+        }
+
+        for turn in WeekTurn.allCases {
+            let sign = CGFloat(turn.rawValue)
+            let opposite: WeekTurn = turn == .next ? .previous : .next
+            guard case .turn(let held) = motion(.drag(turn), sign),
+                  case .turn(let medium) = motion(.drag(turn), sign, speed: -sign * 450),
+                  case .turn(let fast) = motion(.drag(turn), sign, speed: -sign * 1_200),
+                  case .turn(let reversed) = motion(.drag(turn), sign, speed: sign * 600) else {
+                throw CheckFailure("Expected normal page travel for a committed gesture within its page boundary.")
+            }
+            try expect(held.overshoot == 0 && reversed.overshoot == 0,
+                       "Only recent velocity towards the destination can carry a week beyond alignment")
+            try expect(medium.overshoot > 0 && medium.overshoot < fast.overshoot && fast.overshoot <= 5,
+                       "Ordinary release momentum grows smoothly to a small limit")
+            try expect(motion(.drag(turn), sign, speed: -sign * 12_000) == .turn(fast),
+                       "Input beyond the cap has exactly the same release profile")
+            for sample in [held, medium, fast] {
+                let total = sample.duration + sample.settlingDuration
+                try expect((0.40...0.60).contains(total), "A full-page release stays between a rushed snap and a long tail")
+            }
+            try expect(motion(.navigation, sign) == .easeInOut(0.26), "Arrow and Today navigation settle without a spring")
+            try expect(motion(.drag(nil), sign * 8 / width) == .easeOut(0.14), "A small nudge returns promptly")
+            let beyond = -sign * 32 / width
+            try expect(motion(.drag(turn), beyond, crossed: turn) == .edgeSpring, "A physical overpull uses the edge spring")
+            try expect(motion(.drag(turn), beyond) != .edgeSpring, "An interrupted presentation alone cannot create a bounce")
+            try expect(motion(.drag(turn), beyond, crossed: opposite) != .edgeSpring, "Reversing direction clears the original edge")
+            try expect(motion(.drag(turn), sign * 0.1, crossed: turn) != .edgeSpring, "Dragging back inside the page ends the overpull")
+            try expect(motion(.drag(nil), beyond, crossed: turn) != .edgeSpring, "Cancelling a gesture does not bounce")
+            guard case .turn(let longer) = motion(.drag(turn), sign * 1.8, speed: -sign * 1_200) else {
+                throw CheckFailure("Expected a smooth finish for two overlapping week turns.")
+            }
+            try expect(longer.duration >= fast.duration * 1.8 - 0.000_001 && longer.overshoot <= 5,
+                       "A long residual distance cannot multiply the release speed or its overshoot")
         }
     }
 

@@ -11,6 +11,9 @@ struct TimetableReference: Codable, Equatable, Identifiable {
 struct TimetableIndex: Codable {
     var timetables: [TimetableReference] = []
     var activeID: UUID?
+    var holidaySettings: HolidaySettings?
+
+    var holidays: HolidaySettings { holidaySettings ?? HolidaySettings() }
 
     var active: TimetableReference? {
         timetables.first { $0.id == activeID }
@@ -34,8 +37,11 @@ struct TimetableStorage {
         return TimetableStorage(directory: support.appending(path: "Crid Next", directoryHint: .isDirectory))
     }
 
-    static func loadActive() throws -> SavedTimetable? {
-        if let shared = try sharedStorage() { return try shared.loadSelection().timetable }
+    static func loadActive() throws -> (timetable: SavedTimetable, holidays: HolidaySettings)? {
+        if let shared = try sharedStorage() {
+            let selection = try shared.loadSelection()
+            return selection.timetable.map { ($0, selection.index.holidays) }
+        }
         guard let snapshot = localWidgetSnapshotURL else { return nil }
         let data: Data
         do { data = try Data(contentsOf: snapshot) }
@@ -43,7 +49,7 @@ struct TimetableStorage {
         guard let active = try? JSONDecoder().decode(LocalWidgetSnapshot.self, from: data) else {
             throw StorageError.invalidData
         }
-        return active.timetable
+        return (active.timetable, active.holidaySettings ?? HolidaySettings())
     }
 
     /// The CLT build uses a development-only snapshot when an Apple signing team is unavailable.
@@ -59,13 +65,15 @@ struct TimetableStorage {
                     return true
                 }
                 let previous = try? Data(contentsOf: snapshot, options: .mappedIfSafe)
-                let previousRevision = previous.flatMap { try? JSONDecoder().decode(LocalWidgetRevision.self, from: $0).revision }
-                guard previousRevision != reference.revision else { return false }
+                let previousState = previous.flatMap { try? JSONDecoder().decode(LocalWidgetRevision.self, from: $0) }
+                guard previousState?.revision != reference.revision ||
+                        previousState?.holidaySettings != index.holidaySettings else { return false }
                 guard let active = try selection(in: index).timetable else { throw StorageError.invalidData }
                 try FileManager.default.createDirectory(at: snapshot.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
-                let updated = LocalWidgetSnapshot(revision: reference.revision, timetable: Self.widgetSnapshot(of: active))
+                let updated = LocalWidgetSnapshot(revision: reference.revision, timetable: Self.widgetSnapshot(of: active),
+                                                  holidaySettings: index.holidaySettings)
                 let data = try JSONEncoder().encode(updated)
                 try data.write(to: snapshot, options: .atomic)
                 return true
@@ -83,11 +91,13 @@ struct TimetableStorage {
 
     private struct LocalWidgetRevision: Decodable {
         let revision: UUID
+        let holidaySettings: HolidaySettings?
     }
 
     private struct LocalWidgetSnapshot: Codable {
         let revision: UUID
         let timetable: SavedTimetable
+        let holidaySettings: HolidaySettings?
     }
 
     private static func widgetSnapshot(of timetable: SavedTimetable) -> SavedTimetable {
@@ -152,6 +162,17 @@ struct TimetableStorage {
             var index = try loadIndex()
             guard index.timetables.contains(where: { $0.id == id }) else { throw StorageError.changed }
             index.activeID = id
+            let updated = try selection(in: index)
+            try writeIndex(index)
+            return updated
+        }
+    }
+
+    func saveHolidays(_ settings: HolidaySettings) throws -> TimetableSelection {
+        try settings.validate()
+        return try withWriteLock {
+            var index = try loadIndex()
+            index.holidaySettings = settings
             let updated = try selection(in: index)
             try writeIndex(index)
             return updated

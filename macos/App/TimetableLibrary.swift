@@ -47,7 +47,7 @@ final class TimetableLibrary {
             == ScheduleDate.weekStart(containing: today, calendar: calendar)
         let timeZoneChanged = calendar.timeZone != TimeZone.current
         if timeZoneChanged, let active {
-            engine = ScheduleEngine(timetable: active)
+            engine = ScheduleEngine(timetable: active, holidays: index.holidays)
         }
         if timeZoneChanged || !calendar.isDate(today, inSameDayAs: now) {
             today = now
@@ -83,13 +83,15 @@ final class TimetableLibrary {
 
     func importTimetable(from url: URL) {
         guard !readingImport else { return }
+        if case .campus = sheet { sheet = nil }
         readingImport = true
         Task {
             defer { readingImport = false }
             do {
-                let plan = try await Task.detached(priority: .userInitiated) { try TimetableFile.read(from: url) }.value
-                let term = active?.term.ifCompatible(with: plan) ?? suggestedTerm(for: plan)
-                sheet = .setup(SavedTimetable(plan: plan, term: term), isNew: true, fromImport: true)
+                let imported = try await Task.detached(priority: .userInitiated) { try TimetableFile.read(from: url) }.value
+                let term = imported.term ?? active?.term.ifCompatible(with: imported.plan) ?? suggestedTerm(for: imported.plan)
+                sheet = .setup(SavedTimetable(plan: imported.plan, term: term), isNew: true,
+                               fromImport: true, warnings: imported.warnings)
             } catch {
                 self.error = error.localizedDescription
             }
@@ -152,11 +154,17 @@ final class TimetableLibrary {
         try save(timetable, isNew: false)
     }
 
+    func saveHolidays(_ settings: HolidaySettings) throws {
+        let storage = try openStorage()
+        apply(try storage.saveHolidays(settings))
+        updateWidgets(using: storage)
+    }
+
     private func apply(_ selection: TimetableSelection) {
         let switched = active?.id != selection.timetable?.id
         index = selection.index
         active = selection.timetable
-        engine = active.map { ScheduleEngine(timetable: $0) }
+        engine = active.map { ScheduleEngine(timetable: $0, holidays: selection.index.holidays) }
         if switched {
             showToday()
             if let engine, engine.weekNumber(on: today) == nil, let active,
@@ -209,13 +217,15 @@ final class TimetableLibrary {
 }
 
 enum EditorSheet: Identifiable {
-    case setup(SavedTimetable, isNew: Bool, fromImport: Bool)
+    case setup(SavedTimetable, isNew: Bool, fromImport: Bool, warnings: [String] = [])
+    case campus
     case course(Int?)
     case allCourses
 
     var id: String {
         switch self {
         case .setup: "term"
+        case .campus: "campus"
         case .course(let position): "course-\(position ?? -1)"
         case .allCourses: "courses"
         }

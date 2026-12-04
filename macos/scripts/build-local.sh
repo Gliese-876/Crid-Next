@@ -38,9 +38,13 @@ compile_target() {
     local source_directory="$1" executable="$2" source
     shift 2
     local sources=()
+    local directories=("$source_directory" "$project_dir/Shared")
+    if [[ "$source_directory" == "$project_dir/App" ]]; then
+        directories+=("$project_dir/Import")
+    fi
     while IFS= read -r -d '' source; do
         sources+=("$source")
-    done < <(find "$source_directory" "$project_dir/Shared" -type f -name '*.swift' -print0)
+    done < <(find "${directories[@]}" -type f -name '*.swift' -print0)
 
     xcrun --sdk macosx swiftc "${swift_options[@]}" \
         -module-name "${executable##*/}" "$@" "${sources[@]}" -o "$executable"

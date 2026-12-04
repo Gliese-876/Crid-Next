@@ -43,7 +43,8 @@ struct WeekBoard: View {
     private func weekPage(_ weekStart: Date) -> some View {
         let days = dates(inWeekStarting: weekStart).map { date in
             BoardDay(date: date, week: engine.weekNumber(on: date),
-                     isToday: engine.calendar.isDate(date, inSameDayAs: today), lessons: engine.lessons(on: date))
+                     isToday: engine.calendar.isDate(date, inSameDayAs: today), status: engine.dayStatus(on: date),
+                     lessons: engine.lessons(on: date, includingCancelled: true))
         }
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
@@ -113,9 +114,16 @@ struct WeekBoard: View {
             openedDay = day.date
         } label: {
             VStack(spacing: 4) {
-                Text(day.date, format: .dateTime.weekday(.abbreviated))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(day.isToday ? Color.accentColor : Color.secondary)
+                HStack(spacing: 4) {
+                    Text(day.date, format: .dateTime.weekday(.abbreviated))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(day.isToday ? Color.accentColor : Color.secondary)
+                    if let holiday = day.status.holiday {
+                        Text(holiday.name).font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                    } else if day.status == .makeup {
+                        Text("Make-up").font(.caption2).foregroundStyle(Color.accentColor).lineLimit(1)
+                    }
+                }
                 Text(day.date, format: .dateTime.day())
                     .font(.system(size: 17, weight: day.isToday ? .bold : .medium).monospacedDigit())
                     .foregroundStyle(day.isToday ? Color.accentColor : Color.primary)
@@ -130,6 +138,7 @@ struct WeekBoard: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(day.date, format: .dateTime.weekday(.wide).month().day()))
+        .accessibilityValue(Text(day.status.holiday?.name ?? (day.status == .makeup ? String(localized: "Make-up") : "")))
         .accessibilityHint("Shows all courses for this day")
         .popover(isPresented: Binding(get: { openedDay == day.date },
                                       set: { if !$0 && openedDay == day.date { openedDay = nil } }),
@@ -224,7 +233,13 @@ struct WeekBoard: View {
                         y: topPadding + CGFloat(lesson.startMinute - start) * scale + 1)
             }
         }
-        .background(day.isToday ? Color.accentColor.opacity(0.045) : Color.clear)
+        .background {
+            if day.status.holiday != nil {
+                Color.orange.opacity(0.045)
+            } else if day.isToday {
+                Color.accentColor.opacity(0.045)
+            }
+        }
         .overlay(alignment: .leading) {
             Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.55)).frame(width: 0.5)
                 .allowsHitTesting(false)
@@ -250,6 +265,9 @@ struct WeekBoard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(day.date, format: .dateTime.weekday(.wide).month().day())
                 .font(.headline)
+            if let holiday = day.status.holiday {
+                Label(holiday.name, systemImage: "moon.zzz").foregroundStyle(.secondary)
+            }
             if day.lessons.isEmpty {
                 Text("No classes").foregroundStyle(.secondary)
             } else {
@@ -299,6 +317,8 @@ private struct WeekSheet<Page: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var windowCenter: Date
     @State private var scrollWeek: Date?
+    @State private var settledWeek: Date
+    @State private var swipeOrigin: Date?
     @State private var scrollPhase: ScrollPhase = .idle
     @State private var deferredWeek: Date?
 
@@ -312,6 +332,7 @@ private struct WeekSheet<Page: View>: View {
          viewScrolledWeek: @escaping (Date) -> Void, @ViewBuilder page: @escaping (Date) -> Page) {
         _windowCenter = State(initialValue: firstWeek)
         _scrollWeek = State(initialValue: firstWeek)
+        _settledWeek = State(initialValue: firstWeek)
         self.calendar = calendar
         self.request = request
         self.viewScrolledWeek = viewScrolledWeek
@@ -344,8 +365,11 @@ private struct WeekSheet<Page: View>: View {
                     deferredWeek = target
                 }
             }
-            .onScrollPhaseChange { _, phase in
+            .onScrollPhaseChange { previous, phase in
                 scrollPhase = phase
+                if phase == .tracking || (phase == .interacting && (previous == .idle || previous == .animating)) {
+                    swipeOrigin = settledWeek
+                }
                 guard phase == .idle else { return }
                 if let target = deferredWeek {
                     deferredWeek = nil
@@ -362,6 +386,7 @@ private struct WeekSheet<Page: View>: View {
     }
 
     private func move(to target: Date) {
+        swipeOrigin = nil
         guard scrollWeek != target else { return }
         let targetIsLoaded = contains(target, radius: radius)
         let isAdjacent = scrollWeek.map { date in
@@ -379,10 +404,19 @@ private struct WeekSheet<Page: View>: View {
 
     private func settle() {
         guard let scrollWeek else { return }
-        viewScrolledWeek(scrollWeek)
+        let target: Date
+        if let origin = swipeOrigin, let previous = week(offsetBy: -1, from: origin),
+           let next = week(offsetBy: 1, from: origin) {
+            target = min(next, max(previous, scrollWeek))
+        } else {
+            target = scrollWeek
+        }
+        settledWeek = target
+        if scrollWeek != target { withoutAnimation { self.scrollWeek = target } }
+        viewScrolledWeek(target)
         // Replenish nearby pages only after native motion has stopped, keeping stable date IDs.
-        if !contains(scrollWeek, radius: radius - 3) {
-            withoutAnimation { windowCenter = scrollWeek }
+        if !contains(target, radius: radius - 3) {
+            withoutAnimation { windowCenter = target }
         }
     }
 
@@ -409,6 +443,7 @@ private struct BoardDay: Identifiable {
     let date: Date
     let week: Int?
     let isToday: Bool
+    let status: TeachingDayStatus
     let lessons: [ScheduledLesson]
 
     var id: Date { date }
@@ -428,7 +463,9 @@ private extension ScheduledLesson {
 }
 
 private func lessonAccessibility(_ lesson: ScheduledLesson) -> String {
-    [lesson.timeRange, lesson.lesson.location, lesson.lesson.teacher].filter { !$0.isEmpty }.joined(separator: ", ")
+    let state = lesson.status.holiday != nil ? String(localized: "Cancelled for holiday")
+        : lesson.status == .makeup ? String(localized: "Make-up class") : ""
+    return [lesson.timeRange, lesson.lesson.location, lesson.lesson.teacher, state].filter { !$0.isEmpty }.joined(separator: ", ")
 }
 
 private struct LessonPlacement: Identifiable {
@@ -477,6 +514,7 @@ private struct CourseTile: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(lesson.courseName)
                 .font(.system(size: height >= 32 ? 12 : 10, weight: .semibold))
+                .strikethrough(lesson.status.holiday != nil)
                 .lineLimit(height >= 67 ? 2 : 1)
             if height >= 43 {
                 Text(lesson.timeRange)

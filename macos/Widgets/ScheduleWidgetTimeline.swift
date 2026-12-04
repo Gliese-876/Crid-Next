@@ -42,6 +42,7 @@ struct WidgetDay: Identifiable {
     let date: Date
     let classes: [WidgetClass]
     let classCount: Int
+    var holiday: ChineseHoliday?
 
     var id: Date { date }
 
@@ -103,12 +104,12 @@ struct ScheduleWidgetTimeline: TimelineProvider {
     func getSnapshot(in context: Context, completion: @escaping (ScheduleWidgetEntry) -> Void) {
         let now = Date()
         do {
-            guard let timetable = try TimetableStorage.loadActive() else {
+            guard let active = try TimetableStorage.loadActive() else {
                 completion(context.isPreview ? .sample(for: mode, at: now)
                            : ScheduleWidgetEntry(date: now, content: .missingTimetable))
                 return
             }
-            let schedule = WidgetSchedule(timetable: timetable)
+            let schedule = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
             completion(schedule.snapshot(for: mode, at: now))
         } catch {
             completion(context.isPreview ? .sample(for: mode, at: now)
@@ -119,12 +120,12 @@ struct ScheduleWidgetTimeline: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<ScheduleWidgetEntry>) -> Void) {
         let now = Date()
         do {
-            guard let timetable = try TimetableStorage.loadActive() else {
+            guard let active = try TimetableStorage.loadActive() else {
                 // The app requests a reload after saving or activating a timetable.
                 completion(Timeline(entries: [ScheduleWidgetEntry(date: now, content: .missingTimetable)], policy: .never))
                 return
             }
-            completion(WidgetSchedule(timetable: timetable).timeline(for: mode, at: now))
+            completion(WidgetSchedule(timetable: active.timetable, holidays: active.holidays).timeline(for: mode, at: now))
         } catch {
             let day = Calendar.current.startOfDay(for: now)
             let retry = Calendar.current.date(byAdding: .day, value: 1, to: day)
@@ -141,9 +142,9 @@ struct WidgetSchedule {
     private let name: String
     private let engine: ScheduleEngine
 
-    init(timetable: SavedTimetable, timeZone: TimeZone = .current) {
+    init(timetable: SavedTimetable, timeZone: TimeZone = .current, holidays: HolidaySettings = HolidaySettings()) {
         name = timetable.plan.name
-        engine = ScheduleEngine(timetable: timetable, timeZone: timeZone)
+        engine = ScheduleEngine(timetable: timetable, timeZone: timeZone, holidays: holidays)
     }
 
     func snapshot(for mode: ScheduleWidgetMode, at now: Date) -> ScheduleWidgetEntry {
@@ -165,7 +166,8 @@ struct WidgetSchedule {
 
     private func day(_ date: Date) -> WidgetDay {
         let all = engine.lessons(on: date)
-        return WidgetDay(date: date, classes: all.map(WidgetClass.init), classCount: all.count)
+        return WidgetDay(date: date, classes: all.map(WidgetClass.init), classCount: all.count,
+                         holiday: engine.dayStatus(on: date).holiday)
     }
 
     private func week(starting start: Date) -> WidgetWeek {

@@ -19,6 +19,8 @@ struct CridNextApp: App {
                 Button("New Timetable…", action: library.createTimetable)
                     .keyboardShortcut("n")
                     .disabled(library.storageIssue != nil)
+                Button("Get BNU Timetable…") { library.sheet = .campus }
+                    .disabled(library.storageIssue != nil || library.readingImport)
                 Button("Import Timetable…") { library.showingImporter = true }
                     .keyboardShortcut("o")
                     .disabled(library.storageIssue != nil || library.readingImport)
@@ -35,6 +37,10 @@ struct CridNextApp: App {
                     .keyboardShortcut(.rightArrow, modifiers: .command)
             }
         }
+        Settings {
+            HolidaySettingsEditor(settings: library.index.holidays, save: library.saveHolidays)
+                .disabled(library.storageIssue != nil)
+        }
     }
 }
 
@@ -44,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct TimetableFile: FileDocument {
     static let readableContentTypes: [UTType] = [.json]
+    static let importTypes: [UTType] = [.json, .html] + ["xls", "xlsx"].compactMap { UTType(filenameExtension: $0) }
     var data: Data
 
     init(data: Data) { self.data = data }
@@ -57,17 +64,22 @@ struct TimetableFile: FileDocument {
         FileWrapper(regularFileWithContents: data)
     }
 
-    static func read(from url: URL) throws -> PlanPackage {
+    static func read(from url: URL) throws -> (plan: PlanPackage, term: ScheduleTerm?, warnings: [String]) {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
-        // UTF-8 may use three bytes per UTF-16 unit. The codec enforces the
-        // Android character limit after decoding.
-        let maxBytes = 30_000_003
-        let data = try file.read(upToCount: maxBytes + 1) ?? Data()
+        var data = try file.read(upToCount: 4096) ?? Data()
+        let prefix = data.dropFirst(data.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0)
+        let first = prefix.first(where: { ![0x20, 0x09, 0x0D, 0x0A].contains($0) })
+        let isJSON = url.pathExtension.lowercased() == "json" || first == 0x7B
+        // The JSON codec applies Android's text limit after UTF-8 decoding.
+        let maxBytes = isJSON ? 30_000_003 : CampusSpreadsheet.maxBytes
+        data.append(try file.read(upToCount: maxBytes + 1 - data.count) ?? Data())
         guard data.count <= maxBytes else { throw EditorError.oversizedFile }
-        return try PlanCodec.decode(data)
+        if isJSON { return (try PlanCodec.decode(data), nil, []) }
+        let campus = try CampusTimetableParser.parse(data, filename: url.deletingPathExtension().lastPathComponent)
+        return (campus.plan, campus.suggestedTerm, campus.warnings)
     }
 }
 
@@ -123,7 +135,7 @@ private struct TimetableWindow: View {
                     .sharedBackgroundVisibility(.hidden)
             }
         }
-        .fileImporter(isPresented: $library.showingImporter, allowedContentTypes: [.json]) { result in
+        .fileImporter(isPresented: $library.showingImporter, allowedContentTypes: TimetableFile.importTypes) { result in
             switch result {
             case .success(let url): library.importTimetable(from: url)
             case .failure(let error): library.error = error.localizedDescription
@@ -136,8 +148,11 @@ private struct TimetableWindow: View {
         }
         .sheet(item: $library.sheet) { editor in
             switch editor {
-            case .setup(let timetable, let isNew, let fromImport):
-                TermEditor(timetable: timetable, isNew: isNew, fromImport: fromImport, save: library.save)
+            case .setup(let timetable, let isNew, let fromImport, let warnings):
+                TermEditor(timetable: timetable, isNew: isNew, fromImport: fromImport,
+                           importWarnings: warnings, save: library.save)
+            case .campus:
+                CampusImportSheet(importFile: library.importTimetable, showError: { library.error = $0 })
             case .course(let position):
                 if let timetable = library.active {
                     courseEditor(in: timetable, at: position)
@@ -182,6 +197,8 @@ private struct TimetableWindow: View {
             }
             if !library.index.timetables.isEmpty { Divider() }
             Button("New Timetable…", action: library.createTimetable)
+            Button("Get BNU Timetable…") { library.sheet = .campus }
+                .disabled(library.readingImport)
             Button("Import Timetable…") { library.showingImporter = true }
                 .disabled(library.readingImport)
         } label: {
@@ -212,6 +229,7 @@ private struct TimetableWindow: View {
                 }
                 Button("Delete Timetable…", role: .destructive) { confirmDelete = true }
             }
+            SettingsLink { Text("Holiday Settings…") }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -223,12 +241,15 @@ private struct TimetableWindow: View {
         ContentUnavailableView {
             Label("Your Timetables", systemImage: "calendar")
         } description: {
-            Text("Import a Crid Next JSON timetable or create one to get started.")
+            Text("Import a timetable or create one to get started.")
         } actions: {
             HStack(spacing: 10) {
                 Button("New Timetable…", action: library.createTimetable)
                     .buttonStyle(.glass)
                 Button("Import Timetable…") { library.showingImporter = true }
+                    .buttonStyle(.glass)
+                    .disabled(library.readingImport)
+                Button("Get BNU Timetable…") { library.sheet = .campus }
                     .buttonStyle(.glassProminent)
                     .disabled(library.readingImport)
             }

@@ -6,7 +6,9 @@ struct TodayWidgetView: View {
     let now: Date
 
     var body: some View {
-        if day.classCount == 0 {
+        if let holiday = day.holiday {
+            WidgetMessage(title: "Day Off", detail: LocalizedStringKey(holiday.name), symbol: "moon.zzz")
+        } else if day.classCount == 0 {
             WidgetMessage(title: "Today's Classes", detail: "No classes scheduled today.", symbol: "calendar")
         } else {
             VStack(alignment: .leading, spacing: 8) {

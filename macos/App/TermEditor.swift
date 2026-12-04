@@ -10,10 +10,11 @@ struct TermEditor: View {
     @State private var unmatched: String?
     let isNew: Bool
     let fromImport: Bool
+    let importWarnings: [String]
     let save: (SavedTimetable, Bool) throws -> Void
     private let calendar = Calendar(identifier: .gregorian)
 
-    init(timetable: SavedTimetable, isNew: Bool, fromImport: Bool,
+    init(timetable: SavedTimetable, isNew: Bool, fromImport: Bool, importWarnings: [String] = [],
          save: @escaping (SavedTimetable, Bool) throws -> Void) {
         self._timetable = State(initialValue: timetable)
         let calendar = Calendar(identifier: .gregorian)
@@ -21,6 +22,7 @@ struct TermEditor: View {
         self._end = State(initialValue: ScheduleDate.parse(timetable.term.endDate, calendar: calendar) ?? Date())
         self.isNew = isNew
         self.fromImport = fromImport
+        self.importWarnings = importWarnings
         self.save = save
     }
 
@@ -37,6 +39,11 @@ struct TermEditor: View {
                         Text("Match the term dates and period times to the timetable’s source.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
+                        if !importWarnings.isEmpty {
+                            DisclosureGroup("Import Notes") {
+                                ForEach(importWarnings, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                            }
+                        }
                     }
                 } header: {
                     Text(title)

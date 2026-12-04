@@ -6,14 +6,19 @@ struct CoreChecks {
         var checks: [(String, () throws -> Void)] = [
             ("Upstream example and UTF-8 BOM", checkUpstreamExample),
             ("Android export fields and semantic round-trip", checkExchange),
+            ("BNU exports match the six upstream fixtures", checkCampusExports),
+            ("Compressed XLSX, shared strings and formula rejection", checkCampusXlsx),
+            ("Unrecognized campus exports are rejected", checkCampusRejections),
             ("Invalid JSON, version and private fields", checkRejections),
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
             ("Next lesson, including gaps between teaching days", checkNext),
+            ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
             ("Local wall-clock time across daylight saving", checkDaylightSaving)
         ]
         #if os(macOS)
         checks.append(("Local storage revisions and selection", checkStoredRevisions))
+        checks.append(("Holiday settings survive timetable switches", checkStoredHolidays))
         checks.append(("Corruption preserves local files", checkCorruptStorage))
         #endif
 
@@ -194,7 +199,8 @@ struct CoreChecks {
         let c = Lesson(weeks: [23], weekday: 1, startTime: "13:00", endTime: "14:00")
         let earlierDate = Lesson(date: "2026-10-31", startTime: "12:15", endTime: "13:00")
         let plan = PlanPackage(name: "Next", courses: [Course(name: "Class", lessons: [a, b, c, earlierDate])])
-        let engine = ScheduleEngine(timetable: SavedTimetable(plan: plan, term: term), timeZone: .gmt)
+        let engine = ScheduleEngine(timetable: SavedTimetable(plan: plan, term: term), timeZone: .gmt,
+                                    holidays: HolidaySettings(enabled: false))
         let early = try day("2026-09-06")
         let monday = try day("2026-09-07")
         try expect(engine.nextLesson(after: early)?.lesson == a, "Find a lesson before the term starts")
@@ -202,6 +208,130 @@ struct CoreChecks {
         try expect(engine.nextLesson(after: monday.addingTimeInterval(10 * 3_600))?.lesson == earlierDate, "Prefer an earlier fixed date")
         try expect(engine.nextLesson(after: day("2026-11-01"))?.lesson == c, "Search across many unscheduled weeks")
         try expect(engine.nextLesson(after: day("2027-04-04")) == nil, "No next class after the final class")
+    }
+
+    private static func checkCampusExports() throws {
+        struct Fixture: Decodable {
+            let source: String
+            let sourceSemester: String?
+            let courses: [Course]
+        }
+        let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let tests = repo.appending(path: "tests")
+        let expected = try FileManager.default.contentsOfDirectory(at: tests.appending(path: "expected"), includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        try expect(expected.count == 6, "Run the six anonymized Beijing and Zhuhai exports")
+        for path in expected {
+            let fixture = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: path))
+            let source = tests.appending(path: "测试用例").appending(path: fixture.source)
+            let imported: CampusImport
+            do {
+                imported = try CampusTimetableParser.parse(Data(contentsOf: source), filename: source.deletingPathExtension().lastPathComponent)
+            } catch {
+                throw CheckFailure("\(source.lastPathComponent): \(error.localizedDescription)")
+            }
+            try expect(imported.semester == fixture.sourceSemester, "\(fixture.source): semester heading")
+            try expect(imported.plan.courses.count == fixture.courses.count, "\(fixture.source): course count")
+            for (actual, expected) in zip(imported.plan.courses, fixture.courses) {
+                var compared = actual
+                compared.id = expected.id
+                try expect(compared == expected,
+                           "\(fixture.source): \(expected.name) differs (\(compared.name), credits \(compared.credits)/\(expected.credits), metadata \(compared.extra == expected.extra), lessons \(compared.lessons == expected.lessons))")
+            }
+            try expect(PlanCodec.decode(PlanCodec.encode(imported.plan)) == imported.plan, "\(fixture.source): preserve the parsed export in JSON v1")
+        }
+    }
+
+    private static func checkCampusRejections() throws {
+        let html = "<html><table><tr><th>课程名称</th><th>上课时间地点</th></tr><tr><td>示例</td><td>0周 []</td></tr></table></html>"
+        let header = Data([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])
+        let zip = Data([0x50, 0x4B, 0x03, 0x04])
+        for (data, name) in [(Data(html.utf8), "Invalid weeks"), (Data("<html>login</html>".utf8), "Login page"),
+                             (header, "Damaged OLE"), (zip, "Damaged XLSX")] {
+            do {
+                _ = try CampusTimetableParser.parse(data, filename: name)
+                throw CheckFailure("\(name) should be rejected.")
+            } catch is CampusFileError {}
+        }
+    }
+
+    private static func checkCampusXlsx() throws {
+        let temp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = temp.appending(path: "source")
+        let workbook = files.appending(path: "xl")
+        let sheets = workbook.appending(path: "worksheets")
+        try FileManager.default.createDirectory(at: sheets, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        try "<workbook xmlns=\"\(ns)\"/>".write(to: workbook.appending(path: "workbook.xml"), atomically: true, encoding: .utf8)
+        try """
+        <sst xmlns="\(ns)">
+          <si><t>课程名称</t></si><si><t>上课时间地点</t></si>
+          <si><r><t>示例</t></r><r><t>课程</t></r></si>
+        </sst>
+        """.write(to: workbook.appending(path: "sharedStrings.xml"), atomically: true, encoding: .utf8)
+
+        func archive(_ name: String, formula: String) throws -> Data {
+            try """
+            <worksheet xmlns="\(ns)"><sheetData>
+              <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
+              <row r="2"><c r="A2" t="s"><v>2</v></c>
+                <c r="B2" t="inlineStr">\(formula)<is><t>1-5单周 一[1-2] 示例教室</t></is></c>
+              </row></sheetData>
+            </worksheet>
+            """.write(to: sheets.appending(path: "sheet1.xml"), atomically: true, encoding: .utf8)
+            let output = temp.appending(path: name).appendingPathExtension("xlsx")
+            let zip = Process()
+            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            zip.currentDirectoryURL = files
+            zip.arguments = ["-q", "-r", output.path, "xl"]
+            try zip.run()
+            zip.waitUntilExit()
+            try expect(zip.terminationStatus == 0, "Create the compressed workbook fixture")
+            return try Data(contentsOf: output)
+        }
+
+        let imported = try CampusTimetableParser.parse(archive("Values", formula: ""), filename: "Example")
+        try expect(imported.plan.courses.first?.name == "示例课程", "Read Excel shared strings and rich text runs")
+        try expect(imported.plan.courses.first?.lessons.first?.weeks == [1, 3, 5], "Parse alternating weeks from an XLSX inline string")
+        do {
+            _ = try CampusTimetableParser.parse(archive("Formula", formula: "<f>1+1</f>"), filename: "Formula")
+            throw CheckFailure("XLSX formulas should be rejected.")
+        } catch CampusFileError.formula {}
+    }
+
+    private static func checkHolidays() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
+        let thursday = Lesson(weeks: [4], weekday: 4, startPeriod: 1, endPeriod: 2)
+        let sunday = Lesson(weeks: [4], weekday: 7, startPeriod: 3, endPeriod: 4)
+        let fixed = Lesson(date: "2026-10-10", startTime: "10:00", endTime: "11:00")
+        let plan = PlanPackage(name: "Holidays", courses: [Course(name: "Class", lessons: [thursday, sunday, fixed])])
+        let timetable = SavedTimetable(plan: plan, term: term)
+        let publicHoliday = try day("2026-10-01")
+        let additionalRest = try day("2026-10-04")
+        let workday = try day("2026-10-10")
+        let noMakeup = ScheduleEngine(timetable: timetable, timeZone: .gmt)
+        try expect(noMakeup.dayStatus(on: publicHoliday) == .holiday(.nationalDay), "Identify the named holiday")
+        try expect(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first?.status == .holiday(.nationalDay),
+                   "Mark the original occurrence as cancelled in the week view")
+        try expect(noMakeup.lessons(on: publicHoliday).isEmpty && noMakeup.lessons(on: additionalRest).isEmpty,
+                   "Default mode suspends all announced days off")
+        try expect(noMakeup.nextLesson(after: publicHoliday)?.lesson == fixed, "Next class skips both kinds of holiday")
+        try expect(noMakeup.lessons(on: workday).map(\.lesson) == [fixed], "A national workday adds no classes by itself")
+        let statutory = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(mode: .statutoryOnly))
+        try expect(statutory.lessons(on: additionalRest).map(\.lesson) == [sunday] && statutory.lessons(on: publicHoliday).isEmpty,
+                   "Statutory-only mode preserves lessons on extra rest days")
+        let disabled = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        try expect(disabled.lessons(on: publicHoliday).map(\.lesson) == [thursday], "The main toggle retains the ordinary timetable")
+        let makeup = MakeupDay(date: "2026-10-10", follows: "2026-10-01")
+        let confirmed = ScheduleEngine(timetable: timetable, timeZone: .gmt,
+                                       holidays: HolidaySettings(mode: .withMakeup, makeupDays: [makeup]))
+        let meetings = confirmed.lessons(on: workday)
+        try expect(meetings.map(\.lesson) == [thursday, fixed], "A confirmed make-up date uses the source weekday and week number")
+        try expect(meetings.map(\.status) == [.makeup, .regular], "Keep fixed-date classes on the date specified in JSON")
+        try expect(confirmed.nextLesson(after: publicHoliday)?.lesson == thursday, "Next class finds the confirmed make-up")
+        try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
     }
 
     private static func checkDaylightSaving() throws {
@@ -281,6 +411,22 @@ struct CoreChecks {
             } catch StorageError.invalidData {}
             try expect(Data(contentsOf: revision) == damaged, "Keep the damaged revision for recovery")
         }
+    }
+
+    private static func checkStoredHolidays() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let storage = TimetableStorage(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
+        let first = SavedTimetable(plan: PlanPackage(name: "First", courses: []), term: term)
+        let second = SavedTimetable(plan: PlanPackage(name: "Second", courses: []), term: term)
+        let initial = try storage.save(first, replacing: nil)
+        try expect(initial.index.holidays == HolidaySettings(), "An old index uses the Android defaults")
+        let settings = HolidaySettings(enabled: false, mode: .statutoryOnly)
+        _ = try storage.saveHolidays(settings)
+        _ = try storage.save(second, replacing: nil)
+        try expect(storage.select(first.id).index.holidays == settings, "Changing plans preserves the global choices")
+        try expect(storage.loadSelection().index.holidays == settings, "Reload the last mode even when the master switch is off")
     }
 
     private static func withTemporaryStorage(_ run: (TimetableStorage) throws -> Void) throws {

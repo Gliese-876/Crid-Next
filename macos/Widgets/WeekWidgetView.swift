@@ -88,11 +88,13 @@ private struct WeekDayColumn: View {
         VStack(spacing: layout.rowSpacing) {
             header
             if day.classCount == 0 {
-                Text("—")
+                Text(day.holiday == nil ? LocalizedStringKey("—") : LocalizedStringKey("Day Off"))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .padding(.top, 6)
-                    .accessibilityLabel(Text("No classes"))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .accessibilityLabel(day.holiday.map { Text($0.name) } ?? Text("No classes"))
             } else {
                 let shown = day.classCount > layout.capacity ? layout.capacity - 1 : layout.capacity
                 let visible = isToday ? day.visibleClasses(maximum: shown, at: now) : Array(day.classes.prefix(shown))

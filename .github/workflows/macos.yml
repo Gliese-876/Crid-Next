@@ -6,12 +6,16 @@ on:
     paths:
       - 'macos/**'
       - 'examples/timetable.json'
+      - 'tests/expected/**'
+      - 'tests/测试用例/**'
       - 'LICENSE'
       - '.github/workflows/macos.yml'
   pull_request:
     paths:
       - 'macos/**'
       - 'examples/timetable.json'
+      - 'tests/expected/**'
+      - 'tests/测试用例/**'
       - 'LICENSE'
       - '.github/workflows/macos.yml'
 

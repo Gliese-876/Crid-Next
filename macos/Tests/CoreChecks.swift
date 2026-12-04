@@ -212,6 +212,15 @@ struct CoreChecks {
         try expect(sundayStart.weekStart(containing: day("2026-09-02")) == day("2026-08-30"), "Optional Sunday week boundary")
         try expect(sundayStart.weekNumber(on: day("2026-09-06")) == 2, "First Sunday boundary starts week 2")
         try expect(sundayStart.lessons(on: day("2026-09-06")).map(\.courseName) == ["Sunday"], "ISO weekdays are independent of week start")
+
+        let week = sundayStart.teachingWeek(starting: try day("2026-08-30"))
+        try expect(week.count == 7 && week.first?.week == nil && week.first?.lessons.isEmpty == true,
+                   "The week projection keeps dates before the start of a partial teaching week")
+        try expect(week.flatMap(\.lessons).map(\.courseName) == ["Odd"],
+                   "The partial week shows only its in-term odd-week lesson")
+        let secondWeek = sundayStart.teachingWeek(starting: try day("2026-09-06"))
+        try expect(secondWeek.flatMap(\.lessons).map(\.courseName) == ["Sunday", "Even", "Fixed"],
+                   "The week projection keeps Sunday-based parity and fixed dates in order")
     }
 
 
@@ -768,6 +777,10 @@ struct CoreChecks {
         let meetings = confirmed.lessons(on: workday)
         try expect(meetings.map(\.lesson) == [thursday, fixed], "A confirmed make-up date uses the source weekday and week number")
         try expect(meetings.map(\.status) == [.makeup, .regular], "Keep fixed-date classes on the date specified in JSON")
+        let projected = try unwrap(confirmed.teachingWeek(starting: confirmed.weekStart(containing: workday))
+            .first { $0.date == workday })
+        try expect(projected.week == 5 && projected.status == .makeup && projected.lessons == meetings,
+                   "The week retains the display week and the source day's make-up courses")
         try expect(confirmed.nextLesson(after: publicHoliday)?.lesson == thursday, "Next class finds the confirmed make-up")
         try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
     }

@@ -193,23 +193,21 @@ guard (2...3).contains(CommandLine.arguments.count) else {
     exit(64)
 }
 
-// The ICNS element types distinguish standard and Retina sizes with equal pixel counts.
+// Store each PNG pixel size once. AppKit selects it for both standard and Retina rendering.
 let representations = [
     ("icp4", 16), ("icp5", 32), ("icp6", 64), ("ic07", 128), ("ic08", 256),
-    ("ic09", 512), ("ic10", 1024), ("ic11", 32), ("ic12", 64), ("ic13", 256), ("ic14", 512)
+    ("ic09", 512), ("ic10", 1024)
 ]
-var bitmaps: [Int: Data] = [:]
 var elements = Data()
+var preview: Data?
 for (type, size) in representations {
-    if bitmaps[size] == nil {
-        guard let png = drawIcon(size: size) else { throw CocoaError(.fileWriteUnknown) }
-        bitmaps[size] = compressImageData(png, size: size)
-    }
-    guard let png = bitmaps[size] else { throw CocoaError(.fileWriteUnknown) }
-    elements.append(iconElement(type, containing: png))
+    guard let png = drawIcon(size: size) else { throw CocoaError(.fileWriteUnknown) }
+    let compressed = compressImageData(png, size: size)
+    if size == 512 { preview = compressed }
+    elements.append(iconElement(type, containing: compressed))
 }
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 try iconElement("icns", containing: elements).write(to: output, options: .atomic)
-if CommandLine.arguments.count == 3, let preview = bitmaps[512] {
+if CommandLine.arguments.count == 3, let preview {
     try preview.write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic)
 }

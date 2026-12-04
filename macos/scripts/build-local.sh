@@ -32,6 +32,7 @@ swift_options=(
     -parse-as-library
     -whole-module-optimization
     -Osize
+    -lto=llvm-thin
     -Xlinker -dead_strip
 )
 

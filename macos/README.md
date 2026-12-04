@@ -79,6 +79,8 @@ Apple Silicon 本机签名构建包含主程序和 WidgetKit 扩展。两个版�
 
 内存使用 macOS 的进程物理足迹。内存回放关闭屏幕采集，使用相同的 1,120 × 660 点匿名课表窗口。每个课程块按当前显示比例实际占用的矩形绘制，落定后释放离开视口的页面。
 
+![Crid Next 1.1.9 与 2.0.0 的翻周帧率、内存、应用占盘和 ZIP 安装包对比](../docs/assets/macos-2.0-performance.png)
+
 主程序随最后一个窗口关闭而退出。WidgetKit 读取当前课表的本地数据，在日期或课程切换时更新。新建、改动或切换当前课表会通知 WidgetKit 刷新。
 
 macOS 版和桌面小组件由 Crid Next 共同作者方缘开发。[方缘的 GitHub 主页](https://github.com/Fangyuanz06)

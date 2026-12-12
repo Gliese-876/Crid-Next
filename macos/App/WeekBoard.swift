@@ -12,6 +12,7 @@ struct WeekBoard: View {
     let next: () -> Void
     let viewScrolledWeek: (Date) -> Void
     let editCourse: (Int) -> Void
+    @ViewState private var ink = WeekInk()
 
     var body: some View {
         let first = engine.weekStart(containing: viewingDate)
@@ -26,7 +27,8 @@ struct WeekBoard: View {
                 let days = engine.teachingWeek(starting: weekStart).map { day in
                     BoardDay(schedule: day, isToday: engine.calendar.isDate(day.date, inSameDayAs: today))
                 }
-                WeekBoardPage(days: days, now: today, hasCourses: !timetable.plan.courses.isEmpty, editCourse: editCourse)
+                WeekBoardPage(days: days, now: today, hasCourses: !timetable.plan.courses.isEmpty,
+                              ink: ink, editCourse: editCourse)
             }
             .id(WeekSheetIdentity(timetable: timetable.id, timeZone: engine.calendar.timeZone,
                                   firstWeekday: engine.calendar.firstWeekday))
@@ -54,9 +56,9 @@ struct WeekBoard: View {
                     }
                     .font(.largeTitle.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                    if engine.lessons(on: today).contains(where: { $0.isInClass(at: today) }) {
-                        let visible = engine.weekStart(containing: today) == first
-                        InClassBadge().opacity(visible ? 1 : 0).accessibilityHidden(!visible)
+                    if first == engine.weekStart(containing: today),
+                       engine.lessons(on: today).contains(where: { $0.isInClass(at: today) }) {
+                        InClassBadge()
                     }
                 }
                 Text(verbatim: (first..<last).formatted(.interval.year().month(.abbreviated).day()))
@@ -107,6 +109,7 @@ private struct WeekBoardPage: View {
     let days: [BoardDay]
     let now: Date
     let hasCourses: Bool
+    let ink: WeekInk
     let editCourse: (Int) -> Void
 
     @Environment(WeekPageActivity.self) private var activity
@@ -126,8 +129,9 @@ private struct WeekBoardPage: View {
             Divider()
             timeline(days)
         }
-        .onChange(of: activity.isSelected) { _, selected in
-            if !selected { openedDay = nil }
+        // Only a page with an open popover needs to observe a change of selection.
+        .onChange(of: openedDay != nil && !activity.isSelected) { _, dismiss in
+            if dismiss { openedDay = nil }
         }
     }
 
@@ -204,7 +208,7 @@ private struct WeekBoardPage: View {
                             .accessibilityHidden(true)
                     }
                     .overlay {
-                        if !tiles.isEmpty { CourseColumn(tiles: tiles, editCourse: editCourse) }
+                        if !tiles.isEmpty { CourseColumn(tiles: tiles, ink: ink, editCourse: editCourse) }
                     }
                     .overlay(alignment: .top) {
                         if isEmpty {
@@ -405,17 +409,33 @@ private struct BoardTile: Equatable {
     let frame: CGRect
     let isInClass: Bool
     let highContrast: Bool
+
+    // Dates, frames' origins and fills can differ without changing a single glyph.
+    func hasSameInk(as other: Self) -> Bool {
+        frame.size == other.frame.size && isInClass == other.isInClass && highContrast == other.highContrast
+            && lesson.isCancelled == other.lesson.isCancelled && lesson.courseName == other.lesson.courseName
+            && lesson.startMinute == other.lesson.startMinute && lesson.endMinute == other.lesson.endMinute
+            && lesson.lesson.location == other.lesson.lesson.location
+    }
+}
+
+// Borrow masks from the visible week while preparing its neighbour. These references
+// never keep a course, a bitmap or an offscreen hosting tree alive.
+@MainActor private final class WeekInk {
+    struct Source { weak var button: CourseHitButton? }
+    var sources: [LessonPosition: Source] = [:]
 }
 
 private struct CourseColumn: NSViewRepresentable {
     let tiles: [BoardTile]
+    let ink: WeekInk
     let editCourse: (Int) -> Void
 
     func makeNSView(context: Context) -> CourseColumnView { CourseColumnView() }
 
     func updateNSView(_ view: CourseColumnView, context: Context) {
         view.editCourse = editCourse
-        view.updateTiles(tiles)
+        view.updateTiles(tiles, ink: ink)
     }
 }
 
@@ -426,7 +446,7 @@ private final class CourseColumnView: NSView {
 
     override var isFlipped: Bool { true }
 
-    func updateTiles(_ newTiles: [BoardTile]) {
+    func updateTiles(_ newTiles: [BoardTile], ink: WeekInk) {
         guard tiles != newTiles else { return }
         while buttons.count > newTiles.count { buttons.removeLast().removeFromSuperview() }
         while buttons.count < newTiles.count {
@@ -436,16 +456,19 @@ private final class CourseColumnView: NSView {
             addSubview(button)
             buttons.append(button)
         }
+        var sources = [LessonPosition: WeekInk.Source](minimumCapacity: newTiles.count)
         for (button, tile) in zip(buttons, newTiles) {
             let lesson = tile.lesson
             let status = tile.isInClass ? String(localized: "In Class") + ", " : ""
             let details = status + lessonAccessibility(lesson, timeRange: lesson.timeRange)
             button.tag = lesson.courseIndex
-            button.install(tile)
+            button.install(tile, borrowing: ink.sources[lesson.position]?.button)
+            sources[lesson.position] = WeekInk.Source(button: button)
             button.toolTip = details
             button.setAccessibilityLabel(lesson.courseName)
             button.setAccessibilityValue(details)
         }
+        ink.sources = sources
         tiles = newTiles
     }
 
@@ -539,8 +562,16 @@ private final class CourseHitButton: NSButton {
         layer?.opacity = isHighlighted ? 0.74 : 1
     }
 
-    func install(_ tile: BoardTile) {
+    func install(_ tile: BoardTile, borrowing source: CourseHitButton?) {
         guard self.tile != tile else { return }
+        if self.tile?.hasSameInk(as: tile) != true {
+            if let source, source.tile?.hasSameInk(as: tile) == true {
+                stencil.contentsScale = source.stencil.contentsScale
+                stencil.contents = source.stencil.contents
+            } else {
+                stencil.contents = nil
+            }
+        }
         self.tile = tile
         frame = tile.frame
         // AppKit can cull draw(_:) outside the viewport. Prepare the incoming page
@@ -553,14 +584,19 @@ private final class CourseHitButton: NSButton {
         render()
     }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { render() }
+    }
+
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
         render()
     }
 
     private func render() {
-        guard let tile, let layer else { return }
-        let scale = window?.backingScaleFactor ?? layer.contentsScale
+        guard let tile, let layer, let window else { return }
+        let scale = window.backingScaleFactor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -579,8 +615,10 @@ private final class CourseHitButton: NSButton {
             ink.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(Self.maxInkHeight, bounds.height))
             ink.backgroundColor = label
             stencil.frame = ink.bounds
-            stencil.contentsScale = scale
-            stencil.contents = makeMask(tile, scale: scale)
+            if stencil.contents == nil || stencil.contentsScale != scale {
+                stencil.contentsScale = scale
+                stencil.contents = makeMask(tile, scale: scale)
+            }
             ink.isHidden = stencil.contents == nil
         }
     }

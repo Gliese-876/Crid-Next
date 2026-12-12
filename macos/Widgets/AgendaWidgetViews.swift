@@ -104,7 +104,7 @@ struct NextClassWidgetView: View {
                 Spacer(minLength: 1)
 
                 Text(verbatim: lesson.name)
-                    .font(.system(size: family == .systemSmall ? 18 : 23, weight: .semibold))
+                    .font(.system(size: family == .systemSmall ? 18 : 23, weight: state.isInClass ? .bold : .semibold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .privacySensitive()
@@ -113,7 +113,7 @@ struct NextClassWidgetView: View {
 
                 details(for: lesson)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(state.isInClass ? Color.primary : Color.secondary)
                     .privacySensitive()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

@@ -28,30 +28,41 @@ struct WeekWidgetView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        let current = week.days.lazy.compactMap { day in
+            day.classes.first { $0.isInClass(at: now) }
+        }.first
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 8) {
                 Text(verbatim: week.name)
                     .font(.headline)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                if let start = week.days.first?.date, let end = week.days.last?.date {
-                    let format = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day()
-                    Text(verbatim: (start..<end).formatted(format))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if current != nil {
+                    InClassBadge().widgetAccentable()
+                }
+                if let number = week.number {
+                    Text("Week \(number)")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Color.primary.opacity(0.10), in: .capsule)
+                        .fixedSize()
                 }
             }
-            Spacer(minLength: 0)
-            if week.days.contains(where: { $0.classes.contains(where: { $0.isInClass(at: now) }) }) {
-                InClassBadge().widgetAccentable()
-            }
-            if let number = week.number {
-                Text("Week \(number)")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.10), in: .capsule)
-                    .fixedSize()
+            // A seven-column card can truncate the name to just a few letters.
+            if let current {
+                let room = current.location.isEmpty ? "" : "  ·  \(current.location)"
+                Text(verbatim: "\(current.timeRange)  \(current.name)\(room)")
+                    .font(.caption.weight(.medium).monospacedDigit())
+                    .lineLimit(1)
+                    .privacySensitive()
+            } else if let start = week.days.first?.date, let end = week.days.last?.date {
+                let format = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day()
+                Text(verbatim: (start..<end).formatted(format))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
     }
@@ -85,43 +96,43 @@ private struct WeekLayout {
         if !wide && rowHeight >= 53 { return 3 }
         return rowHeight >= 40 ? 2 : 1
     }
+
+    var compact: Bool { !wide && titleLines == 1 }
 }
 
 /// Each start time gets enough consecutive rows for the busiest day at that time.
 struct WeekTimeRows {
-    let count: Int
-    private let firstRows: [Int: Int]
+    private let starts: [Int]
+    var count: Int { starts.count }
 
     init?(days: [WidgetDay], maximum: Int) {
-        guard maximum > 0, days.allSatisfy({ $0.classCount <= maximum && $0.classCount == $0.classes.count }) else { return nil }
-        var simultaneous: [Int: Int] = [:]
+        // ScheduleEngine orders each day by start minute. Merge the small
+        // ordered lists directly, keeping duplicate slots for overlaps.
+        var starts: [Int] = []
         for day in days {
-            for (minute, lessons) in Dictionary(grouping: day.classes, by: \.startMinute) {
-                simultaneous[minute] = max(simultaneous[minute] ?? 0, lessons.count)
+            guard day.classCount <= maximum, day.classCount == day.classes.count else { return nil }
+            var row = 0
+            for lesson in day.classes {
+                let minute = lesson.startMinute
+                while row < starts.count && starts[row] < minute { row += 1 }
+                if row == starts.count || starts[row] != minute {
+                    guard starts.count < maximum else { return nil }
+                    starts.insert(minute, at: row)
+                }
+                row += 1
             }
         }
-        let count = simultaneous.values.reduce(0, +)
-        guard count > 0, count <= maximum else { return nil }
-        var starts: [Int: Int] = [:]
-        var row = 0
-        for (minute, length) in simultaneous.sorted(by: { $0.key < $1.key }) {
-            starts[minute] = row
-            row += length
-        }
-        self.count = count
-        firstRows = starts
+        guard !starts.isEmpty else { return nil }
+        self.starts = starts
     }
 
     func column(for day: WidgetDay) -> [WidgetClass?] {
-        var slots = [WidgetClass?](repeating: nil, count: count)
-        var nextRows = firstRows
-        for lesson in day.classes {
-            if let row = nextRows[lesson.startMinute] {
-                slots[row] = lesson
-                nextRows[lesson.startMinute] = row + 1
-            }
+        var index = 0
+        return starts.map { minute in
+            guard index < day.classes.count, day.classes[index].startMinute == minute else { return nil }
+            defer { index += 1 }
+            return day.classes[index]
         }
-        return slots
     }
 }
 
@@ -203,8 +214,9 @@ private struct WeekDayColumn: View {
     }
 
     private func classCard(_ lesson: WidgetClass, isInClass: Bool) -> some View {
-        WidgetCourseCard(lesson: lesson, isInClass: isInClass, inset: layout.wide ? 4 : 2,
-                         verticalInset: layout.rowHeight < 18 ? 0.5 : 2) {
+        let inset: CGFloat = layout.compact && !isInClass ? 1 : (layout.wide ? 4 : 2)
+        return WidgetCourseCard(lesson: lesson, isInClass: isInClass, inset: inset,
+                                verticalInset: layout.rowHeight < 18 ? 0.5 : 2) {
             if layout.rowHeight >= 24 {
                 VStack(alignment: .leading, spacing: 1) {
                     className(lesson, isInClass: isInClass)
@@ -232,7 +244,7 @@ private struct WeekDayColumn: View {
 
     private func className(_ lesson: WidgetClass, isInClass: Bool) -> some View {
         Text(verbatim: lesson.name)
-            .font(.system(size: layout.rowHeight < 17 ? 10 : 11, weight: isInClass ? .bold : .semibold))
+            .font(.system(size: layout.compact || layout.rowHeight < 17 ? 10 : 11, weight: isInClass ? .bold : .semibold))
             .lineLimit(layout.titleLines)
             .minimumScaleFactor(0.87)
             .truncationMode(.tail)

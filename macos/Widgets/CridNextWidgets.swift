@@ -130,17 +130,21 @@ struct WidgetCourseCard<Details: View>: View {
     @ViewBuilder let details: () -> Details
 
     var body: some View {
-        let swatch = CourseColor.tint(lesson.color, position: lesson.id.courseIndex)
-        let tint = mode == .fullColor ? swatch : Color.primary
+        let fullColor = mode == .fullColor
+        let tint = fullColor ? CourseColor.tint(lesson.color, position: lesson.id.courseIndex) : Color.primary
         let shape = RoundedRectangle(cornerRadius: 4)
-        let backgroundOpacity = isInClass ? (mode == .fullColor ? CourseEmphasis.fillOpacity : 0.18)
-            : (contrast == .increased ? 0.17 : 0.10)
-        HStack(spacing: 3) {
-            Capsule()
-                .fill(tint.opacity(mode == .fullColor ? 1 : 0.72))
-                .frame(width: isInClass ? 4 : 2)
-                .widgetAccentable()
-                .accessibilityHidden(true)
+        let backgroundOpacity = isInClass ? (fullColor ? CourseEmphasis.fillOpacity : 0.19)
+            : (fullColor ? 0.10 : 0.07)
+        HStack(spacing: inset < 2 ? 1 : 3) {
+            // In Clear and Tinted the system maps every course to the same
+            // color. Reserve the leading marker for classes happening now.
+            if fullColor || isInClass {
+                Capsule()
+                    .fill(tint)
+                    .frame(width: isInClass ? 4 : 2)
+                    .widgetAccentable()
+                    .accessibilityHidden(true)
+            }
             details()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }

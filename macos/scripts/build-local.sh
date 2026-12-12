@@ -53,7 +53,10 @@ compile_target() {
 
     xcrun --sdk macosx swiftc "${swift_options[@]}" \
         -module-name "${executable##*/}" "$@" "${sources[@]}" -o "$executable"
-    xcrun --sdk macosx strip -x "$executable"
+    # dyld uses chained fixups and the exports trie on our deployment targets.
+    # Drop the redundant nlist table before signing, keeping Swift metadata intact.
+    xcrun --sdk macosx strip -x -N "$executable"
+    xcrun --sdk macosx dyld_info -validate_only "$executable" >/dev/null
 }
 
 copy_localizations() {

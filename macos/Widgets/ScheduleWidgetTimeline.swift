@@ -48,13 +48,26 @@ struct WidgetDay: Identifiable {
     var id: Date { date }
 
     func visibleClasses(maximum: Int, at now: Date) -> [WidgetClass] {
+        guard maximum > 0 else { return [] }
         guard classes.count > maximum else { return classes }
-        var selected = Set(classes.indices.lazy.filter { classes[$0].isInClass(at: now) }.prefix(maximum))
-        for index in classes.indices {
-            if selected.count == maximum { break }
-            selected.insert(index)
+        // Keep the first classes in chronological order but reserve space
+        // for every running lesson, including overlaps late in the day.
+        var spare = maximum
+        for lesson in classes where lesson.isInClass(at: now) {
+            spare -= 1
+            if spare == 0 { break }
         }
-        return selected.sorted().map { classes[$0] }
+        var visible: [WidgetClass] = []
+        visible.reserveCapacity(maximum)
+        for lesson in classes {
+            if !lesson.isInClass(at: now) {
+                guard spare > 0 else { continue }
+                spare -= 1
+            }
+            visible.append(lesson)
+            if visible.count == maximum { break }
+        }
+        return visible
     }
 }
 

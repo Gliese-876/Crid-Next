@@ -286,6 +286,7 @@
 				DEPLOYMENT_POSTPROCESSING = YES;
 				STRIP_INSTALLED_PRODUCT = YES;
 				STRIP_STYLE = "non-global";
+				STRIPFLAGS = "$(inherited) -N";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				"SWIFT_LTO[arch=arm64]" = YES_THIN;
 				SWIFT_OPTIMIZATION_LEVEL = "-Osize";

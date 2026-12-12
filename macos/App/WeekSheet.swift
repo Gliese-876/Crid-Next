@@ -253,7 +253,9 @@ private final class WeekViewport: NSView {
         let distance = (destination - start) * width
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        place(at: destination)
+        // Keep the AppKit clip and visible rects unchanged at lift-off. The button
+        // frames only need to move once, when the landed page becomes interactive.
+        place(at: destination, movingOnly: true)
         let targetX = layer.position.x
         let animation = timing.animation(from: targetX - distance, to: targetX,
                                          maximumFramesPerSecond: window?.screen?.maximumFramesPerSecond)

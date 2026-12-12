@@ -25,7 +25,8 @@ struct CoreChecks {
             ("Next lesson, including gaps between teaching days", checkNext),
             ("Current classes, overlaps and the next display change", checkClassIntervals),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
-            ("Local wall-clock time across daylight saving", checkDaylightSaving)
+            ("Local wall-clock time across daylight saving", checkDaylightSaving),
+            ("Local week boundaries and lesson clocks in five time zones", checkLocalDays)
         ]
         #if os(macOS)
         if #available(macOS 14.0, *) {
@@ -885,6 +886,40 @@ struct CoreChecks {
         try expect(occurrence.lesson == monday, "Skip a nonexistent local time range and continue looking")
         try expect(engine.calendar.component(.hour, from: occurrence.start) == 8, "Keep wall-clock time across DST")
         try expect(engine.weekNumber(on: occurrence.date) == 2, "Keep week numbering across DST")
+    }
+
+    private static func checkLocalDays() throws {
+        // Include dates before the reference epoch, 30-minute changes, a midnight
+        // transition, a non-integral UTC offset and both possible week starts.
+        for (id, start) in [("Asia/Shanghai", "2000-02-21"), ("Asia/Kathmandu", "2026-12-28"),
+                            ("America/Los_Angeles", "2026-10-26"), ("Australia/Lord_Howe", "2026-09-28"),
+                            ("America/Sao_Paulo", "2018-10-29")] {
+            let zone = try unwrap(TimeZone(identifier: id))
+            let first = try day(start, timeZone: zone)
+            for sunday in [false, true] {
+                let cal = ScheduleDate.calendar(in: zone, weekStartsSunday: sunday)
+                let end = try unwrap(cal.date(byAdding: .day, value: 20, to: first))
+                let term = ScheduleTerm(startDate: start, endDate: ScheduleDate.format(end, calendar: cal),
+                                        weekStartsSunday: sunday)
+                let lessons = (1...7).map { Lesson(weeks: [1, 2, 3, 4], weekday: $0, startTime: "01:30", endTime: "09:45") }
+                let table = PlanPackage(name: "Time", courses: [Course(name: "Class", lessons: lessons)])
+                let engine = ScheduleEngine(timetable: SavedTimetable(plan: table, term: term), timeZone: zone,
+                                            holidays: HolidaySettings(enabled: false))
+                for offset in 0...20 {
+                    let date = try unwrap(cal.date(byAdding: .day, value: offset, to: first))
+                    let localDay = cal.startOfDay(for: date)
+                    let number = (offset + (sunday ? 1 : 0)) / 7 + 1
+                    let evening = try unwrap(cal.date(bySettingHour: 23, minute: 59, second: 59, of: date))
+                    try expect(engine.weekNumber(on: localDay) == number && engine.weekNumber(on: evening) == number,
+                               "A local day has one week number in \(id)")
+                    let actual = try unwrap(engine.lessons(on: localDay).first)
+                    let startTime = cal.date(bySettingHour: 1, minute: 30, second: 0, of: localDay,
+                                             matchingPolicy: .nextTime, repeatedTimePolicy: .first)
+                    let endTime = cal.date(bySettingHour: 9, minute: 45, second: 0, of: localDay)
+                    try expect(actual.start == startTime && actual.end == endTime, "Match local lesson times in \(id)")
+                }
+            }
+        }
     }
 
     #if os(macOS)

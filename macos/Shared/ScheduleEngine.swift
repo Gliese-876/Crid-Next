@@ -45,11 +45,14 @@ enum ScheduleDate {
     }
 
     static func weekNumber(fromWeekStart anchor: Date, to date: Date, calendar: Calendar) -> Int {
-        // Use wall-clock noon on both dates to avoid short days that start after midnight.
-        let anchorNoon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: anchor) ?? anchor
-        let dateNoon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
-        let days = calendar.dateComponents([.day], from: anchorNoon, to: dateNoon).day ?? 0
-        return days / 7 + 1
+        // Compare local day numbers, using each date's own UTC offset. A spring
+        // transition can make a seven-day week shorter than 168 elapsed hours.
+        let zone = calendar.timeZone
+        func localDay(_ instant: Date) -> Int {
+            let local = instant.timeIntervalSinceReferenceDate + Double(zone.secondsFromGMT(for: instant))
+            return Int(floor(local / 86_400))
+        }
+        return (localDay(date) - localDay(anchor)) / 7 + 1
     }
 
     private struct DateFields {
@@ -268,8 +271,13 @@ final class ScheduleEngine: Sendable {
             return (lhs.startMinute, lhs.endMinute, lhs.nameKey, lhs.courseIndex, lhs.lessonIndex)
                 < (rhs.startMinute, rhs.endMinute, rhs.nameKey, rhs.courseIndex, rhs.lessonIndex)
         }
+        guard !records.isEmpty else { return [] }
+        // Resolve the day once. Keep Calendar's gap and repeated-time policy on
+        // shorter or longer days, including transitions at local midnight.
+        let ordinary = calendar.dateInterval(of: .day, for: day)?.duration == 86_400
         var times: [Int: Date?] = [:]
         func timeOnDay(_ minute: Int) -> Date? {
+            if ordinary { return day.addingTimeInterval(TimeInterval(minute * 60)) }
             guard records.count > 2 else { return time(minute, on: day) }
             if let cached = times[minute] { return cached }
             let date = time(minute, on: day)

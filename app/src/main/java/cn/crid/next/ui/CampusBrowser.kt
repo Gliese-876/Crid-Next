@@ -177,11 +177,13 @@ internal fun CampusBrowser(initialUrl: String, text: UiText, onDownloaded: (Uri)
                         }
                     }, navigationIcon = {
                         GlyphAction("close", text.t("关闭教务系统", "Close campus portal"), motion.dismiss,
-                            modifier = Modifier.testTag("campus_close"))
+                            modifier = Modifier.testTag("campus_close"), toolbar = true)
                     }, actions = {
-                        GlyphAction("previous", text.t("网页后退", "Go back"), { page.view?.goBack() }, enabled = canBack)
-                        GlyphAction("next", text.t("网页前进", "Go forward"), { page.view?.goForward() }, enabled = canForward)
-                        GlyphAction("sync", text.t("刷新网页", "Reload page"), { page.view?.reload() })
+                        PageToolbarActions {
+                            GlyphAction("previous", text.t("网页后退", "Go back"), { page.view?.goBack() }, enabled = canBack, toolbar = true)
+                            GlyphAction("next", text.t("网页前进", "Go forward"), { page.view?.goForward() }, enabled = canForward, toolbar = true)
+                            GlyphAction("sync", text.t("刷新网页", "Reload page"), { page.view?.reload() }, toolbar = true)
+                        }
                     })
                 },
             ) { padding ->

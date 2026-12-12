@@ -28,6 +28,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -36,6 +42,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -151,6 +158,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     var navigationRequest by remember {mutableIntStateOf(0)}
     var requestedPage by remember {mutableStateOf<Int?>(null)}
     val focusManager=LocalFocusManager.current
+    var focusedPage by remember { mutableStateOf<Int?>(null) }
     val keyboardController=LocalSoftwareKeyboardController.current
     LaunchedEffect(pagerState.interactionSource) {
         pagerState.interactionSource.interactions.collect { interaction ->
@@ -169,7 +177,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
         if(page>=0) {
             // An editor on the outgoing page must not pull the pager back into view
             // while the IME changes the viewport during navigation.
-            focusManager.clearFocus(force=true)
+            if (hostView.isInTouchMode || focusedPage != null) focusManager.clearFocus(force=true)
             keyboardController?.hide()
             if(destination=="today")todayDateOverride=null
             val request=++navigationRequest
@@ -187,7 +195,10 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     val navigationRoute=pageRoutes[requestedPage ?: pagerState.currentPage]
     LaunchedEffect(pagerState) {
         // Restore the selected destination, even if recreation interrupted a scroll.
-        pagerState.scrollToPage(pageRoutes.indexOf(route).coerceAtLeast(0))
+        val restoredPage = pageRoutes.indexOf(route).coerceAtLeast(0)
+        if (pagerState.currentPage != restoredPage || pagerState.currentPageOffsetFraction != 0f) {
+            pagerState.scrollToPage(restoredPage)
+        }
         snapshotFlow {Triple(pagerState.isScrollInProgress,pagerState.settledPage,requestedPage)}.collect {(scrolling,page,pending) ->
             if(!scrolling&&pending==null)route=pageRoutes[page]
         }
@@ -259,40 +270,52 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     }
     CompositionLocalProvider(LocalButtonHapticsEnabled provides state.settings.hapticFeedbackEnabled) {
     WideColorDisplayProvider {
-    MaterialTheme(colorScheme=baseScheme, typography=Typography()) {
+    MaterialExpressiveTheme(colorScheme = baseScheme,
+        motionScheme = if (liquidGlass) MotionScheme.standard() else MotionScheme.expressive()) {
+        if (liquidGlass) GlassPageDragHaptics(pagerState)
         val scheme = MaterialTheme.colorScheme
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-        val sideNavigation = maxWidth >= 600.dp
-        val expandedNavigation = maxWidth >= 840.dp
-        val floatingBottomBar = liquidGlass && !sideNavigation
-        val backgroundLayer = if (liquidGlass) rememberGlassBackdrop() else null
-        val scrollLayer = if (floatingBottomBar) rememberGlassBackdrop() else null
+        val backgroundLayer = if (liquidGlass) remember(scheme.background) { SolidColorBackdrop(scheme.background) } else null
+        val scrollLayer = if (liquidGlass) rememberGlassBackdrop() else null
         val navigationBackdrop = if (backgroundLayer != null && scrollLayer != null) {
             rememberCombinedBackdrop(backgroundLayer, scrollLayer)
         } else null
-        if (backgroundLayer != null) {
-            Box(backgroundLayer.capture(Modifier.matchParentSize()).liquidGlassBackground(scheme.background, dark))
-        }
+        val windows = if (navigationBackdrop != null) rememberGlassWindows(navigationBackdrop) else null
         val destinations=listOf("today" to text.t("今天","Today"),"week" to text.t("课表","Timetable"),"plans" to text.t("方案","Plans"),"settings" to text.t("设置","Settings"))
-        CompositionLocalProvider(LocalLiquidGlassDark provides dark.takeIf { liquidGlass }) {
+        ProvideGlassMotion(enabled = liquidGlass) {
+        CompositionLocalProvider(LocalLiquidGlassDark provides dark.takeIf { liquidGlass }, LocalGlassWindow provides windows?.root,
+            LocalGlassBackground provides backgroundLayer, LocalGlassPage provides navigationBackdrop,
+            LocalGlassTinted provides (liquidGlass && state.settings.liquidGlassTinted),
+            LocalGlassContrast provides glassContrastPreference(liquidGlass)) {
+        BoxWithConstraints(Modifier.fillMaxSize().asWindowSource(windows?.root)
+            .then(if (liquidGlass) Modifier.background(scheme.background) else Modifier)) {
+        val sideNavigation = maxWidth >= 600.dp
+        val expandedNavigation = maxWidth >= 840.dp
+        val floatingBottomBar = liquidGlass && !sideNavigation
+        val scrollThreshold = with(LocalDensity.current) { 32.dp.toPx() }
+        val barScroll = remember(floatingBottomBar, navigationRoute, scrollThreshold) { GlassBarScroll(scrollThreshold) }
         Row(Modifier.fillMaxSize()) {
         if(sideNavigation) {
-            val frame = if (backgroundLayer != null) {
-                Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+            val railFrame = Modifier.width(if(expandedNavigation)232.dp else 104.dp).fillMaxHeight()
+            if (backgroundLayer != null && scrollLayer != null) {
+                val touch = rememberGlassTouch()
+                val sidebar = rememberSidebarLight(scrollLayer, backgroundLayer)
+                val insetRail = railFrame.zIndex(1f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
                     .padding(start = 12.dp, top = 10.dp, bottom = 10.dp)
-                    .liquidGlassSurface(backgroundLayer, RoundedCornerShape(32.dp), dark)
-                    .glassTouchLight(dark, 32.dp)
-            } else Modifier
-            Surface(color=if (liquidGlass) Color.Transparent else scheme.surfaceContainerLow, contentColor=scheme.onSurface,
-                modifier=Modifier.width(if(expandedNavigation)232.dp else 104.dp).fillMaxHeight().then(frame).testTag("side_navigation")) {
-                val insets = if (liquidGlass) Modifier else Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical))
-                val scroll = if (liquidGlass) Modifier.verticalScroll(rememberScrollState()) else Modifier
-                Column(Modifier.fillMaxSize().then(insets).then(scroll).selectableGroup()
+                Box(sidebar.capture(insetRail)
+                    .glassTouch(touch, deform = false)
+                    .liquidGlassSurface(sidebar, RoundedCornerShape(32.dp), dark, touch = touch, observeTouch = false)
+                    .testTag("side_navigation")) {
+                    GlassSideNavigation(destinations, navigationRoute, { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                        expandedNavigation, dark, navigateTo)
+                }
+            } else {
+                Surface(color=scheme.surfaceContainerLow, contentColor=scheme.onSurface, modifier=railFrame.testTag("side_navigation")) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical)).selectableGroup()
                     .padding(horizontal=if(expandedNavigation)12.dp else 4.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                     Spacer(Modifier.height(12.dp))
                     destinations.forEach { (id,label) ->
-                        if (liquidGlass) GlassSideNavigationItem(id, label, navigationRoute == id, expandedNavigation, dark) { navigateTo(id) }
-                        else if(expandedNavigation) NavigationDrawerItem(
+                        if(expandedNavigation) NavigationDrawerItem(
                             selected=navigationRoute==id,onClick=hapticClick { navigateTo(id) },label={VisualCenterText(label,Modifier.centerVisualText(),maxLines=2)},modifier=Modifier.testTag("nav_$id"),
                             icon={NavGlyph(id,if(navigationRoute==id)scheme.primary else scheme.onSurfaceVariant)},
                             colors=NavigationDrawerItemDefaults.colors(selectedContainerColor=scheme.primaryContainer,unselectedContainerColor=Color.Transparent))
@@ -301,6 +324,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                             label={Text(label,maxLines=2,textAlign=TextAlign.Center)},
                             modifier=Modifier.fillMaxWidth().testTag("nav_$id"),colors=NavigationRailItemDefaults.colors(indicatorColor=scheme.primaryContainer))
                     }
+                }
                 }
             }
         }
@@ -315,7 +339,8 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 if(!sideNavigation) CridBottomNavigation(
                     destinations=destinations,selectedRoute=navigationRoute,
                     pagePosition={pagerState.currentPage+pagerState.currentPageOffsetFraction},onNavigate=navigateTo,
-                    backdrop=navigationBackdrop,dark=dark,
+                    pagerGestures = pagerState.interactionSource,
+                    backdrop=navigationBackdrop,dark=dark, minimized=barScroll.minimized, onExpand=barScroll::expand,
                 )
             }
         ) { padding ->
@@ -329,19 +354,27 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 end = padding.calculateEndPadding(direction),
                 bottom = systemBottom,
             )
-            val pagerFrame = Modifier.fillMaxSize()
-            val pagerBackdrop = if (scrollLayer != null) {
-                // Keep a margin around the bar for its optical sampling.
-                scrollLayer.capture(pagerFrame, padding.calculateBottomPadding() + 24.dp)
-            } else pagerFrame
+            val pagerFrame = if (floatingBottomBar) Modifier.fillMaxSize().nestedScroll(barScroll) else Modifier.fillMaxSize()
+            val pagerBackdrop = scrollLayer?.capture(pagerFrame) ?: pagerFrame
             HorizontalPager(state=pagerState,key={pageRoutes[it]},modifier=pagerBackdrop
                 .padding(pagerPadding).consumeWindowInsets(padding).testTag("main_pager")) {page ->
                 val pageRoute=pageRoutes[page]
                 val pageActive=page==pagerState.settledPage
                 val pageInteractive=pageActive&&!pagerState.isScrollInProgress
+                val pageFocus = remember { FocusRequester() }
+                // A completed programmatic jump can leave keyboard focus in the departing
+                // page. Rehoming it here prevents the old control from scrolling the pager
+                // back into view when a theme/toolbar replacement triggers focus repair.
+                LaunchedEffect(pageInteractive, requestedPage, focusedPage) {
+                    if (pageInteractive && (requestedPage == null || requestedPage == page) &&
+                        focusedPage != null && focusedPage != page && !hostView.isInTouchMode) {
+                        pageFocus.requestFocus()
+                    }
+                }
                 var moreActions by remember {mutableStateOf(false)}
                 var pendingMoreAction by remember {mutableStateOf<MoreAction?>(null)}
                 val moreOrigin=rememberModalOrigin()
+                val menuSource = if (liquidGlass && (pageRoute == "today" || pageRoute == "week")) remember { GlassMenuSource() } else null
                 val addCourseOrigin=rememberModalOrigin()
                 val importOrigin=rememberModalOrigin()
                 val exportOrigin=rememberModalOrigin()
@@ -350,25 +383,32 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 val chooseMoreAction:(MoreAction)->Unit={action ->
                     if(moreActions&&pageInteractive) {pendingMoreAction=action;moreActions=false}
                 }
+                val agendaScroll = if (pageRoute == "today") rememberScrollState() else null
                 // Neighboring pages remain visible during a drag without duplicating TalkBack targets.
-                Column(Modifier.fillMaxSize().testTag("page_$pageRoute").semantics {
+                PageChrome(Modifier.fillMaxSize().focusRequester(pageFocus).onFocusChanged {
+                    if (it.hasFocus) focusedPage = page else if (focusedPage == page) focusedPage = null
+                }.focusProperties {
+                    onEnter = { if (page != (requestedPage ?: pagerState.settledPage)) cancelFocusChange() }
+                }.focusGroup().testTag("page_$pageRoute").semantics {
                     if(!pageActive)hideFromAccessibility()
-                }) {
+                }, underlap = pageRoute in listOf("today", "plans", "settings"), scrollingColumn = agendaScroll, header = {
                 Column(Modifier.fillMaxWidth().testTag(if(pageActive)"route_toolbar" else "route_toolbar_$pageRoute")) {
                 Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start=20.dp,end=10.dp,top=26.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                     VisualCenterText(destinations.first {it.first==pageRoute}.second,modifier=alignByVisualCenter(Modifier.weight(1f)).testTag(if(pageActive)"route_header" else "route_header_$pageRoute"),style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                    if(pageRoute in listOf("today","week")&&pending.isNotEmpty())PageToolbarButton(onClick={if(pageInteractive){pendingOrigin.capture();pendingOpen=true}},modifier=Modifier.alignBy {it.measuredHeight/2}.size(48.dp).drawBehind {drawCircle(scheme.primaryContainer.copy(alpha=pendingHighlight.value.coerceIn(0f,1f)))}.modalOrigin(pendingOrigin).testTag(if(pageActive)"pending_lessons" else "pending_lessons_$pageRoute").semantics {contentDescription=text.t("${pending.size} 项待排时间","${pending.size} arrangements awaiting a time")}) {
-                        BadgedBox(badge={Badge {VisualCenterText(pending.size.toString(),Modifier.centerVisualText())}}) {AppGlyph("time",scheme.onSurface)}
+                    PageToolbarActions(menuSource) {
+                    val actionColors = MaterialTheme.colorScheme
+                    if(pageRoute in listOf("today","week")&&pending.isNotEmpty())PageToolbarButton(onClick={if(pageInteractive){pendingOrigin.capture();pendingOpen=true}},modifier=Modifier.alignBy {it.measuredHeight/2}.size(48.dp).drawBehind {drawCircle(actionColors.primaryContainer.copy(alpha=pendingHighlight.value.coerceIn(0f,1f)))}.modalOrigin(pendingOrigin).testTag(if(pageActive)"pending_lessons" else "pending_lessons_$pageRoute").semantics {contentDescription=text.t("${pending.size} 项待排时间","${pending.size} arrangements awaiting a time")}) {
+                        BadgedBox(badge={Badge {VisualCenterText(pending.size.toString(),Modifier.centerVisualText())}}) {AppGlyph("time",actionColors.onSurface)}
                     }
                     if(pageRoute in listOf("today","week")) {
                         PageToolbarButton(onClick={if(pageInteractive){addCourseOrigin.capture();addCourse(addCourseOrigin)}},modifier=alignByVisualCenter(Modifier.size(48.dp)).modalOrigin(addCourseOrigin).testTag(if(pageActive)"action_add_course" else "action_add_course_$pageRoute").semantics {contentDescription=text.t("新增课程","Add course")}) {
-                            AppGlyph("add",scheme.onSurface)
+                            AppGlyph("add",actionColors.onSurface)
                         }
-                        Box(alignByVisualCenter()) {
+                        Box(menuSource?.trackTrigger(alignByVisualCenter()) ?: alignByVisualCenter()) {
                             PageToolbarButton(onClick={if(pageInteractive){moreOrigin.capture();moreActions=true}},modifier=Modifier.size(48.dp).modalOrigin(moreOrigin).testTag(if(pageActive)"action_more" else "action_more_$pageRoute").semantics {contentDescription=text.t("更多操作","More actions")}) {
-                                VisualCenterText("⋮",modifier=Modifier.centerVisualText(),fontSize=28.sp,color=scheme.onSurface)
+                                VisualCenterText("⋮",modifier=Modifier.centerVisualText(),fontSize=28.sp,color=actionColors.onSurface)
                             }
-                            AnimatedOverflowMenu(expanded=moreActions&&pageInteractive,onDismissRequest={moreActions=false},onClosed={
+                            AnimatedOverflowMenu(expanded=moreActions&&pageInteractive,source=menuSource,onDismissRequest={moreActions=false},onClosed={
                                 val action=pendingMoreAction
                                 pendingMoreAction=null
                                 if(pageInteractive)when(action) {
@@ -377,30 +417,38 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                                     MoreAction.EXPORT -> {activeExportOrigin=moreOrigin;exporting=true}
                                     null -> Unit
                                 }
-                            },modifier=Modifier.testTag("more_menu_$pageRoute")) {
-                                DropdownMenuItem(text={VisualCenterText(text.t("管理课程","Manage courses"),Modifier.centerVisualText())},leadingIcon={AppGlyph("edit")},enabled=state.plan!=null,onClick=hapticClick { chooseMoreAction(MoreAction.MANAGE) },modifier=Modifier.testTag("action_manage_courses"))
-                                DropdownMenuItem(text={VisualCenterText(text.t("导入课表","Import timetable"),Modifier.centerVisualText())},leadingIcon={AppGlyph("import")},onClick=hapticClick { chooseMoreAction(MoreAction.IMPORT) },modifier=Modifier.testTag(if(pageActive)"action_import" else "action_import_$pageRoute"))
-                                DropdownMenuItem(text={VisualCenterText(text.t("导出课表","Export timetable"),Modifier.centerVisualText())},leadingIcon={AppGlyph("export")},enabled=state.plan!=null,onClick=hapticClick { chooseMoreAction(MoreAction.EXPORT) },modifier=Modifier.testTag(if(pageActive)"action_export" else "action_export_$pageRoute"))
+                            },modifier=Modifier.testTag("more_menu_$pageRoute")) { canScrub ->
+                                OverflowMenuOptions(listOf(
+                                    OverflowOption(MoreAction.MANAGE, text.t("管理课程", "Manage courses"), "edit",
+                                        "action_manage_courses", state.plan != null),
+                                    OverflowOption(MoreAction.IMPORT, text.t("导入课表", "Import timetable"), "import",
+                                        if (pageActive) "action_import" else "action_import_$pageRoute"),
+                                    OverflowOption(MoreAction.EXPORT, text.t("导出课表", "Export timetable"), "export",
+                                        if (pageActive) "action_export" else "action_export_$pageRoute", state.plan != null)),
+                                    canScrub, chooseMoreAction)
                             }
                         }
                     } else {
                         PageToolbarButton(onClick={if(pageInteractive){importOrigin.capture();openImport(importOrigin)}},modifier=alignByVisualCenter(Modifier.size(48.dp)).modalOrigin(importOrigin).testTag(if(pageActive)"action_import" else "action_import_$pageRoute").semantics {contentDescription=text.t("导入","Import")}) {
-                            AppGlyph("import",scheme.onSurface)
+                            AppGlyph("import",actionColors.onSurface)
                         }
                         PageToolbarButton(onClick={if(pageInteractive){exportOrigin.capture();activeExportOrigin=exportOrigin;exporting=true}},enabled=state.plan != null,modifier=alignByVisualCenter(Modifier.size(48.dp)).modalOrigin(exportOrigin).testTag(if(pageActive)"action_export" else "action_export_$pageRoute").semantics {contentDescription=text.t("导出","Export")}) {
-                            AppGlyph("export",if(state.plan!=null)scheme.onSurface else scheme.onSurface.copy(alpha=.38f))
+                            AppGlyph("export",if(state.plan!=null)actionColors.onSurface else actionColors.onSurface.copy(alpha=.38f))
                         }
+                    }
                     }
                 }
                 if(repository.storageNeedsRecovery)Surface(color=scheme.errorContainer) {
                     Text(text.t("已保存的课表暂时无法读取，原文件已保留。请先备份应用数据后恢复课表。","Saved timetables could not be read. The original file is preserved. Back up app data before restoring your timetable."),modifier=Modifier.fillMaxWidth().padding(16.dp),style=MaterialTheme.typography.bodySmall,color=scheme.onErrorContainer)
                 }
+                if (pageRoute == "today") TodayDate(todayDate, text)
                 }
-                Box(Modifier.weight(1f).fillMaxWidth().testTag("page_content_$pageRoute")) {
+                }) {
+                Box(Modifier.fillMaxSize().testTag("page_content_$pageRoute")) {
                     CompositionLocalProvider(LocalFloatingNavigationPadding provides floatingClearance) {
                         when(pageRoute) {
                             "today" -> TodayScreen(state,calendar,todayDate,today,now.toLocalTime(),text,
-                                {navigateTo("plans")},{openImport(null)},selectedOrigin,selectCourse)
+                                {navigateTo("plans")},{openImport(null)},selectedOrigin,agendaScroll,selectCourse)
                             "week" -> WeekScreen(state,calendar,weekDate,text,{weekDateString=it.toString()},
                                 {navigateTo("plans")},{openImport(null)},selectedOrigin,selectCourse)
                             "plans" -> PlansScreen(state,text,update,openImport)
@@ -410,7 +458,6 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 }
                 }
             }
-        }
         }
         }
         }
@@ -478,6 +525,8 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                     scope.launch {snackbar.showSnackbar(text.t("已保存课程","Course saved"))}
                 },initialDate=editorDate?.let(LocalDate::parse),origin=editorOrigin,sessionId=editorSession,initialLessonIndex=editorLessonIndex)
         }
+        }
+        }
     }
     }
     }
@@ -516,7 +565,7 @@ private fun rememberPreparedSchedule(
 ): PreparedSchedule? {
     // The visual and interaction settings do not affect which classes are scheduled.
     val scheduleSettings = remember(settings) {
-        settings.copy(theme = ThemeMode.SYSTEM, liquidGlassEnabled = false,
+        settings.copy(theme = ThemeMode.SYSTEM, liquidGlassEnabled = false, liquidGlassTinted = false,
             timetableBreakDisplay = TimetableBreakDisplay.NONE, hapticFeedbackEnabled = false)
     }
     return remember(semester, plan, scheduleSettings, calendar) {
@@ -524,29 +573,43 @@ private fun rememberPreparedSchedule(
     }
 }
 
-@Composable internal fun TodayScreen(state:AppState,calendar:HolidayCalendar,date:LocalDate,today:LocalDate,now:LocalTime,text:UiText,onPlans:()->Unit,onImport:()->Unit,selectedOrigin:ModalOrigin?,onSelect:(Occurrence,ModalOrigin)->Unit) {
+@Composable
+private fun TodayDate(date: LocalDate, text: UiText) {
+    val ink = when {
+        LocalPageChromeAppearance.current == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        LocalGlassContrast.current >= .5f -> LocalContentColor.current
+        else -> LocalContentColor.current.copy(alpha = .82f)
+    }
+    Text(text.date(date), modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).testTag("today_date"),
+        style = MaterialTheme.typography.bodyMedium, color = ink)
+}
+
+@Composable internal fun TodayScreen(state:AppState,calendar:HolidayCalendar,date:LocalDate,today:LocalDate,now:LocalTime,text:UiText,onPlans:()->Unit,onImport:()->Unit,selectedOrigin:ModalOrigin?,headerScroll:ScrollState?=null,onSelect:(Occurrence,ModalOrigin)->Unit) {
     val semester=state.semester
     val schedule = rememberPreparedSchedule(semester, state.plan, state.settings, calendar)
     val lessons=remember(schedule,date) {schedule?.occurrences(date).orEmpty()}
     val actualLessons=remember(lessons) {lessons.filter {it.isActual}}
     Column(Modifier.fillMaxSize()) {
-        Text(text.date(date),modifier=Modifier.padding(start=20.dp,end=20.dp,bottom=12.dp).testTag("today_date"),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal=14.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        if(!missingSchedule(state,text,onPlans,onImport)) {
-            val following=remember(schedule,date,today) {
-                if(date==today)followingTeachingDay(state,calendar,date,schedule)else emptyList()
-            }
-            val status=remember(lessons,date,today,now,following) {todayCourseStatus(lessons,date,today,now,following)}
-            val week=ScheduleEngine.weekNumber(requireNotNull(semester),date,state.settings.weekStartsSunday)
-            Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {TodayStatusCard(status,week,text,onSelect)}
-            if(actualLessons.isEmpty()) {
-                Box(Modifier.widthIn(max=480.dp).fillMaxWidth().padding(vertical=16.dp).testTag("today_rest_illustration")) {
-                    AppIllustration(IllustrationScene.REST,Modifier.height(180.dp))
+        // Standalone Today screens keep the date here; the app shell pins it beside the toolbar.
+        if (headerScroll == null) TodayDate(date, text)
+        Column(Modifier.weight(1f).fillMaxWidth().testTag("today_scroll").verticalScroll(headerScroll ?: rememberScrollState())
+            .padding(start = 14.dp, end = 14.dp, top = LocalFloatingToolbarPadding.current),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            if(!missingSchedule(state,text,onPlans,onImport)) {
+                val following=remember(schedule,date,today) {
+                    if(date==today)followingTeachingDay(state,calendar,date,schedule)else emptyList()
                 }
-            } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) { TodayAgenda(actualLessons,semester.periods,text,selectedOrigin,onSelect) }
+                val status=remember(lessons,date,today,now,following) {todayCourseStatus(lessons,date,today,now,following)}
+                val week=ScheduleEngine.weekNumber(requireNotNull(semester),date,state.settings.weekStartsSunday)
+                Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {TodayStatusCard(status,week,text,onSelect)}
+                if(actualLessons.isEmpty()) {
+                    Box(Modifier.widthIn(max=480.dp).fillMaxWidth().padding(vertical=16.dp).testTag("today_rest_illustration")) {
+                        AppIllustration(IllustrationScene.REST,Modifier.height(180.dp))
+                    }
+                } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) { TodayAgenda(actualLessons,semester.periods,text,selectedOrigin,onSelect) }
+            }
+            Spacer(Modifier.height(12.dp + LocalFloatingNavigationPadding.current))
         }
-        Spacer(Modifier.height(12.dp + LocalFloatingNavigationPadding.current))
-    }
     }
 }
 
@@ -554,16 +617,24 @@ private fun rememberPreparedSchedule(
     val first=ScheduleEngine.weekStart(anchor,state.settings.weekStartsSunday)
     val dates=(0..6).map { first.plusDays(it.toLong()) }
     val week=state.semester?.let { ScheduleEngine.weekNumber(it,dates.firstOrNull { d -> !d.isBefore(LocalDate.parse(it.startDate)) } ?: anchor,state.settings.weekStartsSunday) }
-    val background = if (LocalLiquidGlassDark.current == null) MaterialTheme.colorScheme.surface else Color.Transparent
-    Row(Modifier.fillMaxWidth().background(background).weekSwipe {direction -> onDate(anchor.plusWeeks(direction.toLong()))}.padding(horizontal=14.dp).padding(bottom=4.dp).testTag("week_switcher"),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-        Box(alignByVisualCenter()) {WeekArrow(false,text) {onDate(anchor.minusWeeks(1))}}
-        TextButton(onClick=hapticClick { onDate(LocalDate.now()) },modifier=alignByVisualCenter(Modifier.weight(1f).heightIn(min=48.dp)).testTag("week_current")) {
-            Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                VisualCenterText(if(week!=null)text.t("第 $week 周","Week $week")else text.t("回到本周","This week"),fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                VisualCenterText("${first.monthValue}.${first.dayOfMonth} – ${dates.last().monthValue}.${dates.last().dayOfMonth}",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+    val glass = LocalLiquidGlassDark.current != null && LocalGlassBackground.current != null
+    val background = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface
+    Box(Modifier.fillMaxWidth().background(background).weekSwipe {direction -> onDate(anchor.plusWeeks(direction.toLong()))}
+        .padding(horizontal=14.dp).padding(bottom=4.dp).testTag("week_switcher"), contentAlignment = Alignment.Center) {
+        val maxWidth = 220.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+        val width = if (glass) Modifier.widthIn(max = maxWidth).fillMaxWidth().testTag("week_glass_controls") else Modifier.fillMaxWidth()
+        Row(width, horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
+            PageToolbarActions(shadowProfile = GlassShadowProfile.TabBar) {
+                Box(alignByVisualCenter()) {WeekArrow(false,text) {onDate(anchor.minusWeeks(1))}}
+                TextButton(onClick=hapticClick { onDate(LocalDate.now()) },modifier=alignByVisualCenter(Modifier.weight(1f).heightIn(min=48.dp)).testTag("week_current")) {
+                    Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                        VisualCenterText(if(week!=null)text.t("第 $week 周","Week $week")else text.t("回到本周","This week"),fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
+                        VisualCenterText("${first.monthValue}.${first.dayOfMonth} – ${dates.last().monthValue}.${dates.last().dayOfMonth}",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+                Box(alignByVisualCenter()) {WeekArrow(true,text) {onDate(anchor.plusWeeks(1))}}
             }
         }
-        Box(alignByVisualCenter()) {WeekArrow(true,text) {onDate(anchor.plusWeeks(1))}}
     }
 }
 

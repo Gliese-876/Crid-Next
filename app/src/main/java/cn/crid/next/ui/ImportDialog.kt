@@ -101,7 +101,7 @@ import kotlinx.coroutines.withContext
             Surface(Modifier.fillMaxSize().testTag("import_surface"),color=MaterialTheme.colorScheme.background) {
                 Scaffold(
                     containerColor=MaterialTheme.colorScheme.background,
-                    topBar={TopAppBar(title={VisualCenterText(text.t("导入课表","Import timetable"),modifier=Modifier.centerVisualText())},navigationIcon={GlyphAction("close",text.t("关闭导入","Close import"),motion.dismiss,enabled=!busy)})},
+                    topBar={TopAppBar(title={VisualCenterText(text.t("导入课表","Import timetable"),modifier=Modifier.centerVisualText())},navigationIcon={GlyphAction("close",text.t("关闭导入","Close import"),motion.dismiss,enabled=!busy,toolbar=true)})},
                     bottomBar={
                         if(result!=null&&!success)Surface(shadowElevation=4.dp) {
                             Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=14.dp,vertical=16.dp)) {

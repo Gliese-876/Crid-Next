@@ -14,6 +14,8 @@ import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -55,7 +57,7 @@ class LegacySettingsRepositoryInstrumentedTest {
 
     @Test fun combinedGlassThemeMigratesToAnIndependentSwitchAndCanBeTurnedOff() = withIsolatedStorage { application ->
         val encoded = json.parseToJsonElement(json.encodeToString(expected)).jsonObject
-        val oldSettings = JsonObject(encoded.getValue("settings").jsonObject - "liquidGlassEnabled" +
+        val oldSettings = JsonObject(encoded.getValue("settings").jsonObject - "liquidGlassEnabled" - "liquidGlassTinted" +
             ("theme" to JsonPrimitive("LIQUID_GLASS")))
         val legacy = JsonObject(encoded + ("settings" to oldSettings)).toString()
         val file = File(application.filesDir, "timetables-v1.json").apply { writeText(legacy) }
@@ -65,10 +67,14 @@ class LegacySettingsRepositoryInstrumentedTest {
         assertEquals(migrated, repository.state.value)
         assertEquals(legacy, file.readText())
 
+        val revision = repository.reminderRevision
+        runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassTinted = true)) } }
+        assertEquals("Changing the tint keeps the reminder snapshot valid", revision, repository.reminderRevision)
+        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassTinted = true)), openRepository(application).state.value)
         runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassEnabled = false)) } }
         val reopened = openRepository(application)
         assertFalse(reopened.storageNeedsRecovery)
-        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassEnabled = false)), reopened.state.value)
+        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassEnabled = false, liquidGlassTinted = true)), reopened.state.value)
     }
 
     @Test fun unrelatedUnknownSavedFieldStillRequestsRecoveryAndPreservesOriginalFile() = withIsolatedStorage { application ->
@@ -99,6 +105,11 @@ class LegacySettingsRepositoryInstrumentedTest {
             }.generateKey()
             assertTrue(store.containsAlias(alias))
             val repository = openRepository(application)
+            runBlocking {
+                withTimeout(5_000) {
+                    while (retiredFiles.any { it.exists() } || store.containsAlias(alias)) delay(15)
+                }
+            }
             retiredFiles.forEach { assertFalse("Retired storage must be removed: ${it.name}", it.exists()) }
             assertFalse(store.containsAlias(alias))
             assertFalse(repository.storageNeedsRecovery)

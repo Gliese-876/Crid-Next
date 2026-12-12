@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -57,7 +59,7 @@ internal fun PlansScreen(state: AppState, text: UiText, onUpdate: (AppState) -> 
     val emptyImportOrigin = rememberModalOrigin()
     val selected = state.semester
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), state = pageListState(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Button(onClick = hapticClick { importOrigin.capture(); onImport(importOrigin) }, modifier = alignByVisualCenter(Modifier.weight(1f).heightIn(min = 48.dp)).modalOrigin(importOrigin).testTag("plans_import")) { ActionLabel("import", text.t("导入课表", "Import")) }
@@ -289,6 +291,7 @@ private fun ConfirmRemoval(title: String, body: String, text: UiText, onDismiss:
         confirmButton = { motion -> TextButton(onClick = hapticClick { motion.finish(onConfirm) }) { VisualCenterText(text.t("删除", "Delete"), modifier = Modifier.centerVisualText(), color = MaterialTheme.colorScheme.error) } }, dismissButton = { motion -> TextButton(onClick = hapticClick(motion.dismiss)) { VisualCenterText(text.t("取消", "Cancel"), modifier = Modifier.centerVisualText()) } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SettingsScreen(
     state: AppState,
@@ -327,17 +330,23 @@ internal fun SettingsScreen(
     val reminderStatusOrigin = rememberModalOrigin()
     val aboutOrigin = rememberModalOrigin()
 
-    LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), state = pageListState(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             SoftCard(Modifier.fillMaxWidth(), role = AppSurfaceRole.Raised) {
                 SettingsHeading("sun", text.t("外观", "Appearance"))
-                ThemeChoices(settings.theme, text) { theme -> onAppearanceUpdate { it.copy(theme = theme) } }
-                HorizontalDivider()
-                SwitchRow(text.t("液态玻璃", "Liquid Glass", "液態玻璃"),
-                    text.t("为导航和工具栏添加玻璃效果", "Add the glass effect to navigation and toolbars", "為導覽和工具列加上玻璃效果"),
-                    settings.liquidGlassEnabled, modifier = Modifier.testTag("liquid_glass_toggle")) { enabled ->
-                    onAppearanceUpdate { it.copy(liquidGlassEnabled = enabled) }
+                Text(text.t("界面主题", "Interface theme", "介面主題"), style = MaterialTheme.typography.titleSmall)
+                ThemeIllustrationChoices(settings.liquidGlassEnabled) { glass ->
+                    onAppearanceUpdate { it.copy(liquidGlassEnabled = glass) }
                 }
+                if (settings.liquidGlassEnabled) {
+                    Text(text.t("玻璃外观", "Glass appearance", "玻璃外觀"), style = MaterialTheme.typography.titleSmall)
+                    GlassSegmentedControl(listOf(GlassSegment(false, text.t("透明", "Clear", "透明")),
+                        GlassSegment(true, text.t("色调", "Tinted", "色調"))), settings.liquidGlassTinted,
+                        { tinted -> onAppearanceUpdate { it.copy(liquidGlassTinted = tinted) } }, AppSurfaceRole.Raised)
+                }
+                HorizontalDivider()
+                Text(text.t("显示模式", "Color mode", "顯示模式"), style = MaterialTheme.typography.titleSmall)
+                ThemeChoices(settings.theme, text) { theme -> onAppearanceUpdate { it.copy(theme = theme) } }
                 HorizontalDivider()
                 SwitchRow(text.t("触感反馈", "Haptic feedback", "觸覺回饋"),
                     text.t("点击或切换控件时轻振", "Feel a light tap when you use a button or switch", "點選或切換控制項時輕震"),
@@ -420,22 +429,18 @@ internal fun SettingsScreen(
         format = { text.t("$it 分钟", "$it minutes", "$it 分鐘") })
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimetableBreakChoices(selected: TimetableBreakDisplay, text: UiText, onSelect: (TimetableBreakDisplay) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TimetableBreakDisplay.entries.forEach { option ->
-            val label = when (option) {
-                TimetableBreakDisplay.NONE -> text.t("隐藏", "Hide", "隱藏")
-                TimetableBreakDisplay.LUNCH -> TimetableBreakKind.LUNCH.label(text)
-                TimetableBreakDisplay.EVENING -> TimetableBreakKind.EVENING.label(text)
-                TimetableBreakDisplay.BOTH -> text.t("都显示", "Both", "都顯示")
-            }
-            SettingsChoiceChip(label, selected == option, { onSelect(option) },
-                modifier = Modifier.testTag("timetable_breaks_${option.name.lowercase()}"))
+    val choices = TimetableBreakDisplay.entries.map { option ->
+        val label = when (option) {
+            TimetableBreakDisplay.NONE -> text.t("隐藏", "Hide", "隱藏")
+            TimetableBreakDisplay.LUNCH -> TimetableBreakKind.LUNCH.label(text)
+            TimetableBreakDisplay.EVENING -> TimetableBreakKind.EVENING.label(text)
+            TimetableBreakDisplay.BOTH -> text.t("都显示", "Both", "都顯示")
         }
+        GlassSegment(option, label, tag = "timetable_breaks_${option.name.lowercase()}")
     }
+    GlassSegmentedControl(choices, selected, onSelect, AppSurfaceRole.Supporting)
 }
 
 @Composable
@@ -446,30 +451,26 @@ private fun ChoiceRow(label: String, selected: Boolean, enabled: Boolean = true,
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeChoices(selected: ThemeMode, text: UiText, onSelect: (ThemeMode) -> Unit) {
     val choices = listOf(
-        Triple(ThemeMode.SYSTEM, "system", text.t("自动", "System", "自動")),
-        Triple(ThemeMode.LIGHT, "sun", text.t("浅色", "Light", "淺色")),
-        Triple(ThemeMode.DARK, "moon", text.t("深色", "Dark", "深色")),
+        GlassSegment(ThemeMode.SYSTEM, text.t("自动", "System", "自動"), "system"),
+        GlassSegment(ThemeMode.LIGHT, text.t("浅色", "Light", "淺色"), "sun"),
+        GlassSegment(ThemeMode.DARK, text.t("深色", "Dark", "深色"), "moon"),
     )
-    FlowRow(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        choices.forEach { (mode, glyph, label) ->
-            SettingsChoiceChip(label, selected == mode, { onSelect(mode) }) {
-                AppGlyph(glyph, tint = LocalContentColor.current, modifier = Modifier.size(20.dp))
-            }
-        }
-    }
+    GlassSegmentedControl(choices, selected, onSelect, AppSurfaceRole.Raised)
 }
 
 @Composable
-private fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> Unit,
+internal fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> Unit,
     modifier: Modifier = Modifier, icon: (@Composable () -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
+    val click = if (LocalLiquidGlassDark.current == null) hapticClick(onClick) else {
+        val tick = rememberGlassSelectionTick()
+        remember(tick, onClick, selected) { { onClick(); if (!selected) tick() } }
+    }
     FilterChip(
-        selected = selected, onClick = hapticClick(onClick),
+        selected = selected, onClick = click,
         label = { VisualCenterText(label, modifier = Modifier.centerVisualText()) },
         leadingIcon = icon, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape,
         colors = FilterChipDefaults.filterChipColors(
@@ -486,7 +487,7 @@ private fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> 
 
 @Composable
 private fun mainPageListPadding() = PaddingValues(
-    start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp + LocalFloatingNavigationPadding.current,
+    start = 14.dp, end = 14.dp, top = 8.dp + LocalFloatingToolbarPadding.current, bottom = 8.dp + LocalFloatingNavigationPadding.current,
 )
 
 @Composable
@@ -500,12 +501,16 @@ private fun SettingsHeading(glyph: String, label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun GlyphAction(glyph: String, label: String, onClick: () -> Unit, enabled: Boolean = true,
-    tint: Color = MaterialTheme.colorScheme.onSurface, modifier: Modifier = Modifier) {
+    tint: Color = Color.Unspecified, modifier: Modifier = Modifier, toolbar: Boolean = false) {
     TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
-        IconButton(onClick = hapticClick(onClick), enabled = enabled, modifier = modifier.size(48.dp).semantics { contentDescription = label }) {
-            AppGlyph(glyph, tint = if (enabled) tint else tint.copy(alpha = .38f))
+        val control = modifier.size(48.dp).semantics { contentDescription = label }
+        val icon: @Composable () -> Unit = {
+            val color = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint
+            AppGlyph(glyph, tint = if (enabled) color else color.copy(alpha = .38f))
         }
+        if (toolbar) PageToolbarButton(onClick, control, enabled, icon)
+        else IconButton(onClick = hapticClick(onClick), enabled = enabled, modifier = control, content = icon)
     }
 }
 
@@ -519,12 +524,21 @@ internal fun ActionLabel(glyph: String, label: String) {
 
 @Composable
 internal fun SwitchRow(title: String, body: String, checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onChecked: (Boolean) -> Unit) {
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = hapticToggle(onChecked)).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    val dark = LocalLiquidGlassDark.current
+    val interaction = if (dark != null) remember { MutableInteractionSource() } else null
+    val toggle = if (dark == null) hapticToggle(onChecked) else glassToggle(checked, onChecked)
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = checked, enabled = enabled,
+        interactionSource = interaction, indication = LocalIndication.current, role = Role.Switch,
+        onValueChange = toggle).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(alignByVisualCenter(Modifier.weight(1f)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             VisualCenterText(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f))
             VisualCenterText(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else .6f))
         }
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = alignByVisualCenter())
+        if (dark != null && interaction != null) {
+            GlassSwitch(checked, enabled, dark, interaction, toggle, alignByVisualCenter())
+        } else {
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = alignByVisualCenter())
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 # Image attribution
 
+The theme chooser uses two original illustrations of a weekly calendar, one in clear glass and one in cut paper. [Liquid Glass artwork](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) · [Material Design Expressive artwork](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp)
+
 The Android GitHub and Gitee icon paths are from [Simple Icons](https://github.com/simple-icons/simple-icons/tree/98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d), whose [CC0 1.0 Universal text](../../third_party/licenses/CC0-1.0.txt) applies to the copyright and related rights its affirmers can grant. The Android VectorDrawables convert those paths. CC0 does not grant trademark rights. The platforms' names and marks remain subject to their respective holders' rights; their use here does not imply endorsement.
 
 README download, source and contributor links use hosted [Shields.io badges](https://shields.io/badges/static-badge), wrapped in standard Markdown links.

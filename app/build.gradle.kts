@@ -18,7 +18,7 @@ android {
 
     defaultConfig {
         applicationId = "cn.crid.next"
-        minSdk = 31
+        minSdk = 33
         targetSdk = 37
         versionCode = 31
         versionName = "2.1.0"
@@ -80,7 +80,7 @@ dependencies {
     implementation(project(":core"))
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("io.github.kyant0:backdrop:1.0.6")
     implementation("androidx.activity:activity-compose:1.12.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")

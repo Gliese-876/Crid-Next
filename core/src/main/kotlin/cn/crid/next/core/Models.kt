@@ -47,6 +47,7 @@ fun courseKey(name: String): String = courseIdentitySpacing(Normalizer.normalize
     val timetableBreakDisplay: TimetableBreakDisplay = TimetableBreakDisplay.NONE,
     val hapticFeedbackEnabled: Boolean = false,
     val liquidGlassEnabled: Boolean = false,
+    val liquidGlassTinted: Boolean = false,
 )
 @Serializable data class AppState(val semesters: List<Semester> = emptyList(), val plans: List<Plan> = emptyList(), val selectedSemesterId: String? = null, val selectedPlanId: String? = null, val settings: Settings = Settings()) {
     val semester: Semester? get() = semesters.find { it.id == selectedSemesterId }

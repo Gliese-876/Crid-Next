@@ -91,9 +91,22 @@ internal fun NativeDatePicker(
             }
         }
         val selectedMillis = selected.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-        val state = rememberDatePickerState(initialSelectedDateMillis = selectedMillis.takeIf(selectable::isSelectableDate),
+        val savedState = rememberDatePickerState(initialSelectedDateMillis = selectedMillis.takeIf(selectable::isSelectableDate),
             initialDisplayedMonthMillis = selectedMillis,
             yearRange = firstYear..lastYear, selectableDates = selectable)
+        // Material 1.5 reads its default calendar locale from the host view. Keep its
+        // saveable selection and supply the app locale for the grid and the built-in headline.
+        val appLocale = text.locale
+        val state = remember(savedState, appLocale) {
+            object : DatePickerState by savedState { override val locale = appLocale }
+        }
+        val defaultFormatter = DatePickerDefaults.dateFormatter()
+        val formatter = remember(defaultFormatter, appLocale) {
+            object : DatePickerFormatter by defaultFormatter {
+                override fun formatDate(dateMillis: Long?, locale: CalendarLocale, forContentDescription: Boolean) =
+                    defaultFormatter.formatDate(dateMillis, appLocale, forContentDescription)
+            }
+        }
         PickerDialog(title, text, onDismiss,
             selection = { state.selectedDateMillis?.takeIf(selectable::isSelectableDate)?.let(::pickerDateFromUtc) },
             onSelect = { it?.let(onSelect) },
@@ -104,7 +117,8 @@ internal fun NativeDatePicker(
                 // Its own input mode retains locale formatting and date/range validation below that width.
                 val compact = maxWidth < 360.dp
                 LaunchedEffect(compact) { state.displayMode = if (compact) DisplayMode.Input else DisplayMode.Picker }
-                DatePicker(state = state, title = { Text(title, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp)) },
+                DatePicker(state = state, dateFormatter = formatter,
+                    title = { Text(title, modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp)) },
                     showModeToggle = requiredWeekday != null, modifier = Modifier.testTag("native_date_picker"))
             }
         }
@@ -206,12 +220,16 @@ private fun NativeNumberWheel(value: Int, min: Int, max: Int, label: String, for
     onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val latestChange by rememberUpdatedState(onChange)
+    val tick by rememberUpdatedState(if (LocalLiquidGlassDark.current != null) rememberGlassSelectionTick() else null)
     val labels = (min..max).map(format).toTypedArray()
     AndroidView(factory = { context ->
         NumberPicker(context).apply {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             wrapSelectorWheel = false
-            setOnValueChangedListener { _, _, selected -> latestChange(selected) }
+            setOnValueChangedListener { _, _, selected ->
+                tick?.invoke()
+                latestChange(selected)
+            }
         }
     }, update = { picker ->
         // Clear stale labels before the bounds change (for example December -> a partial January).
@@ -237,7 +255,7 @@ private fun <T> PickerDialog(title: String, text: UiText, onDismiss: () -> Unit,
         PickerLocale(text) {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val sidePadding = if (minimumContentWidth > 0.dp) ((maxWidth - minimumContentWidth) / 2).coerceIn(0.dp, 12.dp) else 12.dp
-                Surface(Modifier.padding(horizontal = sidePadding).widthIn(max = 420.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+                AppModalSurface(Modifier.padding(horizontal = sidePadding).widthIn(max = 420.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (showTitle) Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth().padding(24.dp))

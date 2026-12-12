@@ -43,6 +43,14 @@ class StateChangesTest {
         assertEquals(added.id, result.selectedPlanId)
         assertEquals(ThemeMode.DARK, result.settings.theme)
     }
+    @Test fun glassTintSurvivesConcurrentThemeAndScheduleEdits() {
+        val tinted = base.copy(settings = base.settings.copy(liquidGlassTinted = true))
+        val dark = base.copy(settings = base.settings.copy(theme = ThemeMode.DARK))
+        val merged = applyStateChanges(base, tinted, dark)
+        assertEquals(dark.settings.copy(liquidGlassTinted = true), merged.settings)
+        val edited = base.copy(settings = base.settings.copy(weekStartsSunday = true))
+        assertEquals(merged.settings.copy(weekStartsSunday = true), applyStateChanges(base, edited, merged).settings)
+    }
     @Test fun successiveDifferentSettingsPreserveBothChanges() {
         val live = base.copy(settings = base.settings.copy(theme = ThemeMode.DARK))
         val next = base.copy(settings = base.settings.copy(language = Language.EN))

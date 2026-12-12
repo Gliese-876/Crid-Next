@@ -82,11 +82,11 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
     }
 
     Surface(Modifier.fillMaxSize().testTag("about_screen"), color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), horizontalAlignment = Alignment.CenterHorizontally) {
-            AboutHeader(text.t("关于", "About", "關於"), text, onBack, "about_back")
+        AboutReadingPage(text.t("关于", "About", "關於"), text, onBack, "about_back") {
             LazyColumn(
-                modifier = Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth().testTag("about_content"),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 28.dp),
+                state = pageListState(),
+                modifier = Modifier.widthIn(max = 760.dp).fillMaxSize().testTag("about_content"),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = LocalFloatingToolbarPadding.current, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -195,11 +195,23 @@ private fun AboutDivider() {
 }
 
 @Composable
+private fun AboutReadingPage(title: String, text: UiText, onBack: () -> Unit, tag: String, content: @Composable () -> Unit) {
+    PageChrome(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), underlap = true,
+        header = {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AboutHeader(title, text, onBack, tag) }
+        }) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) { content() }
+    }
+}
+
+@Composable
 private fun AboutHeader(title: String, text: UiText, onBack: () -> Unit, tag: String) {
     Row(Modifier.widthIn(max = 808.dp).fillMaxWidth().padding(start = 10.dp, end = 24.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(alignByVisualCenter()) {
-            GlyphAction("back", text.t("返回", "Back", "返回"), onBack, modifier = Modifier.testTag(tag))
+        PageToolbarActions {
+            Box(alignByVisualCenter()) {
+                GlyphAction("back", text.t("返回", "Back", "返回"), onBack, modifier = Modifier.testTag(tag), toolbar = true)
+            }
         }
         VisualCenterText(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = alignByVisualCenter(Modifier.weight(1f)).semantics { heading() })
     }
@@ -310,9 +322,10 @@ private fun AboutDocumentDialog(filename: String, title: String, text: UiText, o
     AnimatedAppDialog(onDismissRequest = onDismiss, fullScreen = true, origin = origin, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { motion ->
         MatchDialogSystemBars()
         Surface(Modifier.fillMaxSize().testTag("about_document"), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), horizontalAlignment = Alignment.CenterHorizontally) {
-                AboutHeader(title, text, motion.dismiss, "about_document_back")
-                LazyColumn(Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(), contentPadding = PaddingValues(24.dp),
+            AboutReadingPage(title, text, motion.dismiss, "about_document_back") {
+                LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize().testTag("about_document_content"), state = pageListState(),
+                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp,
+                        top = 24.dp + LocalFloatingToolbarPadding.current, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     if (filename == "MIT.txt") item {
                         Surface(modifier = Modifier.fillMaxWidth().testTag("about_license_scope_card"),

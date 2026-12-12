@@ -71,7 +71,7 @@ internal fun ReminderDeliverySettingsDialog(
     origin: ModalOrigin? = null,
 ) {
     AnimatedAppDialog(onDismissRequest = onDismiss, origin = origin) {
-        Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp),
+        AppModalSurface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Raised),
             contentColor = MaterialTheme.colorScheme.appOnSurface(AppSurfaceRole.Raised)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp).testTag("reminder_delivery_panel"),

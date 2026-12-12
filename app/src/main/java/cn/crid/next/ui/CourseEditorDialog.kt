@@ -81,7 +81,7 @@ internal fun CourseEditorDialog(
         LaunchedEffect(confirmDiscard, model.dirty) {
             if (confirmDiscard && !model.dirty) { confirmDiscard = false; motion.finish(close) }
         }
-        Surface(Modifier.padding(horizontal = 12.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(.94f)
+        AppModalSurface(Modifier.padding(horizontal = 12.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(.94f)
             .testTag("course_editor"), shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Reading)) {
             Column {

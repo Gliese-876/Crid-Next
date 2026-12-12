@@ -10,6 +10,8 @@ Crid Next 是一款面向**北京師範大學北京校區與珠海校區**學生
 
 **Android 12 及以上 · 简体中文 / 繁體中文 / English · 2.1.0**
 
+目前的開發版需要 Android 13 或更新版本。在「設定 → 外觀 → 介面主題」中可以選擇 Liquid Glass 或 Material Design Expressive。兩種主題都支援自動、淺色和深色顯示，Liquid Glass 還可以選擇「透明」或「色調」。
+
 [![GitHub 下載](https://img.shields.io/badge/GitHub-%E4%B8%8B%E8%BC%89-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gliese-876/Crid-Next/releases/latest)
 [![Gitee 下載](https://img.shields.io/badge/Gitee-%E4%B8%8B%E8%BC%89-C71D23?style=for-the-badge&logo=gitee&logoColor=white)](https://gitee.com/gliese-876/crid-next/releases)
 [![GitHub 原始碼](https://img.shields.io/badge/GitHub-%E5%8E%9F%E5%A7%8B%E7%A2%BC-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gliese-876/Crid-Next)
@@ -29,7 +31,7 @@ Mac 版以 macOS 27 為主要測試平台，最低支援 macOS 26，可從獨立
 
 ### 看著清爽，用著順手
 
-介面採用 **Material Design 3**，搭配柔和的課程色、清楚的文字層級與適度留白，讓課名、時間與地點各有位置。每門課的配色在不同畫面中保持一致，換個頁面仍容易認出。淺色與深色主題維持一致的視覺風格，空閒時的小插畫也讓課表多一點輕鬆。
+**Material Design Expressive** 主題透過柔和的課程色、清楚的文字層級與適度留白，讓課名、時間與地點各有位置。每門課的配色在不同畫面中保持一致，換個頁面仍容易認出。淺色與深色主題維持一致的視覺風格，空閒時的小插畫也讓課表多一點輕鬆。
 
 橫向滑動換頁時，頁面與底部導覽指示一起跟隨手指；選單和彈出視窗從點選的位置展開，再沿原路收回。課程詳情可以拖動展開或下拉關閉，讓查看、切換和返回自然銜接。
 

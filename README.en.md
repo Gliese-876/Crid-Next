@@ -10,6 +10,8 @@ The app supports timetable imports from both campuses' academic portals. Student
 
 **Android 12 or later · 简体中文 / 繁體中文 / English · 2.1.0**
 
+The current development build requires Android 13 or later. Settings → Appearance → Interface theme offers Liquid Glass and Material Design Expressive. Either theme can follow the system or use light or dark mode, and Liquid Glass also offers Clear and Tinted glass.
+
 [![GitHub Download](https://img.shields.io/badge/GitHub-Download-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gliese-876/Crid-Next/releases/latest)
 [![Gitee Download](https://img.shields.io/badge/Gitee-Download-C71D23?style=for-the-badge&logo=gitee&logoColor=white)](https://gitee.com/gliese-876/crid-next/releases)
 [![GitHub Source](https://img.shields.io/badge/GitHub-Source-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gliese-876/Crid-Next)
@@ -29,7 +31,7 @@ The macOS project targets macOS 27 for testing and supports macOS 26 and later. 
 
 ### Clear to read, natural to use
 
-The interface uses **Material Design 3**, with soft course colors, a clear text hierarchy, and balanced spacing that give class names, times, and rooms their own place. Each course keeps its color across views, making it easy to recognize as you switch pages. Light and dark themes share a consistent visual style, while illustrations bring a little warmth to a day without classes.
+The **Material Design Expressive** theme uses soft course colors, a clear text hierarchy, and balanced spacing to give class names, times, and rooms their own place. Each course keeps its color across views, making it easy to recognize as you switch pages. Light and dark themes share a consistent visual style, while illustrations bring a little warmth to a day without classes.
 
 As you swipe between pages, the page and navigation indicator follow your finger together. Menus and dialogs open from where you tapped and return along the same path. Expand the course details panel with a drag, or swipe it down to close, with a natural flow between viewing, switching, and returning.
 

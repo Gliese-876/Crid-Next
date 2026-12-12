@@ -1,8 +1,8 @@
 # Android 兼容性
 
-Crid Next 2.0.0 的最低运行版本为 **Android 12（API 31）**，`compileSdk` 与 `targetSdk` 均为 37。P3 按显示能力自动启用；HDR 控件已在 1.11 移除。下文将当前兼容条件与 1.9 历史审计分开记录。
+当前开发版最低支持 **Android 13（API 33）**。液态玻璃使用平台的 `RuntimeShader` 折射实时背景。`compileSdk` 与 `targetSdk` 均为 37。[Android RuntimeShader 参考](https://developer.android.com/reference/android/graphics/RuntimeShader)
 
-## 决定最低版本的调用
+## 2.0.0 的 API 31 兼容记录
 
 原生 `RemoteViews(Map)` 和 `RemoteCollectionItems` 均从 API 31 提供。应用用它们按启动器给出的尺寸选择布局，并直接提供课程集合。保留这套实现，可在小幅修改范围内将运行下限设为 API 31。[RemoteViews 官方参考](https://developer.android.com/reference/android/widget/RemoteViews)
 

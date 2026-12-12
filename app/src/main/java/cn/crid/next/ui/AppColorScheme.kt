@@ -25,12 +25,12 @@ fun cridColorScheme(dark: Boolean): ColorScheme = if (dark) {
 
 internal fun ColorScheme.withLiquidGlassColors(dark: Boolean): ColorScheme = if (dark) {
     copy(
-        background = Color(0xFF131725), surface = Color(0xFF191C2C),
-        surfaceContainerLow = Color(0xFF212537), surfaceContainer = Color(0xFF282C40),
+        background = Color(0xFF101012), surface = Color(0xFF1C1C1E),
+        surfaceContainerLow = Color(0xFF202022), surfaceContainer = Color(0xFF29292C),
     )
 } else {
     copy(
-        background = Color(0xFFF4F5FD), surface = Color(0xFFF8F9FE),
-        surfaceContainerLow = Color(0xFFF2F3FB), surfaceContainer = Color(0xFFEBEDF9),
+        background = Color(0xFFF6F6F8), surface = Color.White,
+        surfaceContainerLow = Color(0xFFF3F3F5), surfaceContainer = Color(0xFFEDEDF0),
     )
 }

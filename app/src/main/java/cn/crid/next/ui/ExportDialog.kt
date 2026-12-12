@@ -189,13 +189,13 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
     }
 
     AnimatedAppDialog(onDismissRequest = close, origin = origin, dismissEnabled = !busy, properties = DialogProperties(usePlatformDefaultWidth = false)) { motion ->
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface,
+        AppModalSurface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = windowHeight * .92f)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     VisualCenterText(text.t("导出课表", "Export timetable"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = alignByVisualCenter(Modifier.weight(1f)))
                     Box(alignByVisualCenter()) {
-                        GlyphAction("close", text.t("关闭导出", "Close export"), motion.dismiss, enabled = !busy)
+                        GlyphAction("close", text.t("关闭导出", "Close export"), motion.dismiss, enabled = !busy, toolbar = true)
                     }
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {

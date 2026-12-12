@@ -24,10 +24,14 @@
 "History" = "世界史";
 
 "Day Off" = "休假";
-"New Year's Day" = "元旦";
-"Spring Festival" = "春節";
-"Qingming Festival" = "清明節";
-"Labor Day" = "勞動節";
-"Dragon Boat Festival" = "端午節";
-"Mid-Autumn Festival" = "中秋節";
-"National Day" = "國慶節";
+"元旦" = "元旦";
+"春节" = "春節";
+"除夕" = "除夕";
+"清明节" = "清明節";
+"劳动节" = "勞動節";
+"端午节" = "端午節";
+"中秋节" = "中秋節";
+"国庆节" = "國慶節";
+"法定假日" = "法定假日";
+"休假" = "休假";
+"补班" = "補班";

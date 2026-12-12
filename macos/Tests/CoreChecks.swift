@@ -24,6 +24,8 @@ struct CoreChecks {
             ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
             ("Current classes, overlaps and the next display change", checkClassIntervals),
+            ("Calendar holiday labels, local days and private event filtering", checkHolidayCalendar),
+            ("Optional Calendar exports are scoped and removable", checkReminders),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
             ("Local week boundaries and lesson clocks in five time zones", checkLocalDays)
@@ -840,22 +842,37 @@ struct CoreChecks {
         let publicHoliday = try day("2026-10-01")
         let additionalRest = try day("2026-10-04")
         let workday = try day("2026-10-10")
-        let noMakeup = ScheduleEngine(timetable: timetable, timeZone: .gmt)
-        try expect(noMakeup.dayStatus(on: publicHoliday) == .holiday(.nationalDay), "Identify the named holiday")
-        try expect(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first?.status == .holiday(.nationalDay),
+        func schedule(_ settings: HolidaySettings = HolidaySettings()) -> ScheduleEngine {
+            ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: settings)
+        }
+        let ordinary = schedule()
+        try expect(ordinary.lessons(on: publicHoliday).map(\.lesson) == [thursday] &&
+                   ordinary.lessons(on: additionalRest).map(\.lesson) == [sunday] &&
+                   ordinary.dayStatus(on: day("2027-01-01")) == .regular,
+                   "Without a selected calendar no date has a built-in suspension")
+        let holiday = HolidayDay(name: "国庆节", kind: .statutory)
+        let rest = HolidayDay(name: "国庆节", kind: .rest)
+        let days = ["2026-10-01": holiday, "2026-10-04": rest,
+                    "2026-10-10": HolidayDay(name: "国庆节", kind: .work)]
+        let makeup = MakeupDay(date: "2026-10-10", follows: "2026-10-01")
+        let noMakeup = schedule(HolidaySettings(mode: .daysOff, makeupDays: [makeup], calendarDays: days))
+        try expect(noMakeup.dayStatus(on: publicHoliday) == .holiday(holiday), "Identify the named holiday")
+        try expect(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first?.status == .holiday(holiday),
                    "Mark the original occurrence as cancelled in the week view")
         try expect(noMakeup.lessons(on: publicHoliday).isEmpty && noMakeup.lessons(on: additionalRest).isEmpty,
                    "Default mode suspends all announced days off")
         try expect(noMakeup.nextLesson(after: publicHoliday)?.lesson == fixed, "Next class skips both kinds of holiday")
         try expect(noMakeup.lessons(on: workday).map(\.lesson) == [fixed], "A national workday adds no classes by itself")
-        let statutory = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(mode: .statutoryOnly))
+        let unconfirmed = schedule(HolidaySettings(mode: .withMakeup, calendarDays: days))
+        try expect(unconfirmed.dayStatus(on: workday) == .regular && unconfirmed.lessons(on: workday).map(\.lesson) == [fixed],
+                   "A calendar workday never chooses a source teaching date")
+        let statutory = schedule(HolidaySettings(mode: .statutoryOnly, calendarDays: days))
         try expect(statutory.lessons(on: additionalRest).map(\.lesson) == [sunday] && statutory.lessons(on: publicHoliday).isEmpty,
                    "Statutory-only mode preserves lessons on extra rest days")
-        let disabled = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
-        try expect(disabled.lessons(on: publicHoliday).map(\.lesson) == [thursday], "The main toggle retains the ordinary timetable")
-        let makeup = MakeupDay(date: "2026-10-10", follows: "2026-10-01")
-        let confirmed = ScheduleEngine(timetable: timetable, timeZone: .gmt,
-                                       holidays: HolidaySettings(mode: .withMakeup, makeupDays: [makeup]))
+        let disabled = schedule(HolidaySettings(enabled: false, mode: .withMakeup, makeupDays: [makeup], calendarDays: days))
+        try expect(disabled.lessons(on: publicHoliday).map(\.lesson) == [thursday] &&
+                   disabled.lessons(on: workday).map(\.lesson) == [fixed], "Disabling holidays also disables confirmed mappings")
+        let confirmed = schedule(HolidaySettings(mode: .withMakeup, makeupDays: [makeup], calendarDays: days))
         let meetings = confirmed.lessons(on: workday)
         let cancelled = try unwrap(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first)
         try expect(!cancelled.isInClass(at: cancelled.start), "Never emphasize a cancelled class")
@@ -868,7 +885,21 @@ struct CoreChecks {
         try expect(projected.week == 5 && projected.status == .makeup && projected.lessons == meetings,
                    "The week retains the display week and the source day's make-up courses")
         try expect(confirmed.nextLesson(after: publicHoliday)?.lesson == thursday, "Next class finds the confirmed make-up")
-        try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
+        let manual = HolidaySettings(mode: .withMakeup,
+                                     makeupDays: [MakeupDay(date: "2026-10-09", follows: "2026-10-01")])
+        try manual.validate()
+        try expect(schedule(manual).lessons(on: day("2026-10-09")).map(\.lesson) == [thursday],
+                   "An explicitly confirmed date need not be a calendar workday")
+        let overlap = schedule(HolidaySettings(mode: .withMakeup,
+                                                makeupDays: [MakeupDay(date: "2026-10-04", follows: "2026-10-01")],
+                                                calendarDays: days))
+        try expect(overlap.dayStatus(on: additionalRest) == .holiday(rest) && overlap.lessons(on: additionalRest).isEmpty,
+                   "A day off overrides a conflicting mapping")
+        try expect(overlap.lessons(on: additionalRest, includingCancelled: true).map(\.lesson) == [sunday],
+                   "The cancelled day still shows its own original classes")
+        let outside = schedule(HolidaySettings(mode: .withMakeup,
+                                                makeupDays: [MakeupDay(date: "2026-10-10", follows: "2027-02-01")]))
+        try expect(outside.dayStatus(on: workday) == .regular, "A make-up cannot draw from another term")
     }
 
     private static func checkDaylightSaving() throws {
@@ -1017,19 +1048,46 @@ struct CoreChecks {
     }
 
     private static func checkStoredHolidays() throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let storage = TimetableStorage(directory: directory)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
-        let first = SavedTimetable(plan: PlanPackage(name: "First", courses: []), term: term)
-        let second = SavedTimetable(plan: PlanPackage(name: "Second", courses: []), term: term)
-        let initial = try storage.save(first, replacing: nil)
-        try expect(initial.index.holidays == HolidaySettings(), "An old index uses the Android defaults")
-        let settings = HolidaySettings(enabled: false, mode: .statutoryOnly)
-        _ = try storage.saveHolidays(settings)
-        _ = try storage.save(second, replacing: nil)
-        try expect(storage.select(first.id).index.holidays == settings, "Changing plans preserves the global choices")
-        try expect(storage.loadSelection().index.holidays == settings, "Reload the last mode even when the master switch is off")
+        let old = Data(#"""
+        {"timetables":[],"holidaySettings":{"enabled":true,"mode":"withMakeup","makeupDays":[
+          {"id":"0B51F072-076F-4400-86B4-757728903808","date":"2026-10-10","follows":"2026-10-01"}
+        ]}}
+        """#.utf8)
+        let legacy = try JSONDecoder().decode(TimetableIndex.self, from: old).holidays
+        try expect(legacy.mode == .withMakeup && legacy.calendarDays == nil && legacy.makeupDays.first?.follows == "2026-10-01",
+                   "Indexes written before calendar support keep their confirmed mappings")
+        try legacy.validate()
+        try withTemporaryStorage { storage in
+            let first = SavedTimetable(plan: plan(with: Lesson(weeks: [4], weekday: 4, startPeriod: 1, endPeriod: 2)),
+                                       term: ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10"))
+            let second = SavedTimetable(plan: plan(with: Lesson(weeks: [2], weekday: 1, startPeriod: 1, endPeriod: 2)),
+                                        term: ScheduleTerm(startDate: "2027-02-01", endDate: "2027-06-06"))
+            _ = try storage.save(first, replacing: nil)
+            try expect(storage.loadSelection().index.holidays == HolidaySettings(), "An index without holiday settings uses defaults")
+            let fall = HolidayDay(name: "国庆节", kind: .statutory)
+            let spring = HolidayDay(name: "春节", kind: .rest)
+            let settings = HolidaySettings(calendarDays: ["2026-10-01": fall, "2027-02-08": spring])
+            _ = try storage.saveHolidays(settings)
+            _ = try storage.save(second, replacing: nil)
+            for (timetable, key, holiday) in [(second, "2027-02-08", spring), (first, "2026-10-01", fall)] {
+                _ = try storage.select(timetable.id)
+                let selection = try storage.loadSelection()
+                try expect(selection.index.holidays == settings, "Switching terms retains the other term's cached dates")
+                let active = try unwrap(selection.timetable)
+                let engine = ScheduleEngine(timetable: active, timeZone: .gmt, holidays: selection.index.holidays)
+                let date = try day(key)
+                try expect(engine.dayStatus(on: date) == .holiday(holiday) && engine.lessons(on: date).isEmpty,
+                           "A fresh reader applies the active term's holidays")
+                let exported = try PlanCodec.encode(active.plan)
+                let restored = SavedTimetable(plan: try PlanCodec.decode(exported), term: active.term)
+                try expect(restored.plan == timetable.plan &&
+                           ScheduleEngine(timetable: restored, timeZone: .gmt).lessons(on: date).count == 1,
+                           "Android JSON v1 retains suspended courses and excludes local calendar settings")
+            }
+            let disabled = HolidaySettings(enabled: false, mode: .statutoryOnly)
+            _ = try storage.saveHolidays(disabled)
+            try expect(storage.loadSelection().index.holidays == disabled, "Preserve the mode when removing cached dates")
+        }
     }
 
     private static func withTemporaryStorage(_ run: (TimetableStorage) throws -> Void) throws {

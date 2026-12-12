@@ -39,5 +39,7 @@
 	<string>$(CRID_APP_GROUP)</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Crid Next reads holidays and make-up workdays from the calendar you select. It adds or removes Crid Next course reminders only when you choose to do so.</string>
 </dict>
 </plist>

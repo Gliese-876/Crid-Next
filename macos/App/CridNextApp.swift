@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -42,8 +43,7 @@ struct CridNextApp: App {
             }
         }
         Settings {
-            AppSettingsEditor(settings: library.index.holidays,
-                              canEditHolidays: library.storageIssue == nil, save: library.saveHolidays)
+            AppSettingsEditor(library: library)
         }
     }
 }
@@ -215,12 +215,19 @@ private struct TimetableWindow: View {
             }
         }
         .task(id: library.today) { await library.waitForChange() }
+        .task(id: library.holidayQuery) { await library.readHolidays() }
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in
+            library.calendars.calendarChanged()
+        }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in library.refreshDay() }
         .onChange(of: phase) {
-            if phase == .active { library.refreshDay() }
+            if phase == .active {
+                library.refreshDay()
+                library.calendars.checkCalendarPermission()
+            }
         }
         .onOpenURL { url in
             if url.scheme == "crid-next-mac", url.host == "timetable" { library.showToday() }

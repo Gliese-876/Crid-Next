@@ -24,6 +24,7 @@ final class TimetableLibrary {
     var exportDocument: TimetableFile?
     var readingImport = false
     private var storage: TimetableStorage?
+    let calendars = CalendarIntegration()
 
     init() { load() }
 
@@ -177,7 +178,9 @@ final class TimetableLibrary {
 
     func saveHolidays(_ settings: HolidaySettings) throws {
         let storage = try openStorage()
-        apply(try storage.saveHolidays(settings))
+        var updated = settings
+        if !updated.enabled { updated.calendarDays = nil }
+        apply(try storage.saveHolidays(updated))
         updateWidgets(using: storage)
     }
 

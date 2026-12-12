@@ -43,7 +43,7 @@ struct WidgetDay: Identifiable {
     let date: Date
     let classes: [WidgetClass]
     let classCount: Int
-    var holiday: ChineseHoliday?
+    var holiday: HolidayDay?
 
     var id: Date { date }
 

@@ -156,13 +156,15 @@ final class ScheduleEngine: Sendable {
     private let term: TermRange?
     private let recurring: [Int: [Record]]
     private let fixed: [Date: [Record]]
-    private let holidayMode: HolidayMode?
+    private let daysOff: [String: HolidayDay]
     private let makeupDays: [Date: Date]
 
     init(timetable: SavedTimetable, timeZone: TimeZone = .current, holidays: HolidaySettings = HolidaySettings()) {
         let calendar = ScheduleDate.calendar(in: timeZone, weekStartsSunday: timetable.term.weekStartsSunday)
         self.calendar = calendar
-        holidayMode = holidays.enabled ? holidays.mode : nil
+        daysOff = holidays.enabled ? (holidays.calendarDays ?? [:]).filter { _, day in
+            day.kind == .statutory || (day.kind == .rest && holidays.mode != .statutoryOnly)
+        } : [:]
         guard let first = ScheduleDate.parse(timetable.term.startDate, calendar: calendar),
               let last = ScheduleDate.parse(timetable.term.endDate, calendar: calendar), first <= last else {
             term = nil
@@ -174,10 +176,9 @@ final class ScheduleEngine: Sendable {
         let anchor = ScheduleDate.weekStart(containing: first, calendar: calendar)
         term = TermRange(first: first, last: last, anchor: anchor,
                          lastWeek: ScheduleDate.weekNumber(fromWeekStart: anchor, to: last, calendar: calendar))
-        let mappings = holidayMode == .withMakeup ? holidays.makeupDays : []
+        let mappings = holidays.enabled && holidays.mode == .withMakeup ? holidays.makeupDays : []
         makeupDays = Dictionary(mappings.compactMap { mapping -> (Date, Date)? in
-            guard TeachingHolidays.workdays.contains(mapping.date),
-                  let date = ScheduleDate.parse(mapping.date, calendar: calendar),
+            guard let date = ScheduleDate.parse(mapping.date, calendar: calendar),
                   let source = ScheduleDate.parse(mapping.follows, calendar: calendar),
                   (first...last).contains(date), (first...last).contains(source), date != source else { return nil }
             return (date, source)
@@ -214,6 +215,11 @@ final class ScheduleEngine: Sendable {
         ScheduleDate.weekStart(containing: date, calendar: calendar)
     }
 
+    var termInterval: DateInterval? {
+        guard let term, let end = addingDay(to: term.last) else { return nil }
+        return DateInterval(start: term.first, end: end)
+    }
+
     func weekNumber(on date: Date) -> Int? {
         weekNumber(forDay: calendar.startOfDay(for: date))
     }
@@ -229,8 +235,7 @@ final class ScheduleEngine: Sendable {
     }
 
     private func status(forDay day: Date) -> TeachingDayStatus {
-        if let holidayMode,
-           let holiday = TeachingHolidays.rest(on: ScheduleDate.format(day, calendar: calendar), mode: holidayMode) {
+        if !daysOff.isEmpty, let holiday = daysOff[ScheduleDate.format(day, calendar: calendar)] {
             return .holiday(holiday)
         }
         return makeupDays[day] == nil ? .regular : .makeup
@@ -256,7 +261,7 @@ final class ScheduleEngine: Sendable {
     }
 
     private func scheduledLessons(on day: Date, week: Int, status: TeachingDayStatus) -> [ScheduledLesson] {
-        let makeup = makeupDays[day]
+        let makeup = status.holiday == nil ? makeupDays[day] : nil
         let source = makeup ?? day
         let sourceWeek = makeup.flatMap(weekNumber(forDay:)) ?? week
         let weekday = (calendar.component(.weekday, from: source) + 5) % 7 + 1

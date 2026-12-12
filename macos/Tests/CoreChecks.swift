@@ -37,6 +37,7 @@ struct CoreChecks {
         checks.append(("Local storage revisions and selection", checkStoredRevisions))
         checks.append(("Course edits stay within the selected term", checkCourseEdits))
         checks.append(("Holiday settings survive timetable switches", checkStoredHolidays))
+        checks.append(("Widget snapshot matches the app without personal metadata", checkWidgetSnapshot))
         checks.append(("Corruption preserves local files", checkCorruptStorage))
         #endif
 
@@ -1087,6 +1088,56 @@ struct CoreChecks {
             let disabled = HolidaySettings(enabled: false, mode: .statutoryOnly)
             _ = try storage.saveHolidays(disabled)
             try expect(storage.loadSelection().index.holidays == disabled, "Preserve the mode when removing cached dates")
+        }
+    }
+
+    private static func checkWidgetSnapshot() throws {
+        try withTemporaryStorage { storage in
+            let snapshot = storage.directory.appending(path: "active.json")
+            let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-10-04", weekStartsSunday: true)
+            let sample = Course(name: "Lab", color: -321, extra: ["custom": "private-input"], lessons: [
+                Lesson(weeks: [1, 3], weekday: 1, startPeriod: 1, endPeriod: 2, location: "A1",
+                       teacher: "private-input", note: "private-input"),
+                Lesson(weeks: [2, 4], weekday: 4, startTime: "13:15", endTime: "14:30", location: "A2"),
+                Lesson(date: "2026-10-02", startTime: "16:00", endTime: "17:15", location: "A3"),
+                Lesson(weekday: 0, unscheduled: true)
+            ])
+            let table = SavedTimetable(plan: PlanPackage(name: "Test", courses: [sample]), term: term)
+            let selected = try storage.save(table, replacing: nil)
+            try expect(storage.publishSnapshot(to: snapshot), "Publish the first sanitized snapshot")
+            let initial = try Data(contentsOf: snapshot)
+            try expect(!String(decoding: initial, as: UTF8.self).contains("private-input"), "Remove private fields")
+            try expect(WidgetSnapshot.decode(initial).holidays == HolidaySettings(), "Legacy settings remain optional")
+            try expect(!storage.publishSnapshot(to: snapshot), "Unchanged snapshots are not written again")
+            let holiday = HolidayDay(name: "休假", kind: .rest)
+            for mode in HolidayMode.allCases {
+                let settings = HolidaySettings(mode: mode,
+                    makeupDays: [MakeupDay(date: "2026-09-12", follows: "2026-09-07")],
+                    calendarDays: ["2026-09-07": holiday])
+                _ = try storage.saveHolidays(settings)
+                try expect(storage.publishSnapshot(to: snapshot), "Republish a calendar-only change")
+                let saved = try WidgetSnapshot.decode(Data(contentsOf: snapshot))
+                try expect(saved.timetable.term == term && saved.timetable.plan.name == table.plan.name,
+                           "Keep term and timetable name")
+                for zone in [TimeZone.gmt, TimeZone(identifier: "Asia/Shanghai")!] {
+                    let app = ScheduleEngine(timetable: table, timeZone: zone, holidays: settings)
+                    let widget = ScheduleEngine(timetable: saved.timetable, timeZone: zone, holidays: saved.holidays)
+                    let start = try day(term.startDate, timeZone: zone)
+                    for offset in 0..<28 {
+                        let date = try unwrap(app.calendar.date(byAdding: .day, value: offset, to: start))
+                        try expect(app.dayStatus(on: date) == widget.dayStatus(on: date), "Keep holidays and make-ups")
+                        let meetings = app.lessons(on: date)
+                        let visible = widget.lessons(on: date)
+                        try expect(meetings.map(\.start) == visible.map(\.start) && meetings.map(\.end) == visible.map(\.end) &&
+                                   meetings.map(\.color) == visible.map(\.color) &&
+                                   meetings.map(\.lesson.location) == visible.map(\.lesson.location),
+                                   "The app and widget show the same times, colors and rooms")
+                    }
+                }
+            }
+            _ = try storage.delete(try unwrap(selected.index.active))
+            try expect(storage.publishSnapshot(to: snapshot) && !FileManager.default.fileExists(atPath: snapshot.path),
+                       "Deleting the last timetable clears the widget snapshot")
         }
     }
 

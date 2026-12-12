@@ -51,8 +51,14 @@ compile_target() {
         sources+=("$source")
     done < <(find "${directories[@]}" -type f -name '*.swift' -print0)
 
-    xcrun --sdk macosx swiftc "${swift_options[@]}" \
-        -module-name "${executable##*/}" "$@" "${sources[@]}" -o "$executable"
+    local options=("${swift_options[@]}" -module-name "${executable##*/}" "$@")
+    # On arm64, fold identical function entry and exit sequences during LTO.
+    # This LLVM option is toolchain-dependent. Keep the normal link available.
+    if [[ "$architecture" != arm64 ]] ||
+       ! xcrun --sdk macosx swiftc "${options[@]}" -Xlinker -mllvm -Xlinker -homogeneous-prolog-epilog \
+           "${sources[@]}" -o "$executable"; then
+        xcrun --sdk macosx swiftc "${options[@]}" "${sources[@]}" -o "$executable"
+    fi
     # dyld uses chained fixups and the exports trie on our deployment targets.
     # Drop the redundant nlist table before signing, keeping Swift metadata intact.
     xcrun --sdk macosx strip -x -N "$executable"
@@ -98,7 +104,7 @@ mkdir -p "$app/MacOS" "$app/Resources" "$widgets/MacOS" "$widgets/Resources"
 compile_target "$project_dir/App" "$app/MacOS/CridNext"
 # WidgetKit uses the macOS app-extension entry point when chronod starts the service.
 compile_target "$project_dir/Widgets" "$widgets/MacOS/CridNextWidgets" \
-    -application-extension -Xlinker -e -Xlinker _NSExtensionMain
+    -D CRID_WIDGET -application-extension -Xlinker -e -Xlinker _NSExtensionMain
 cp "$project_dir/../LICENSE" "$app/Resources/LICENSE"
 icon_file="$(plutil -extract CFBundleIconFile raw "$configuration/AppInfo.plist")"
 cp "$configuration/$icon_file" "$app/Resources/$icon_file"

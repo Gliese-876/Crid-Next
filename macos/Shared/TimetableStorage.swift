@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) && !CRID_WIDGET
 import Darwin
 import Foundation
 
@@ -46,25 +46,14 @@ struct TimetableStorage {
         return TimetableStorage(directory: support.appending(path: "Crid Next", directoryHint: .isDirectory))
     }
 
-    static func loadActive() throws -> (timetable: SavedTimetable, holidays: HolidaySettings)? {
-        if let shared = try sharedStorage() {
-            let selection = try shared.loadSelection()
-            return selection.timetable.map { ($0, selection.index.holidays) }
-        }
-        guard let snapshot = localWidgetSnapshotURL else { return nil }
-        let data: Data
-        do { data = try Data(contentsOf: snapshot) }
-        catch where Self.isMissing(error) { return nil }
-        guard let active = try? JSONDecoder().decode(LocalWidgetSnapshot.self, from: data) else {
-            throw StorageError.invalidData
-        }
-        return (active.timetable, active.holidaySettings ?? HolidaySettings())
+    /// The extension reads only the selected timetable, never the library or
+    /// exchange metadata. Both signed and standalone builds publish atomically.
+    func publishLocalWidgetSnapshot() throws -> Bool {
+        guard let snapshot = try WidgetSnapshot.url() else { return false }
+        return try publishSnapshot(to: snapshot)
     }
 
-    /// The CLT build uses a development-only snapshot when an Apple signing team is unavailable.
-    /// The full library stays in the app's sandbox, and the widget can only read this file.
-    func publishLocalWidgetSnapshot() throws -> Bool {
-        guard let snapshot = Self.localWidgetSnapshotURL else { return false }
+    func publishSnapshot(to snapshot: URL) throws -> Bool {
         do {
             return try withWriteLock {
                 let index = try loadIndex()
@@ -92,18 +81,12 @@ struct TimetableStorage {
         }
     }
 
-    private static var localWidgetSnapshotURL: URL? {
-        guard let path = Bundle.main.object(forInfoDictionaryKey: "CridNextLocalWidgetSnapshot") as? String,
-              path.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: path, isDirectory: false)
-    }
-
     private struct LocalWidgetRevision: Decodable {
         let revision: UUID
         let holidaySettings: HolidaySettings?
     }
 
-    private struct LocalWidgetSnapshot: Codable {
+    private struct LocalWidgetSnapshot: Encodable {
         let revision: UUID
         let timetable: SavedTimetable
         let holidaySettings: HolidaySettings?

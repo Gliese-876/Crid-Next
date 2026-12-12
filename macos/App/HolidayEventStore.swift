@@ -8,6 +8,28 @@ actor HolidayEventStore {
         let title: String
         let writable: Bool
         let local: Bool
+        let mainlandHolidays: Bool
+    }
+
+    /// Only suggest an unambiguous subscription. The empty string is an
+    /// explicit choice of None and must survive refreshes and app restarts.
+    nonisolated static func defaultSource(in sources: [Source], savedID: String?) -> String? {
+        guard savedID == nil else { return nil }
+        let matches = sources.filter(\.mainlandHolidays)
+        return matches.count == 1 ? matches[0].id : nil
+    }
+
+    private func isMainlandHolidayCalendar(_ calendar: EKCalendar) -> Bool {
+        guard !calendar.allowsContentModifications,
+              calendar.type == .subscription || calendar.isSubscribed else { return false }
+        let name = calendar.title.precomposedStringWithCompatibilityMapping
+            .lowercased().filter { !$0.isWhitespace }
+        switch name {
+        case "中国大陆节假日", "中國大陸節假日", "中國大陸假日", "mainlandchinaholidays",
+             "chinamainlandholidays", "holidaysinmainlandchina", "holidaysinchinamainland":
+            return true
+        default: return false
+        }
     }
 
     private enum Failure: LocalizedError {
@@ -66,7 +88,8 @@ actor HolidayEventStore {
                 label = "\(calendar.title) (\(ordinal))"
             }
             return Source(id: calendar.calendarIdentifier, title: label,
-                          writable: calendar.allowsContentModifications, local: calendar.type == .local)
+                          writable: calendar.allowsContentModifications, local: calendar.type == .local,
+                          mainlandHolidays: isMainlandHolidayCalendar(calendar))
         }
     }
 

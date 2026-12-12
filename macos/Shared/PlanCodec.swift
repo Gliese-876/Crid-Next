@@ -40,6 +40,7 @@ enum PlanCodecError: LocalizedError, Equatable {
     }
 }
 
+#if !CRID_WIDGET
 enum PlanCodec {
     private static let maximumTextLength = 10_000_000
     private static let restrictedField = #"api[ _-]?key|password|secret|credential|token|authorization|^key$"#
@@ -247,3 +248,4 @@ private struct TermLimits {
         return weeks.contains { ($0 > 1 || offset >= firstOffset) && ($0 < maximumWeek || offset <= lastOffset) }
     }
 }
+#endif

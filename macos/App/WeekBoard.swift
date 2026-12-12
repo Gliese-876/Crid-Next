@@ -459,10 +459,19 @@ private final class CourseColumnView: NSView {
         var sources = [LessonPosition: WeekInk.Source](minimumCapacity: newTiles.count)
         for (button, tile) in zip(buttons, newTiles) {
             let lesson = tile.lesson
-            let status = tile.isInClass ? String(localized: "In Class") + ", " : ""
-            let details = status + lessonAccessibility(lesson, timeRange: lesson.timeRange)
+            let source = ink.sources[lesson.position]?.button
+            let details: String
+            if let old = source?.tile, tile.isInClass == old.isInClass,
+               lesson.status == old.lesson.status, lesson.lesson == old.lesson.lesson,
+               lesson.startMinute == old.lesson.startMinute, lesson.endMinute == old.lesson.endMinute,
+               let hint = source?.toolTip {
+                details = hint
+            } else {
+                let status = tile.isInClass ? String(localized: "In Class") + ", " : ""
+                details = status + lessonAccessibility(lesson, timeRange: lesson.timeRange)
+            }
             button.tag = lesson.courseIndex
-            button.install(tile, borrowing: ink.sources[lesson.position]?.button)
+            button.install(tile, borrowing: source)
             sources[lesson.position] = WeekInk.Source(button: button)
             button.toolTip = details
             button.setAccessibilityLabel(lesson.courseName)
@@ -539,7 +548,7 @@ private final class CourseHitButton: NSButton {
     private let stripe = CALayer()
     private let ink = CALayer()
     private let stencil = CALayer()
-    private var tile: BoardTile?
+    private(set) var tile: BoardTile?
     // Two title lines plus status, time and room. Taller cards only extend the fill.
     private static let maxInkHeight: CGFloat = 88
 
@@ -568,6 +577,7 @@ private final class CourseHitButton: NSButton {
             if let source, source.tile?.hasSameInk(as: tile) == true {
                 stencil.contentsScale = source.stencil.contentsScale
                 stencil.contents = source.stencil.contents
+                stencil.contentsRect = source.stencil.contentsRect
             } else {
                 stencil.contents = nil
             }
@@ -639,9 +649,32 @@ private final class CourseHitButton: NSButton {
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = NSGraphicsContext(cgContext: graphics, flipped: true)
         CourseTileInk.draw(tile, in: bounds)
-        guard let data = graphics.makeImage()?.dataProvider else { return nil }
-        return CGImage(maskWidth: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
-                       bytesPerRow: graphics.bytesPerRow, provider: data, decode: nil, shouldInterpolate: false)
+        // Trim only empty rows and columns. Keep the original top-left origin
+        // and point-to-pixel ratio, including on fractionally sized buttons.
+        guard let pixels = graphics.data else { return nil }
+        let stride = graphics.bytesPerRow
+        var usedWidth = 0, usedHeight = 0
+        for y in 0..<height {
+            let row = pixels.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self)
+            var right = width
+            while right > 0, row[right - 1] == 255 { right -= 1 }
+            if right > 0 {
+                usedWidth = max(usedWidth, right)
+                usedHeight = y + 1
+            }
+        }
+        guard usedWidth > 0 else { return nil }
+        usedWidth = min(width, usedWidth + 1)
+        usedHeight = min(height, usedHeight + 1)
+        guard let bytes = NSMutableData(length: usedWidth * usedHeight) else { return nil }
+        for y in 0..<usedHeight {
+            memcpy(bytes.mutableBytes + y * usedWidth, pixels + y * stride, usedWidth)
+        }
+        stencil.contentsRect = CGRect(x: 0, y: 0, width: CGFloat(width) / CGFloat(usedWidth),
+                                      height: CGFloat(height) / CGFloat(usedHeight))
+        guard let data = CGDataProvider(data: bytes) else { return nil }
+        return CGImage(maskWidth: usedWidth, height: usedHeight, bitsPerComponent: 8, bitsPerPixel: 8,
+                       bytesPerRow: usedWidth, provider: data, decode: nil, shouldInterpolate: false)
     }
 
     override func accessibilityPerformPress() -> Bool {

@@ -106,8 +106,17 @@ retire_old_widgets() {
     done < <(/usr/bin/pgrep -u "$UID" -x CridNextWidgets || true)
 }
 
-/usr/bin/ditto "$product" "$stage/incoming.app"
-verify_product "$stage/incoming.app"
+# An APFS clone would bypass filesystem compression. Stream the local build
+# through ditto instead and check all bytes before retiring the running app.
+# Never install a partial compressed copy on unsupported volumes.
+incoming="$stage/compressed.app"
+if ! ( /usr/bin/ditto -c "$product" - | /usr/bin/ditto -x --hfsCompression - "$incoming" ) ||
+   ! /usr/bin/diff -qr "$product" "$incoming" >/dev/null ||
+   ! /usr/bin/codesign --verify --strict --deep "$incoming"; then
+    incoming="$stage/incoming.app"
+    /usr/bin/ditto "$product" "$incoming"
+fi
+verify_product "$incoming"
 app_binary="$target/Contents/MacOS/CridNext"
 for pid in $(pids_at "$app_binary"); do
     was_running=true
@@ -122,7 +131,7 @@ JXA
 done
 
 if [[ -d "$target" ]]; then mv "$target" "$stage/previous"; fi
-mv "$stage/incoming.app" "$target"
+mv "$incoming" "$target"
 placed=true
 
 # A WidgetKit extension can outlive its containing app; the old process can

@@ -30,6 +30,27 @@ extension HolidayEventStore {
                 && sources.map(\.title) == ["Holidays", "Holidays (2)", "Work"])
         precondition(
             sources.map(\.writable) == [false, true, true] && sources.map(\.local) == [false, true, false])
+        func preferred(_ savedID: String? = nil) async throws -> String? {
+            Self.defaultSource(in: try await self.sources(), savedID: savedID)
+        }
+        let normal = store.sources
+        store.sources += [EKCalendar("local", "中国大陆节假日", .local, true),
+                          EKCalendar("shared", "中国大陆节假日", .remote, false),
+                          EKCalendar("other", "中国大陆节假日备份", .subscription, false)]
+        let none = try await preferred()
+        precondition(none == nil)
+        store.sources.append(EKCalendar("mainland", "中国大陆节假日", .subscription, false))
+        let automatic = try await preferred()
+        let optOut = try await preferred("")
+        let manual = try await preferred("a")
+        precondition(automatic == "mainland" && optOut == nil && manual == nil)
+        let otherSubscription = EKCalendar("second", "China Mainland Holidays", .remote, false)
+        otherSubscription.isSubscribed = true
+        store.sources.append(otherSubscription)
+        let multiple = try await preferred()
+        precondition(multiple == nil)
+        store.sources = normal
+        print("PASS mainland holiday default, manual opt-out, subscriptions, duplicate and unrelated calendars")
         func seed(_ calendar: String, _ title: String, _ offset: Int, _ length: Int, _ all: Bool = true)
             -> EKEvent
         {

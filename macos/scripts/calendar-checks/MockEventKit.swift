@@ -10,6 +10,7 @@ final class EKCalendar {
     let title: String
     let type: EKCalendarType
     var allowsContentModifications: Bool
+    var isSubscribed = false
     var allowedEntityTypes: [Entity] = [.event]
     init(_ id: String, _ name: String, _ type: EKCalendarType, _ rw: Bool) {
         calendarIdentifier = id

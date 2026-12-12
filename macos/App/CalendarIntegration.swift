@@ -73,6 +73,10 @@ final class CalendarIntegration {
     private(set) var batch: ReminderBatch?
     private(set) var receiptError: String?
 
+    var defaultHolidaySource: String? {
+        HolidayEventStore.defaultSource(in: sources, savedID: UserDefaults.standard.string(forKey: Self.sourceKey))
+    }
+
     func select(_ id: String) {
         UserDefaults.standard.set(id, forKey: Self.sourceKey)
         sourceID = id

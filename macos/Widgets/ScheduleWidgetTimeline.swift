@@ -119,7 +119,7 @@ struct ScheduleWidgetTimeline: TimelineProvider {
         let now = Date()
         let contentMode = mode.contentMode(for: context.family)
         do {
-            guard let active = try TimetableStorage.loadActive() else {
+            guard let active = try WidgetSnapshot.loadActive() else {
                 completion(context.isPreview ? .sample(for: contentMode, at: now)
                            : ScheduleWidgetEntry(date: now, content: .missingTimetable))
                 return
@@ -136,7 +136,7 @@ struct ScheduleWidgetTimeline: TimelineProvider {
         let now = Date()
         let contentMode = mode.contentMode(for: context.family)
         do {
-            guard let active = try TimetableStorage.loadActive() else {
+            guard let active = try WidgetSnapshot.loadActive() else {
                 // The app requests a reload after saving or activating a timetable.
                 completion(Timeline(entries: [ScheduleWidgetEntry(date: now, content: .missingTimetable)], policy: .never))
                 return

@@ -55,6 +55,9 @@ struct AppSettingsEditor: View {
 
     @ViewBuilder private var holidayOptions: some View {
         CalendarAccess(calendars: calendars)
+            .onChange(of: calendars.sources, initial: true) {
+                if let id = calendars.defaultHolidaySource { library.selectHolidayCalendar(id) }
+            }
         if calendars.allowed || !calendars.sourceID.isEmpty {
             Picker("Holiday Calendar", selection: Binding(get: { calendars.sourceID },
                                                           set: library.selectHolidayCalendar)) {

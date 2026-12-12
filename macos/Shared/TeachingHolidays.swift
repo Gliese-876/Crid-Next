@@ -1,10 +1,10 @@
 import Foundation
 
-enum HolidayMode: String, Codable, CaseIterable, Sendable {
+enum HolidayMode: String, CaseIterable, Sendable {
     case withMakeup, daysOff, statutoryOnly
 }
 
-struct HolidaySettings: Codable, Equatable, Sendable {
+struct HolidaySettings: Equatable, Sendable {
     var enabled = true
     var mode: HolidayMode = .daysOff
     var makeupDays: [MakeupDay] = []
@@ -30,7 +30,7 @@ enum HolidaySettingsError: LocalizedError {
     }
 }
 
-struct MakeupDay: Codable, Equatable, Identifiable, Sendable {
+struct MakeupDay: Equatable, Identifiable, Sendable {
     var id = UUID()
     var date: String
     var follows: String
@@ -46,8 +46,16 @@ enum TeachingDayStatus: Equatable, Sendable {
     }
 }
 
-struct HolidayDay: Codable, Equatable, Sendable {
-    enum Kind: String, Codable, Sendable { case statutory, rest, work }
+struct HolidayDay: Equatable, Sendable {
+    enum Kind: String, Sendable { case statutory, rest, work }
     let name: String
     let kind: Kind
 }
+
+#if !CRID_WIDGET
+extension HolidayMode: Codable {}
+extension HolidaySettings: Codable {}
+extension MakeupDay: Codable {}
+extension HolidayDay: Codable {}
+extension HolidayDay.Kind: Codable {}
+#endif

@@ -156,15 +156,21 @@ final class ScheduleEngine: Sendable {
     private let term: TermRange?
     private let recurring: [Int: [Record]]
     private let fixed: [Date: [Record]]
-    private let daysOff: [String: HolidayDay]
+    private let daysOff: [Date: HolidayDay]
     private let makeupDays: [Date: Date]
 
     init(timetable: SavedTimetable, timeZone: TimeZone = .current, holidays: HolidaySettings = HolidaySettings()) {
         let calendar = ScheduleDate.calendar(in: timeZone, weekStartsSunday: timetable.term.weekStartsSunday)
         self.calendar = calendar
-        daysOff = holidays.enabled ? (holidays.calendarDays ?? [:]).filter { _, day in
-            day.kind == .statutory || (day.kind == .rest && holidays.mode != .statutoryOnly)
-        } : [:]
+        // Resolve civil dates once per time zone, never format keys while paging.
+        var closures: [Date: HolidayDay] = [:]
+        if holidays.enabled, let days = holidays.calendarDays {
+            for (key, day) in days where day.kind == .statutory ||
+                (day.kind == .rest && holidays.mode != .statutoryOnly) {
+                if let date = ScheduleDate.parse(key, calendar: calendar) { closures[date] = day }
+            }
+        }
+        daysOff = closures
         guard let first = ScheduleDate.parse(timetable.term.startDate, calendar: calendar),
               let last = ScheduleDate.parse(timetable.term.endDate, calendar: calendar), first <= last else {
             term = nil
@@ -235,7 +241,7 @@ final class ScheduleEngine: Sendable {
     }
 
     private func status(forDay day: Date) -> TeachingDayStatus {
-        if !daysOff.isEmpty, let holiday = daysOff[ScheduleDate.format(day, calendar: calendar)] {
+        if let holiday = daysOff[day] {
             return .holiday(holiday)
         }
         return makeupDays[day] == nil ? .regular : .makeup

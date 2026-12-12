@@ -1,4 +1,5 @@
 import Foundation
+import QuartzCore
 
 enum WeekReleaseMotion: Equatable {
     enum Source {
@@ -50,5 +51,53 @@ enum WeekReleaseMotion: Equatable {
             return .turn(Turn(duration: duration, settlingDuration: settlingDuration,
                               overshoot: overshoot, velocity: towardTarget))
         }
+    }
+}
+
+@available(macOS 14.0, *)
+extension WeekReleaseMotion {
+    /// Core Animation interpolates in seconds. Request the window's current display rate
+    /// only while this animation runs and leave room for variable refresh and power limits.
+    func animation(from start: CGFloat, to end: CGFloat, maximumFramesPerSecond: Int?) -> CAPropertyAnimation {
+        let keyPath = "position.x"
+        let animation: CAPropertyAnimation
+        switch self {
+        case .easeInOut(let duration), .easeOut(let duration):
+            let basic = CABasicAnimation(keyPath: keyPath)
+            basic.fromValue = start
+            basic.toValue = end
+            basic.duration = duration
+            basic.timingFunction = CAMediaTimingFunction(name: self == .easeOut(duration) ? .easeOut : .easeInEaseOut)
+            animation = basic
+        case .edgeSpring:
+            let spring = CASpringAnimation(perceptualDuration: 0.24, bounce: 0.36)
+            spring.keyPath = keyPath
+            spring.fromValue = start
+            spring.toValue = end
+            spring.duration = 0.274
+            animation = spring
+        case .turn(let turn):
+            let distance = abs(end - start) + turn.overshoot
+            let slope = distance > 0 ? turn.velocity * turn.duration / distance : 0
+            let curve = CAMediaTimingFunction(controlPoints: 0.43, Float(min(1, 0.43 * slope)), 0.55, 1)
+            let travel = CAKeyframeAnimation(keyPath: keyPath)
+            travel.duration = turn.duration + turn.settlingDuration
+            if turn.settlingDuration == 0 {
+                travel.values = [start, end]
+                travel.keyTimes = [0, 1]
+                travel.timingFunctions = [curve]
+            } else {
+                let peak = end + (end > start ? turn.overshoot : -turn.overshoot)
+                travel.values = [start, peak, end]
+                travel.keyTimes = [0, NSNumber(value: turn.duration / travel.duration), 1]
+                travel.timingFunctions = [curve, CAMediaTimingFunction(name: .easeInEaseOut)]
+            }
+            animation = travel
+        }
+        if let maximumFramesPerSecond, maximumFramesPerSecond > 60 {
+            let maximum = Float(maximumFramesPerSecond)
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: maximum, preferred: maximum)
+        }
+        return animation
     }
 }

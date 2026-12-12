@@ -1,4 +1,7 @@
-import AppKit
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import zlib
 
 // macOS adaptation of app/src/main/res/drawable/ic_launcher_foreground.xml. See the root LICENSE.
@@ -60,8 +63,10 @@ private struct IconCanvas {
 }
 
 private func drawIcon(size: Int) -> Data? {
-    guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    // Render gradients at higher precision to avoid baking 8-bit dithering into every layer.
+    let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+    guard let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 16, bytesPerRow: 0,
+                                  space: sRGB, bitmapInfo: bitmapInfo) else { return nil }
     let scale = CGFloat(size) / 1024
     context.translateBy(x: 0, y: CGFloat(size))
     context.scaleBy(x: scale, y: -scale)
@@ -117,8 +122,23 @@ private func drawIcon(size: Int) -> Data? {
     canvas.course(CGRect(x: 627, y: 637, width: 112, height: 78), colors: lightBlue)
 
     context.restoreGState()
-    guard let image = context.makeImage() else { return nil }
-    return NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+    guard let image = context.makeImage(),
+          let rgba8 = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: sRGB, bitmapInfo: bitmapInfo) else { return nil }
+    rgba8.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+
+    let png = NSMutableData()
+    guard let output = rgba8.makeImage(),
+          let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else {
+        return nil
+    }
+    // On the two largest canvases the long runs of identical colors compress better unfiltered.
+    var properties: [CFString: Any] = [:]
+    if size >= 512 {
+        properties[kCGImagePropertyPNGDictionary] = [kCGImagePropertyPNGCompressionFilter: IMAGEIO_PNG_FILTER_NONE]
+    }
+    CGImageDestinationAddImage(destination, output, properties as CFDictionary)
+    return CGImageDestinationFinalize(destination) ? png as Data : nil
 }
 
 private func appendBigEndian(_ value: UInt32, to data: inout Data) {

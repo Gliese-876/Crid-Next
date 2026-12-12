@@ -3,9 +3,9 @@ import UniformTypeIdentifiers
 
 struct WorksheetPicker: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: String
-    @State private var importing = false
-    @State private var issue: String?
+    @ViewState private var selected: String
+    @ViewState private var importing = false
+    @ViewState private var issue: String?
     let names: [String]
     let select: (String) async throws -> Void
 
@@ -40,8 +40,8 @@ struct WorksheetPicker: View {
 struct CampusImportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @State private var choosingFile = false
-    @State private var issue: String?
+    @ViewState private var choosingFile = false
+    @ViewState private var issue: String?
 
     let importFile: (URL) -> Void
     let showError: (String) -> Void

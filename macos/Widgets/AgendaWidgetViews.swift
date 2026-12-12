@@ -19,12 +19,7 @@ struct TodayWidgetView: View {
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 5)
                     if day.classes.contains(where: { $0.isInClass(at: now) }) {
-                        Text("In Class")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.primary.opacity(0.16), in: .capsule)
-                            .widgetAccentable()
+                        InClassBadge().widgetAccentable()
                     }
                     Text(day.date, format: .dateTime.month(.abbreviated).day())
                         .font(.caption)
@@ -37,14 +32,14 @@ struct TodayWidgetView: View {
                     let visible = day.visibleClasses(maximum: day.classCount > cells ? cells - 1 : cells, at: now)
                     let remaining = day.classCount - visible.count
                     let rowsPerColumn = (cells + 1) / 2
-                    let cellHeight = max(0, min(37, (proxy.size.height + spacing) / CGFloat(rowsPerColumn) - spacing))
+                    let cellHeight = max(0, min(52, (proxy.size.height + spacing) / CGFloat(rowsPerColumn) - spacing))
                     HStack(alignment: .top, spacing: 6) {
                         ForEach(0..<2) { column in
                             VStack(spacing: spacing) {
                                 ForEach(0..<rowsPerColumn, id: \.self) { row in
                                     let index = column * rowsPerColumn + row
                                     if visible.indices.contains(index) {
-                                        classCard(visible[index]).frame(height: cellHeight)
+                                        classCard(visible[index], roomy: cellHeight >= 39).frame(height: cellHeight)
                                     } else if index == visible.count, remaining > 0 {
                                         Text("\(remaining) more")
                                             .font(.caption.weight(.medium))
@@ -63,23 +58,24 @@ struct TodayWidgetView: View {
         }
     }
 
-    private func classCard(_ lesson: WidgetClass) -> some View {
-        WidgetCourseCard(lesson: lesson, isInClass: lesson.isInClass(at: now)) {
-            VStack(alignment: .leading, spacing: 1) {
+    private func classCard(_ lesson: WidgetClass, roomy: Bool) -> some View {
+        let active = lesson.isInClass(at: now)
+        return WidgetCourseCard(lesson: lesson, isInClass: active) {
+            VStack(alignment: .leading, spacing: roomy ? 3 : 1) {
                 Text(verbatim: lesson.name)
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: roomy ? 12 : 11, weight: active ? .bold : .semibold))
                     .lineLimit(1)
                 HStack(spacing: 4) {
                     Text(verbatim: lesson.timeRange)
-                        .font(.system(size: 9).monospacedDigit())
+                        .font(.system(size: roomy ? 10 : 9).monospacedDigit())
                         .fixedSize()
                     if !lesson.location.isEmpty {
                         Text(verbatim: lesson.location)
-                            .font(.system(size: 9))
+                            .font(.system(size: roomy ? 10 : 9))
                             .lineLimit(1)
                     }
                 }
-                .foregroundStyle(.secondary)
+                .foregroundStyle(active ? Color.primary : Color.secondary)
             }
         }
     }
@@ -93,11 +89,13 @@ struct NextClassWidgetView: View {
     var body: some View {
         if let lesson = state.lesson {
             VStack(alignment: .leading, spacing: 4) {
-                Label {
-                    Text(state.isInClass ? LocalizedStringKey("In Class") : "Next Class")
-                } icon: {
-                    Image(systemName: state.isInClass ? "book.fill" : "arrow.right.circle.fill")
-                        .widgetAccentable()
+                Group {
+                    if state.isInClass {
+                        InClassBadge().widgetAccentable()
+                    } else {
+                        Label("Next Class", systemImage: "arrow.right.circle.fill")
+                            .widgetAccentable()
+                    }
                 }
                 .font(.caption.weight(.semibold))
                 .lineLimit(1)

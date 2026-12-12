@@ -2,10 +2,14 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Select SwiftUI's property wrapper explicitly. The macOS 27 Command Line Tools
+// ship the State macro declaration without the SwiftUIMacros compiler plug-in.
+typealias ViewState<Value> = SwiftUI.State<Value>
+
 @main
 struct CridNextApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var library = TimetableLibrary()
+    @ViewState private var library = TimetableLibrary()
 
     var body: some Scene {
         Window("Crid Next", id: "timetable") {
@@ -119,7 +123,7 @@ struct TimetableFile: FileDocument {
 private struct TimetableWindow: View {
     @Bindable var library: TimetableLibrary
     @Environment(\.scenePhase) private var phase
-    @State private var confirmDelete = false
+    @ViewState private var confirmDelete = false
 
     var body: some View {
         Group {
@@ -210,6 +214,9 @@ private struct TimetableWindow: View {
                 Text("“\(name)” and its courses will be removed from this Mac.")
             }
         }
+        .task(id: library.today) { await library.waitForChange() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in library.refreshDay() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in library.refreshDay() }
         .onChange(of: phase) {
@@ -316,7 +323,7 @@ private struct GlassToolbarMenu<Content: View, Label: View>: View {
             .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 12)
             .frame(height: 36)
-            .glassEffect(.regular, in: .capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
             .padding(.horizontal, 4)
     }
 }

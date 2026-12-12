@@ -115,7 +115,18 @@ private func twoDigits(_ first: UInt8, _ second: UInt8) -> Int? {
     return Int(first - 0x30) * 10 + Int(second - 0x30)
 }
 
-struct ScheduledLesson: Equatable, Sendable {
+// The board and the WidgetKit projection use the same half-open time range.
+protocol ClassInterval {
+    var start: Date { get }
+    var end: Date { get }
+    var isCancelled: Bool { get }
+}
+
+extension ClassInterval {
+    func isInClass(at date: Date) -> Bool { !isCancelled && start <= date && date < end }
+}
+
+struct ScheduledLesson: Equatable, Sendable, ClassInterval {
     let courseName: String
     let courseIndex: Int
     let lessonIndex: Int
@@ -127,6 +138,7 @@ struct ScheduledLesson: Equatable, Sendable {
     let startMinute: Int
     let endMinute: Int
     var status: TeachingDayStatus = .regular
+    var isCancelled: Bool { status.holiday != nil }
 }
 
 struct TeachingDay: Equatable, Sendable {
@@ -272,6 +284,16 @@ final class ScheduleEngine: Sendable {
                                    date: day, start: start, end: end,
                                    startMinute: record.startMinute, endMinute: record.endMinute, status: status)
         }
+    }
+
+    /// A single wake-up covers all simultaneous changes. Midnight also changes the day header.
+    func nextChange(after date: Date) -> Date? {
+        var change = addingDay(to: calendar.startOfDay(for: date))
+        for lesson in lessons(on: date) where lesson.end > date {
+            let boundary = lesson.start > date ? lesson.start : lesson.end
+            change = min(change ?? boundary, boundary)
+        }
+        return change
     }
 
     func nextLesson(after date: Date) -> ScheduledLesson? {

@@ -2,16 +2,16 @@ import SwiftUI
 
 struct LessonEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var draft: Lesson
-    @State private var mode: MeetingMode
-    @State private var timing: MeetingTiming
-    @State private var weeks: String
-    @State private var date: Date
-    @State private var firstPeriod: Int
-    @State private var lastPeriod: Int
-    @State private var start: String
-    @State private var end: String
-    @State private var issue: String?
+    @ViewState private var draft: Lesson
+    @ViewState private var mode: MeetingMode
+    @ViewState private var timing: MeetingTiming
+    @ViewState private var weeks: String
+    @ViewState private var date: Date
+    @ViewState private var firstPeriod: Int
+    @ViewState private var lastPeriod: Int
+    @ViewState private var start: String
+    @ViewState private var end: String
+    @ViewState private var issue: String?
     let original: Lesson?
     let term: ScheduleTerm
     let save: (Lesson) -> Void

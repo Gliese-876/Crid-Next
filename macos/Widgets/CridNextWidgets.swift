@@ -130,10 +130,11 @@ struct WidgetCourseCard<Details: View>: View {
     @ViewBuilder let details: () -> Details
 
     var body: some View {
-        let swatch = lesson.swatch
+        let swatch = CourseColor.tint(lesson.color, position: lesson.id.courseIndex)
         let tint = mode == .fullColor ? swatch : Color.primary
         let shape = RoundedRectangle(cornerRadius: 4)
-        let backgroundOpacity = isInClass ? 0.44 : (contrast == .increased ? 0.22 : 0.12)
+        let backgroundOpacity = isInClass ? (mode == .fullColor ? CourseEmphasis.fillOpacity : 0.18)
+            : (contrast == .increased ? 0.17 : 0.10)
         HStack(spacing: 3) {
             Capsule()
                 .fill(tint.opacity(mode == .fullColor ? 1 : 0.72))
@@ -145,14 +146,11 @@ struct WidgetCourseCard<Details: View>: View {
         }
         .padding(.horizontal, inset)
         .padding(.vertical, verticalInset)
-        .background {
-            shape.fill(tint.opacity(backgroundOpacity))
-                .overlay { if isInClass { shape.fill(Color.primary.opacity(0.12)) } }
-        }
+        .background(shape.fill(tint.opacity(backgroundOpacity)))
         .overlay {
             if isInClass {
                 shape
-                    .strokeBorder(Color.primary.opacity(0.92), lineWidth: 1.5)
+                    .strokeBorder(Color.primary.opacity(0.92), lineWidth: contrast == .increased ? 2 : CourseEmphasis.outline)
                     .widgetAccentable()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
@@ -165,16 +163,7 @@ struct WidgetCourseCard<Details: View>: View {
 }
 
 private extension WidgetClass {
-    static let defaultSwatches: [Color] = [.blue, .teal, .indigo, .orange, .purple, .mint, .pink, .cyan]
-
     var accessibilityLabel: String {
         [name, timeRange, location].filter { !$0.isEmpty }.joined(separator: ", ")
-    }
-
-    var swatch: Color {
-        guard color != 0 else { return Self.defaultSwatches[id.courseIndex % Self.defaultSwatches.count] }
-        let argb = UInt32(bitPattern: color)
-        return Color(red: Double((argb >> 16) & 255) / 255, green: Double((argb >> 8) & 255) / 255,
-                     blue: Double(argb & 255) / 255)
     }
 }

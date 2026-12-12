@@ -6,8 +6,8 @@ struct AppSettingsEditor: View {
     let canEditHolidays: Bool
     let save: (HolidaySettings) throws -> Void
     @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
-    @State private var makeupDays: [MakeupDay]
-    @State private var issue: String?
+    @ViewState private var makeupDays: [MakeupDay]
+    @ViewState private var issue: String?
 
     private let calendar = ScheduleDate.calendar(in: .current)
     private let workdays = TeachingHolidays.workdays.sorted()

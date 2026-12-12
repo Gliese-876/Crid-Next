@@ -18,6 +18,7 @@
 "Delete this timetable?" = "删除这份课表？";
 "“%@” and its courses will be removed from this Mac." = "将从这台 Mac 删除「%@」及其中的课程。";
 "Today" = "今天";
+"In Class" = "正在上课";
 "Go to Today" = "回到今天";
 "Previous Week" = "上一周";
 "Next Week" = "下一周";

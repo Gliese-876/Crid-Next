@@ -2,12 +2,12 @@ import SwiftUI
 
 struct TermEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var timetable: SavedTimetable
-    @State private var start: Date
-    @State private var end: Date
-    @State private var showPeriods = false
-    @State private var issue: String?
-    @State private var unmatched: String?
+    @ViewState private var timetable: SavedTimetable
+    @ViewState private var start: Date
+    @ViewState private var end: Date
+    @ViewState private var showPeriods = false
+    @ViewState private var issue: String?
+    @ViewState private var unmatched: String?
     let isNew: Bool
     let fromImport: Bool
     let importWarnings: [String]

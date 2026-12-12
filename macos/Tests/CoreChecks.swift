@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import QuartzCore
 
 @main
 struct CoreChecks {
@@ -19,13 +20,17 @@ struct CoreChecks {
             ("Light horizontal drags follow the native point deltas", checkLightSwipe),
             ("A release preserves recent finger velocity and forgets a held flick", checkReleaseVelocity),
             ("Week releases follow finger speed and reserve the edge spring for an overpull", checkWeekReleaseMotion),
-            ("Fast swipes have the same bounded travel at 60 and 120 Hz", checkSwipeSpeed),
+            ("Fast swipes stay time-based from 60 to 360 Hz", checkSwipeSpeed),
             ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
+            ("Current classes, overlaps and the next display change", checkClassIntervals),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
             ("Local wall-clock time across daylight saving", checkDaylightSaving)
         ]
         #if os(macOS)
+        if #available(macOS 14.0, *) {
+            checks.append(("Native week animations adapt to the current display", checkWeekAnimations))
+        }
         checks.append(("Local storage revisions and selection", checkStoredRevisions))
         checks.append(("Course edits stay within the selected term", checkCourseEdits))
         checks.append(("Holiday settings survive timetable switches", checkStoredHolidays))
@@ -318,6 +323,8 @@ struct CoreChecks {
         try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")
     }
 
+    private static let refreshRates = [60, 90, 120, 144, 165, 240, 360]
+
     private static func checkLightSwipe() throws {
         for width: CGFloat in [725, 920, 1_120, 1_600] {
             for turn in WeekTurn.allCases {
@@ -370,7 +377,7 @@ struct CoreChecks {
                 try expect(send(.ended, 0, at: 3.3) == .passThrough, "Releasing a vertical drag keeps the current week")
                 try expect(send(.momentum, 0, y: 18, at: 3.32) == .passThrough, "Vertical momentum stays in the timetable")
 
-                for hz in [60, 120] {
+                for hz in refreshRates {
                     for rate: CGFloat in [80, 240, 480, 720, 1_000] {
                         let delta = rate / CGFloat(hz)
                         let samples = hz / 5
@@ -391,7 +398,7 @@ struct CoreChecks {
     }
 
     private static func checkReleaseVelocity() throws {
-        for hz in [60, 120] {
+        for hz in refreshRates {
             for sign: CGFloat in [-1, 1] {
                 func speed(at rate: CGFloat, after pause: TimeInterval, reverse: Bool = false,
                            cancelled: Bool = false) -> CGFloat {
@@ -469,11 +476,52 @@ struct CoreChecks {
         }
     }
 
+    @available(macOS 14.0, *)
+    private static func checkWeekAnimations() throws {
+        let width: CGFloat = 1_120
+        let turn = WeekReleaseMotion.resolve(for: .drag(.next), remainingPages: 1, width: width, velocity: -950)
+        let held = WeekReleaseMotion.resolve(for: .drag(.previous), remainingPages: -1, width: width)
+        for motion in [turn, held, .edgeSpring, .easeOut(0.14), .easeInOut(0.26)] {
+            let baseline = motion.animation(from: width, to: 0, maximumFramesPerSecond: nil)
+            try expect(baseline.preferredFrameRateRange == .default, "Use system pacing without an attached display")
+            for hz in [0, 48] + refreshRates {
+                let animation = motion.animation(from: width, to: 0, maximumFramesPerSecond: hz)
+                let range = animation.preferredFrameRateRange
+                if hz > 60 {
+                    try expect(range.minimum == 60 && range.maximum == Float(hz) && range.preferred == Float(hz),
+                               "Prefer the current display's maximum while allowing a lower refresh rate")
+                } else {
+                    try expect(range == .default, "Standard and unknown displays keep system pacing")
+                }
+                try expect(animation.keyPath == "position.x" && animation.duration == baseline.duration,
+                           "Changing displays keeps the same duration and moves only the sheet")
+                if let travel = animation as? CAKeyframeAnimation {
+                    let values = try unwrap(travel.values as? [CGFloat])
+                    try expect(values.first == width && values.last == 0 && (2...3).contains(values.count),
+                               "Core Animation interpolates the same endpoints with at most one overshoot")
+                    try expect(travel.keyTimes == (baseline as? CAKeyframeAnimation)?.keyTimes,
+                               "The turn and settling phases use the same fraction of time on every display")
+                } else if motion == .edgeSpring {
+                    try expect(animation is CASpringAnimation, "Overpull uses a native spring")
+                }
+            }
+        }
+    }
+
     private static func checkSwipeSpeed() throws {
         for width: CGFloat in [920, 1_600] {
             for turn in WeekTurn.allCases {
                 let sign = -CGFloat(turn.rawValue)
-                for hz in [60, 120] {
+                for hz in refreshRates {
+                    var contact = WeekSwipeGesture()
+                    let first = WeekSwipeGesture.Event(phase: .began, x: sign * 4_000, y: 0, timestamp: 0,
+                                                       firstSampleInterval: 1 / Double(hz))
+                    guard case .move(let initial) = contact.update(first, width: width, inside: true) else {
+                        throw CheckFailure("Expected movement in the initial finger-down packet.")
+                    }
+                    try expect(abs(initial * sign * width - 1_200 / CGFloat(hz)) < 0.001,
+                               "The first packet can move no further than one refresh interval")
+
                     for points: CGFloat in [480, 12_000] {
                         var drag = WeekSwipeGesture()
                         func send(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
@@ -494,6 +542,19 @@ struct CoreChecks {
                         try expect(send(.ended, 0, at: 0.1) == .finish(turn), "A fast release advances one week")
                         try expect(send(.momentum, 12_000, at: 0.2) == .consume, "Momentum after a fling is discarded")
                     }
+                }
+                var adaptive = WeekSwipeGesture()
+                _ = adaptive.update(.init(phase: .began, x: 0, y: 0, timestamp: 0, firstSampleInterval: 1 / 120),
+                                    width: width, inside: true)
+                var elapsed = 0.0
+                for hz in [120, 60, 240, 90, 144, 360, 165] {
+                    elapsed += 1 / Double(hz)
+                    let sample = WeekSwipeGesture.Event(phase: .changed, x: sign * 4_000, y: 0, timestamp: elapsed)
+                    guard case .move(let position) = adaptive.update(sample, width: width, inside: false) else {
+                        throw CheckFailure("An active drag must survive a change of cadence.")
+                    }
+                    try expect(abs(position * sign * width - 1_200 * elapsed) < 0.001,
+                               "A changing sample interval uses elapsed time even after leaving the board")
                 }
                 var flick = WeekSwipeGesture()
                 func input(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
@@ -579,6 +640,26 @@ struct CoreChecks {
         try expect(engine.nextLesson(after: monday.addingTimeInterval(10 * 3_600))?.lesson == earlierDate, "Prefer an earlier fixed date")
         try expect(engine.nextLesson(after: day("2026-11-01"))?.lesson == c, "Search across many unscheduled weeks")
         try expect(engine.nextLesson(after: day("2027-04-04")) == nil, "No next class after the final class")
+    }
+
+    private static func checkClassIntervals() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-13")
+        let plan = PlanPackage(name: "Overlaps", courses: [
+            Course(name: "A", lessons: [Lesson(weeks: [1], startTime: "08:00", endTime: "09:00")]),
+            Course(name: "B", lessons: [Lesson(date: "2026-09-07", startTime: "08:30", endTime: "09:15")]),
+            Course(name: "C", lessons: [Lesson(weeks: [1], startTime: "09:00", endTime: "09:15")])
+        ])
+        let engine = ScheduleEngine(timetable: SavedTimetable(plan: plan, term: term), timeZone: .gmt)
+        let dayStart = try day("2026-09-07")
+        let lessons = engine.lessons(on: dayStart)
+        func at(_ minute: Int) -> Date { dayStart.addingTimeInterval(Double(minute * 60)) }
+        for (minute, expected, next) in [(479, [], 480), (480, [0], 510), (510, [0, 1], 540),
+                                          (540, [1, 2], 555), (555, [], 1440)] {
+            let active = lessons.filter { $0.isInClass(at: at(minute)) }.map(\.courseIndex)
+            try expect(active == expected, "Emphasize all and only active lessons at minute \(minute)")
+            try expect(engine.nextChange(after: at(minute)) == at(next), "Next change at minute \(next)")
+        }
+        try expect(engine.nextChange(after: at(1440)) == at(2880), "An empty day needs only midnight")
     }
 
     private static func checkCampusExports() throws {
@@ -775,6 +856,10 @@ struct CoreChecks {
         let confirmed = ScheduleEngine(timetable: timetable, timeZone: .gmt,
                                        holidays: HolidaySettings(mode: .withMakeup, makeupDays: [makeup]))
         let meetings = confirmed.lessons(on: workday)
+        let cancelled = try unwrap(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first)
+        try expect(!cancelled.isInClass(at: cancelled.start), "Never emphasize a cancelled class")
+        let makeupLesson = try unwrap(meetings.first)
+        try expect(makeupLesson.isInClass(at: makeupLesson.start), "Emphasize a confirmed make-up class")
         try expect(meetings.map(\.lesson) == [thursday, fixed], "A confirmed make-up date uses the source weekday and week number")
         try expect(meetings.map(\.status) == [.makeup, .regular], "Keep fixed-date classes on the date specified in JSON")
         let projected = try unwrap(confirmed.teachingWeek(starting: confirmed.weekStart(containing: workday))
@@ -794,6 +879,9 @@ struct CoreChecks {
         let engine = ScheduleEngine(timetable: SavedTimetable(plan: plan, term: term), timeZone: zone)
         let beforeSwitch = try day("2026-03-07", timeZone: zone)
         let occurrence = try unwrap(engine.nextLesson(after: beforeSwitch))
+        let shortDay = try day("2026-03-08", timeZone: zone)
+        try expect(engine.nextChange(after: shortDay) == shortDay.addingTimeInterval(23 * 3600),
+                   "Use local midnight across a short day")
         try expect(occurrence.lesson == monday, "Skip a nonexistent local time range and continue looking")
         try expect(engine.calendar.component(.hour, from: occurrence.start) == 8, "Keep wall-clock time across DST")
         try expect(engine.weekNumber(on: occurrence.date) == 2, "Keep week numbering across DST")

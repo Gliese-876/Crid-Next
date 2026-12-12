@@ -1,7 +1,7 @@
 import Foundation
 import WidgetKit
 
-struct WidgetClass: Identifiable {
+struct WidgetClass: Identifiable, ClassInterval {
     struct ID: Hashable {
         let courseIndex: Int
         let lessonIndex: Int
@@ -20,7 +20,8 @@ struct WidgetClass: Identifiable {
         "\(ScheduleTime.format(startMinute))–\(ScheduleTime.format(endMinute))"
     }
 
-    func isInClass(at date: Date) -> Bool { start <= date && date < end }
+    // The widget projection contains only lessons that take place.
+    var isCancelled: Bool { false }
 }
 
 extension WidgetClass {
@@ -223,7 +224,7 @@ struct WidgetSchedule {
 
     private func nextClass(at date: Date, among lessons: [ScheduledLesson],
                            fallback: () -> ScheduledLesson?) -> NextClassState {
-        if let current = lessons.first(where: { $0.start <= date && date < $0.end }) {
+        if let current = lessons.first(where: { $0.isInClass(at: date) }) {
             return .inClass(WidgetClass(current))
         }
         guard let next = lessons.first(where: { $0.start > date }) ?? fallback() else { return .empty }

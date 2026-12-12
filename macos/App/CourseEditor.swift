@@ -3,8 +3,8 @@ import SwiftUI
 struct CourseList: View {
     let library: TimetableLibrary
     @Environment(\.dismiss) private var dismiss
-    @State private var filter = ""
-    @State private var edit: CoursePosition?
+    @ViewState private var filter = ""
+    @ViewState private var edit: CoursePosition?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,6 +23,8 @@ struct CourseList: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 10)
             if let courses = library.active?.plan.courses, !courses.isEmpty {
+                let now = library.today
+                let active = Set(library.engine?.lessons(on: now).filter { $0.isInClass(at: now) }.map(\.courseIndex) ?? [])
                 List {
                     ForEach(courses.indices.filter { filter.isEmpty || courses[$0].name.localizedCaseInsensitiveContains(filter) },
                             id: \.self) { index in
@@ -34,6 +36,7 @@ struct CourseList: View {
                                 Circle().fill(CourseColor.tint(course.color, position: index))
                                     .frame(width: 7, height: 7)
                                 Text(course.name).font(.body.weight(.medium)).lineLimit(1)
+                                if active.contains(index) { InClassBadge() }
                                 Spacer(minLength: 0)
                                 Text("\(course.lessons.count) meetings").foregroundStyle(.secondary)
                                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
@@ -73,10 +76,10 @@ private struct CoursePosition: Identifiable {
 
 struct CourseEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var course: Course
-    @State private var lessonToEdit: CoursePosition?
-    @State private var issue: String?
-    @State private var deleteCourse = false
+    @ViewState private var course: Course
+    @ViewState private var lessonToEdit: CoursePosition?
+    @ViewState private var issue: String?
+    @ViewState private var deleteCourse = false
     let position: Int?
     let term: ScheduleTerm
     let save: (Course, Int?) throws -> Void

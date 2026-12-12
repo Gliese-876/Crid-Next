@@ -21,13 +21,12 @@ struct WeekBoard: View {
                 .padding(.top, 20)
                 .padding(.bottom, 16)
             WeekSheet(firstWeek: first, calendar: engine.calendar, request: navigationRequest,
-                      contentRevision: WeekSheetContentRevision(engine: ObjectIdentifier(engine),
-                                                                day: engine.calendar.startOfDay(for: today)),
+                      contentRevision: WeekSheetContentRevision(engine: ObjectIdentifier(engine), asOf: today),
                       viewScrolledWeek: viewScrolledWeek) { weekStart in
                 let days = engine.teachingWeek(starting: weekStart).map { day in
                     BoardDay(schedule: day, isToday: engine.calendar.isDate(day.date, inSameDayAs: today))
                 }
-                WeekBoardPage(days: days, hasCourses: !timetable.plan.courses.isEmpty, editCourse: editCourse)
+                WeekBoardPage(days: days, now: today, hasCourses: !timetable.plan.courses.isEmpty, editCourse: editCourse)
             }
             .id(WeekSheetIdentity(timetable: timetable.id, timeZone: engine.calendar.timeZone,
                                   firstWeekday: engine.calendar.firstWeekday))
@@ -48,37 +47,49 @@ struct WeekBoard: View {
         let last = dates.last ?? first
         return HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
-                Group {
-                    if let week { Text("Week \(week)") }
-                    else { Text("Outside the Teaching Term") }
+                HStack(spacing: 10) {
+                    Group {
+                        if let week { Text("Week \(week)") }
+                        else { Text("Outside the Teaching Term") }
+                    }
+                    .font(.largeTitle.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    if engine.lessons(on: today).contains(where: { $0.isInClass(at: today) }) {
+                        let visible = engine.weekStart(containing: today) == first
+                        InClassBadge().opacity(visible ? 1 : 0).accessibilityHidden(!visible)
+                    }
                 }
-                .font(.system(size: 28, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
-                Text("\(first, format: .dateTime.month(.abbreviated).day()) – \(last, format: .dateTime.year().month(.abbreviated).day())")
+                Text(verbatim: (first..<last).formatted(.interval.year().month(.abbreviated).day()))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            HStack(spacing: 10) {
-                Button(action: goToToday) {
-                    Text("Today")
-                        .font(.callout.weight(.medium))
-                        .padding(.horizontal, 8)
-                        .frame(height: weekControlHeight)
-                        .padding(weekControlInset)
-                        .contentShape(Capsule())
-                        .glassEffect(.regular, in: .capsule)
-                }
-                .help("Go to Today")
-                HStack(spacing: 2) {
-                    weekArrow("chevron.left", title: "Previous Week", action: previous)
-                    weekArrow("chevron.right", title: "Next Week", action: next)
-                }
-                .padding(weekControlInset)
-                .glassEffect(.regular, in: .capsule)
+            GlassEffectContainer(spacing: 6) {
+                weekControls
             }
-            .buttonStyle(.plain)
         }
+    }
+
+    private var weekControls: some View {
+        HStack(spacing: 10) {
+            Button(action: goToToday) {
+                Text("Today")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 8)
+                    .frame(height: weekControlHeight)
+                    .padding(weekControlInset)
+                    .contentShape(Capsule())
+                    .glassEffect(.regular.interactive(), in: .capsule)
+            }
+            .help("Go to Today")
+            HStack(spacing: 2) {
+                weekArrow("chevron.left", title: "Previous Week", action: previous)
+                weekArrow("chevron.right", title: "Next Week", action: next)
+            }
+            .padding(weekControlInset)
+            .glassEffect(.regular, in: .capsule)
+        }
+        .buttonStyle(.plain)
     }
 
     private func weekArrow(_ symbol: String, title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
@@ -94,13 +105,13 @@ struct WeekBoard: View {
 
 private struct WeekBoardPage: View {
     let days: [BoardDay]
+    let now: Date
     let hasCourses: Bool
     let editCourse: (Int) -> Void
 
     @Environment(WeekPageActivity.self) private var activity
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @State private var openedDay: Date?
+    @ViewState private var openedDay: Date?
     private let axisWidth: CGFloat = 54
     private let topPadding: CGFloat = 12
     private let trailingInset: CGFloat = 14
@@ -136,14 +147,14 @@ private struct WeekBoardPage: View {
                     }
                 }
                 Text(day.date, format: .dateTime.day())
-                    .font(.system(size: 17, weight: day.isToday ? .bold : .medium).monospacedDigit())
-                    .foregroundStyle(day.isToday ? Color.accentColor : Color.primary)
+                    .font(.title3.weight(day.isToday ? .bold : .medium).monospacedDigit())
+                    .foregroundStyle(day.isToday ? Color.white : Color.primary)
+                    .padding(.horizontal, 7)
+                    .frame(minWidth: 26, minHeight: 25)
+                    .background { if day.isToday { Capsule().fill(Color.accentColor) } }
             }
             .frame(maxWidth: .infinity)
             .frame(height: 49)
-            .background {
-                if day.isToday { Capsule().fill(Color.accentColor.opacity(0.13)).frame(width: 54) }
-            }
             .contentShape(Rectangle())
             .opacity(day.week == nil && !day.isToday ? 0.58 : 1)
         }
@@ -192,9 +203,6 @@ private struct WeekBoardPage: View {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
-                    .overlay(alignment: .topLeading) {
-                        if !tiles.isEmpty { courseInk(tiles) }
-                    }
                     .overlay {
                         if !tiles.isEmpty { CourseColumn(tiles: tiles, editCourse: editCourse) }
                     }
@@ -234,26 +242,9 @@ private struct WeekBoardPage: View {
             let cardHeight = min(height - top, max(22, CGFloat(lesson.endMinute - lesson.startMinute) * scale - 2))
             let rect = CGRect(x: left + 4 + CGFloat(placement.lane) * laneWidth, y: top + 1,
                               width: max(1, laneWidth - 3), height: max(1, cardHeight))
-            return BoardTile(lesson: lesson, frame: rect)
+            return BoardTile(lesson: lesson, frame: rect, isInClass: lesson.isInClass(at: now),
+                             highContrast: contrast == .increased)
         }
-    }
-
-    private func courseInk(_ tiles: [BoardTile]) -> some View {
-        // The artwork travels as a single surface. One native view supplies editing,
-        // keyboard focus, help and accessibility at the matching course positions.
-        let appearance: NSAppearance.Name = switch (colorScheme, contrast) {
-        case (.dark, .increased): .accessibilityHighContrastDarkAqua
-        case (.light, .increased): .accessibilityHighContrastAqua
-        case (.dark, _): .darkAqua
-        default: .aqua
-        }
-        return ZStack(alignment: .topLeading) {
-            ForEach(tiles.indices, id: \.self) { index in
-                CourseTileImage(tile: tiles[index], appearance: appearance).equatable()
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     private var emptyWeek: some View {
@@ -292,7 +283,10 @@ private struct WeekBoardPage: View {
                                     Circle().fill(CourseColor.tint(lesson.color, position: lesson.courseIndex))
                                         .frame(width: 6, height: 6)
                                     VStack(alignment: .leading, spacing: 3) {
-                                        Text(lesson.courseName).fontWeight(.medium)
+                                        HStack(spacing: 5) {
+                                            Text(lesson.courseName).fontWeight(.medium).lineLimit(1)
+                                            if lesson.isInClass(at: now) { InClassBadge() }
+                                        }
                                         Text(lessonAccessibility(lesson, timeRange: lesson.timeRange))
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
@@ -406,51 +400,11 @@ private struct LessonPlacement {
     }
 }
 
-private struct CourseTileImage: View, Equatable {
-    @Environment(\.displayScale) private var scale
-    let tile: BoardTile
-    let appearance: NSAppearance.Name
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.tile == rhs.tile && lhs.appearance == rhs.appearance
-    }
-
-    var body: some View {
-        let frame = tile.frame
-        let pixels = CGRect(x: frame.minX * scale, y: frame.minY * scale,
-                            width: frame.width * scale, height: frame.height * scale).integral
-        if let image = draw(in: pixels) {
-            Image(decorative: image, scale: scale, orientation: .up)
-                .interpolation(.none)
-                .offset(x: pixels.minX / scale, y: pixels.minY / scale)
-        }
-    }
-
-    private func draw(in pixels: CGRect) -> CGImage? {
-        let width = Int(pixels.width)
-        let height = Int(pixels.height)
-        guard width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let graphics = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
-                                       bytesPerRow: 0, space: space,
-                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        graphics.translateBy(x: -pixels.minX, y: pixels.maxY)
-        graphics.scaleBy(x: scale, y: -scale)
-
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: graphics, flipped: true)
-        if let theme = NSAppearance(named: appearance) {
-            theme.performAsCurrentDrawingAppearance { CourseTileInk.draw([tile]) }
-        } else {
-            CourseTileInk.draw([tile])
-        }
-        return graphics.makeImage()
-    }
-}
-
 private struct BoardTile: Equatable {
     let lesson: ScheduledLesson
     let frame: CGRect
+    let isInClass: Bool
+    let highContrast: Bool
 }
 
 private struct CourseColumn: NSViewRepresentable {
@@ -477,7 +431,6 @@ private final class CourseColumnView: NSView {
         while buttons.count > newTiles.count { buttons.removeLast().removeFromSuperview() }
         while buttons.count < newTiles.count {
             let button = CourseHitButton(frame: .zero)
-            button.isBordered = false
             button.target = self
             button.action = #selector(openCourse(_:))
             addSubview(button)
@@ -485,9 +438,10 @@ private final class CourseColumnView: NSView {
         }
         for (button, tile) in zip(buttons, newTiles) {
             let lesson = tile.lesson
-            let details = lessonAccessibility(lesson, timeRange: lesson.timeRange)
+            let status = tile.isInClass ? String(localized: "In Class") + ", " : ""
+            let details = status + lessonAccessibility(lesson, timeRange: lesson.timeRange)
             button.tag = lesson.courseIndex
-            button.frame = tile.frame
+            button.install(tile)
             button.toolTip = details
             button.setAccessibilityLabel(lesson.courseName)
             button.setAccessibilityValue(details)
@@ -499,8 +453,10 @@ private final class CourseColumnView: NSView {
 }
 
 @MainActor private enum CourseTileInk {
+    private static let activeFont = NSFont.systemFont(ofSize: 12, weight: .bold)
     private static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
     private static let compactFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
+    private static let statusFont = NSFont.systemFont(ofSize: 10, weight: .bold)
     private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
     private static let locationFont = NSFont.systemFont(ofSize: 10)
     private static let paragraph: NSParagraphStyle = {
@@ -509,54 +465,46 @@ private final class CourseColumnView: NSView {
         return style
     }()
 
-    static func draw(_ tiles: [BoardTile]) {
-        for tile in tiles {
-            let lesson = tile.lesson
-            let rect = tile.frame
-            let tint = NSColor(CourseColor.tint(lesson.color, position: lesson.courseIndex))
-            let shape = NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7)
-            NSColor.controlBackgroundColor.setFill()
-            shape.fill()
-            tint.withAlphaComponent(0.17).setFill()
-            shape.fill()
-
-            NSGraphicsContext.saveGraphicsState()
-            shape.addClip()
-            tint.setFill()
-            NSBezierPath(rect: NSRect(x: rect.minX, y: rect.minY, width: 3, height: rect.height)).fill()
-
-            let textWidth = max(1, rect.width - 12)
-            let textX = rect.minX + 8
-            let titleFont = rect.height >= 32 ? Self.titleFont : Self.compactFont
-            let lineHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
-            let titleLimit = rect.height >= 67 ? 2 * lineHeight : lineHeight
-            let title = NSAttributedString(string: lesson.courseName, attributes: [
-                .font: titleFont, .foregroundColor: NSColor.labelColor,
-                .paragraphStyle: Self.paragraph,
-                .strikethroughStyle: lesson.status.holiday == nil ? 0 : NSUnderlineStyle.single.rawValue
-            ])
-            let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
-            let titleHeight = min(titleLimit, ceil(title.boundingRect(
-                with: NSSize(width: textWidth, height: titleLimit), options: options
-            ).height))
-            let titleRect = NSRect(x: textX, y: rect.minY + 4, width: textWidth, height: titleHeight)
-            title.draw(with: titleRect, options: options)
-            var nextLine = titleRect.maxY + 3
-            if rect.height >= 43 {
-                drawCaption(lesson.timeRange, at: NSPoint(x: textX, y: nextLine), width: textWidth, font: Self.timeFont)
-                nextLine += 15
-            }
-            if rect.height >= 55, !lesson.lesson.location.isEmpty {
-                drawCaption(lesson.lesson.location, at: NSPoint(x: textX, y: nextLine),
-                            width: textWidth, font: Self.locationFont)
-            }
-            NSGraphicsContext.restoreGraphicsState()
+    static func draw(_ tile: BoardTile, in rect: CGRect) {
+        let lesson = tile.lesson
+        let leading: CGFloat = tile.isInClass ? 12 : 9
+        let textWidth = max(1, rect.width - leading - 4)
+        let textX = rect.minX + leading
+        let titleFont = rect.height < 32 ? Self.compactFont : (tile.isInClass ? Self.activeFont : Self.titleFont)
+        let lineHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
+        let titleLimit = rect.height >= 67 ? 2 * lineHeight : lineHeight
+        let title = NSAttributedString(string: lesson.courseName, attributes: [
+            .font: titleFont, .foregroundColor: NSColor.black,
+            .paragraphStyle: Self.paragraph,
+            .strikethroughStyle: lesson.status.holiday == nil ? 0 : NSUnderlineStyle.single.rawValue
+        ])
+        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
+        let titleHeight = min(titleLimit, ceil(title.boundingRect(
+            with: NSSize(width: textWidth, height: titleLimit), options: options
+        ).height))
+        let titleRect = NSRect(x: textX, y: rect.minY + 4, width: textWidth, height: titleHeight)
+        title.draw(with: titleRect, options: options)
+        var nextLine = titleRect.maxY + 3
+        if tile.isInClass && rect.maxY - nextLine >= 47 && textWidth >= 62 {
+            drawCaption(String(localized: "In Class"), at: NSPoint(x: textX, y: nextLine),
+                        width: textWidth, font: Self.statusFont, emphasized: true)
+            nextLine += 15
+        }
+        if rect.maxY - nextLine >= 13 {
+            drawCaption(lesson.timeRange, at: NSPoint(x: textX, y: nextLine),
+                        width: textWidth, font: Self.timeFont, emphasized: tile.isInClass || tile.highContrast)
+            nextLine += 15
+        }
+        if rect.maxY - nextLine >= 13, !lesson.lesson.location.isEmpty {
+            drawCaption(lesson.lesson.location, at: NSPoint(x: textX, y: nextLine),
+                        width: textWidth, font: Self.locationFont, emphasized: tile.isInClass || tile.highContrast)
         }
     }
 
-    private static func drawCaption(_ value: String, at origin: NSPoint, width: CGFloat, font: NSFont) {
+    private static func drawCaption(_ value: String, at origin: NSPoint, width: CGFloat, font: NSFont, emphasized: Bool) {
         let text = NSAttributedString(string: value, attributes: [
-            .font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: Self.paragraph
+            .font: font, .foregroundColor: emphasized ? NSColor.black : NSColor(white: 0.30, alpha: 1),
+            .paragraphStyle: Self.paragraph
         ])
         let height = ceil(font.ascender - font.descender + font.leading)
         text.draw(with: NSRect(origin: origin, size: NSSize(width: width, height: height)),
@@ -565,7 +513,98 @@ private final class CourseColumnView: NSView {
 }
 
 private final class CourseHitButton: NSButton {
-    override func draw(_ dirtyRect: NSRect) {}
+    private let stripe = CALayer()
+    private let ink = CALayer()
+    private let stencil = CALayer()
+    private var tile: BoardTile?
+    // Two title lines plus status, time and room. Taller cards only extend the fill.
+    private static let maxInkHeight: CGFloat = 88
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title = ""
+        isBordered = false
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        layer?.cornerCurve = .continuous
+        layer?.addSublayer(stripe)
+        layer?.addSublayer(ink)
+        ink.mask = stencil
+    }
+
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() {
+        layer?.opacity = isHighlighted ? 0.74 : 1
+    }
+
+    func install(_ tile: BoardTile) {
+        guard self.tile != tile else { return }
+        self.tile = tile
+        frame = tile.frame
+        // AppKit can cull draw(_:) outside the viewport. Prepare the incoming page
+        // before Core Animation moves it into view, including during a drag.
+        render()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        render()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        render()
+    }
+
+    private func render() {
+        guard let tile, let layer else { return }
+        let scale = window?.backingScaleFactor ?? layer.contentsScale
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        let tint = NSColor(CourseColor.tint(tile.lesson.color, position: tile.lesson.courseIndex))
+        let active = tile.isInClass
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let label = NSColor.labelColor.cgColor
+            let highContrast = tile.highContrast
+            let amount = active ? CourseEmphasis.fillOpacity : (highContrast ? 0.20 : 0.14)
+            layer.backgroundColor = NSColor.controlBackgroundColor.blended(withFraction: amount, of: tint)?.cgColor
+            layer.borderColor = label
+            layer.borderWidth = active ? (highContrast ? 2 : CourseEmphasis.outline) : 0
+            stripe.backgroundColor = tint.cgColor
+            stripe.frame = CGRect(x: 3, y: 4, width: active ? 4 : 3, height: max(0, bounds.height - 8))
+            stripe.cornerRadius = 1.5
+            ink.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(Self.maxInkHeight, bounds.height))
+            ink.backgroundColor = label
+            stencil.frame = ink.bounds
+            stencil.contentsScale = scale
+            stencil.contents = makeMask(tile, scale: scale)
+            ink.isHidden = stencil.contents == nil
+        }
+    }
+
+    // One coverage byte per pixel. Core Animation supplies the adaptive label color.
+    private func makeMask(_ tile: BoardTile, scale: CGFloat) -> CGImage? {
+        let width = Int(ceil(ink.bounds.width * scale))
+        let height = Int(ceil(ink.bounds.height * scale))
+        guard width > 0, height > 0,
+              let graphics = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                       bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                                       bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+        graphics.setFillColor(gray: 1, alpha: 1)
+        graphics.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        graphics.translateBy(x: 0, y: CGFloat(height))
+        graphics.scaleBy(x: scale, y: -scale)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: graphics, flipped: true)
+        CourseTileInk.draw(tile, in: bounds)
+        guard let data = graphics.makeImage()?.dataProvider else { return nil }
+        return CGImage(maskWidth: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+                       bytesPerRow: graphics.bytesPerRow, provider: data, decode: nil, shouldInterpolate: false)
+    }
 
     override func accessibilityPerformPress() -> Bool {
         guard isEnabled else { return false }
@@ -580,16 +619,7 @@ private final class CourseHitButton: NSButton {
     }
 }
 
-enum CourseColor {
-    private static let standard: [Color] = [.blue, .teal, .indigo, .orange, .purple, .mint, .pink, .cyan]
-
-    static func tint(_ argb: Int32, position: Int) -> Color {
-        guard argb != 0 else { return standard[position % standard.count] }
-        let bits = UInt32(bitPattern: argb)
-        return Color(red: Double((bits >> 16) & 255) / 255,
-                     green: Double((bits >> 8) & 255) / 255, blue: Double(bits & 255) / 255)
-    }
-
+extension CourseColor {
     @MainActor static func argb(_ color: Color) -> Int32 {
         guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return 0 }
         let red = UInt32((max(0, min(1, rgb.redComponent)) * 255).rounded())

@@ -22,6 +22,7 @@ struct WeekSwipeGesture {
         let x: CGFloat
         let y: CGFloat
         let timestamp: TimeInterval
+        var firstSampleInterval: TimeInterval?
     }
 
     enum Update: Equatable {
@@ -117,7 +118,16 @@ struct WeekSwipeGesture {
         defer { self.drag = drag }
         // AppKit timestamps are independent of how quickly the main thread drains its queue.
         // A pause grants at most one short step, and equal timestamps grant no extra distance.
-        let elapsed = drag.sampleTime.map { max(0, event.timestamp - $0) } ?? (1.0 / 120)
+        // A began event can already carry movement. Only that packet lacks a prior
+        // timestamp. Bound it by one refresh, or ten points without a known screen.
+        let elapsed: TimeInterval
+        if let previous = drag.sampleTime {
+            elapsed = max(0, event.timestamp - previous)
+        } else if let interval = event.firstSampleInterval, interval.isFinite, interval > 0 {
+            elapsed = interval
+        } else {
+            elapsed = 10 / Self.maximumPointsPerSecond
+        }
         drag.sampleTime = max(drag.sampleTime ?? event.timestamp, event.timestamp)
         var delta = event.x
         if drag.axis == .undecided || drag.axis == .tentativeHorizontal {

@@ -31,7 +31,7 @@ struct WeekWidgetView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: week.name)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.headline)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 if let start = week.days.first?.date, let end = week.days.last?.date {
@@ -42,6 +42,9 @@ struct WeekWidgetView: View {
                 }
             }
             Spacer(minLength: 0)
+            if week.days.contains(where: { $0.classes.contains(where: { $0.isInClass(at: now) }) }) {
+                InClassBadge().widgetAccentable()
+            }
             if let number = week.number {
                 Text("Week \(number)")
                     .font(.caption.weight(.semibold))
@@ -186,7 +189,7 @@ private struct WeekDayColumn: View {
                 .background {
                     if isToday {
                         Capsule()
-                            .fill(mode == .fullColor ? Color.indigo : Color.primary.opacity(0.18))
+                            .fill(mode == .fullColor ? Color.accentColor : Color.primary.opacity(0.18))
                             .widgetAccentable()
                     }
                 }

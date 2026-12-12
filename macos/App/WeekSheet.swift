@@ -5,7 +5,7 @@ import SwiftUI
 
 struct WeekSheetContentRevision: Equatable {
     let engine: ObjectIdentifier
-    let day: Date
+    let asOf: Date
 }
 
 @MainActor @Observable
@@ -17,7 +17,7 @@ final class WeekPageActivity {
 
 struct WeekSheet<Page: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var pager: WeekPager
+    @ViewState private var pager: WeekPager
 
     let request: WeekNavigationRequest?
     let contentRevision: WeekSheetContentRevision?
@@ -47,6 +47,9 @@ struct WeekSheet<Page: View>: View {
             .onChange(of: request) { _, request in
                 if let request { pager.navigate(to: request.date, reduceMotion: reduceMotion) }
             }
+            .onChange(of: reduceMotion) { _, reduced in
+                if reduced { pager.stop() }
+            }
             .onDisappear { pager.stop() }
     }
 }
@@ -60,13 +63,18 @@ private struct WeekPageSurface<Page: View>: NSViewRepresentable {
 
     func updateNSView(_ view: WeekViewport, context: Context) {
         let environment = context.environment
-        view.build = { date, activity in AnyView(page(date).environment(activity).environment(\.self, environment)) }
+        view.build = { [page] date, activity in AnyView(page(date).environment(activity).environment(\.self, environment)) }
         pager.attach(to: view)
         let appearance = WeekPageAppearance(environment)
         let refresh = contentRevision == nil || contentRevision != view.revision || appearance != view.pageAppearance
         view.revision = contentRevision
         view.pageAppearance = appearance
         view.show(pager.pages, refresh: refresh)
+    }
+
+    static func dismantleNSView(_ view: WeekViewport, coordinator: Void) {
+        view.show([])
+        view.build = nil
     }
 }
 
@@ -175,9 +183,8 @@ private final class WeekViewport: NSView {
         let changed = pages != newPages
         guard changed || refresh else { return }
         if changed {
-            for (date, host) in hosts where !newPages.contains(where: { $0.date == date }) {
-                host.view.removeFromSuperview()
-                hosts.removeValue(forKey: date)
+            for page in pages where !newPages.contains(where: { $0.date == page.date }) {
+                hosts.removeValue(forKey: page.date)?.view.removeFromSuperview()
             }
         }
         for page in newPages {
@@ -248,7 +255,13 @@ private final class WeekViewport: NSView {
         CATransaction.setDisableActions(true)
         place(at: destination)
         let targetX = layer.position.x
-        let animation = Self.animation(timing, start: targetX - distance, end: targetX)
+        let animation = timing.animation(from: targetX - distance, to: targetX,
+                                         maximumFramesPerSecond: window?.screen?.maximumFramesPerSecond)
+        // Start the handoff on the layer's clock, before the title and selection
+        // are committed. Waiting for that commit can repeat the last drag frame.
+        if case .turn = timing {
+            animation.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil)
+        }
         sequence &+= 1
         let id = sequence
         flight = Flight(id: id, from: start, to: destination, targetX: targetX, width: width, completed: completed)
@@ -261,46 +274,6 @@ private final class WeekViewport: NSView {
         }
         layer.add(animation, forKey: Self.key)
         CATransaction.commit()
-    }
-
-    private static func animation(_ timing: WeekReleaseMotion, start: CGFloat, end: CGFloat) -> CAPropertyAnimation {
-        let keyPath = "position.x"
-        switch timing {
-        case .easeInOut(let duration), .easeOut(let duration):
-            let animation = CABasicAnimation(keyPath: keyPath)
-            animation.fromValue = start
-            animation.toValue = end
-            animation.duration = duration
-            animation.timingFunction = CAMediaTimingFunction(name: timing == .easeOut(duration) ? .easeOut : .easeInEaseOut)
-            return animation
-        case .edgeSpring:
-            let spring = Spring(duration: 0.24, bounce: 0.36)
-            let animation = CASpringAnimation(keyPath: keyPath)
-            animation.mass = spring.mass
-            animation.stiffness = spring.stiffness
-            animation.damping = spring.damping
-            animation.fromValue = start
-            animation.toValue = end
-            animation.duration = 0.274
-            return animation
-        case .turn(let turn):
-            let distance = abs(end - start)
-            let slope = turn.velocity * turn.duration / (distance + turn.overshoot)
-            let curve = CAMediaTimingFunction(controlPoints: 0.43, Float(min(1, 0.43 * slope)), 0.55, 1)
-            let animation = CAKeyframeAnimation(keyPath: keyPath)
-            animation.duration = turn.duration + turn.settlingDuration
-            if turn.settlingDuration == 0 {
-                animation.values = [start, end]
-                animation.keyTimes = [0, 1]
-                animation.timingFunctions = [curve]
-            } else {
-                let peak = end + (end > start ? turn.overshoot : -turn.overshoot)
-                animation.values = [start, peak, end]
-                animation.keyTimes = [0, NSNumber(value: turn.duration / animation.duration), 1]
-                animation.timingFunctions = [curve, CAMediaTimingFunction(name: .easeInEaseOut)]
-            }
-            return animation
-        }
     }
 }
 
@@ -319,6 +292,7 @@ private final class WeekPager {
         let next: Page?
         let bounds: ClosedRange<CGFloat>
         var crossedEdge: WeekTurn?
+        var visibleColumns: ClosedRange<Int>?
 
         mutating func recordCrossing(from start: CGFloat, to end: CGFloat) {
             let direction: WeekTurn = end < start ? .next : .previous
@@ -398,8 +372,17 @@ private final class WeekPager {
             let displayed = min(drag.bounds.upperBound, max(drag.bounds.lowerBound, proposed))
             drag.recordCrossing(from: offset, to: displayed)
             drag.origin += displayed - proposed
+            // A diagonal start can still belong to the vertical scroll view. Move the
+            // existing sheet immediately, but defer the other hosting tree until axis lock.
+            // Between column boundaries only the layer position changes.
+            if !provisional || drag.visibleColumns != nil {
+                let columns = Int(floor(-displayed))...Int(ceil(-displayed))
+                if drag.visibleColumns != columns {
+                    display(drag.pages, at: displayed)
+                    drag.visibleColumns = columns
+                }
+            }
             contact = drag
-            display(drag.pages, at: displayed)
             offset = displayed
             surface?.place(at: displayed, movingOnly: !provisional)
             updateInput()
@@ -436,15 +419,8 @@ private final class WeekPager {
     func stop() {
         swipe.interrupt()
         contact = nil
-        allowsVerticalScroll = false
         _ = surface?.freeze()
-        isSettling = false
-        selected = Page(date: selected.date, column: 0)
-        pages = [selected]
-        offset = 0
-        surface?.show(pages)
-        surface?.place(at: 0)
-        updateInput()
+        land(on: selected)
     }
 
     private func takeControl() {

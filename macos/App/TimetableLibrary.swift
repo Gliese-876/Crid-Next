@@ -49,10 +49,20 @@ final class TimetableLibrary {
         if timeZoneChanged, let active {
             engine = ScheduleEngine(timetable: active, holidays: index.holidays)
         }
-        if timeZoneChanged || !calendar.isDate(today, inSameDayAs: now) {
-            today = now
-            if wasViewingToday { navigate(to: now) }
-        }
+        let dayChanged = timeZoneChanged || !calendar.isDate(today, inSameDayAs: now)
+        today = now
+        if dayChanged && wasViewingToday { navigate(to: now) }
+    }
+
+    func waitForChange() async {
+        guard let boundary = engine?.nextChange(after: today) else { return }
+        do {
+            while boundary > Date.now {
+                try await Task.sleep(for: .seconds(max(0, boundary.timeIntervalSinceNow)))
+            }
+            try Task.checkCancellation()
+            refreshDay()
+        } catch { /* The window closed, or a new schedule or wall clock superseded this wait. */ }
     }
 
     func showToday() {
@@ -182,6 +192,8 @@ final class TimetableLibrary {
                let start = ScheduleDate.parse(active.term.startDate, calendar: engine.calendar) {
                 navigate(to: start)
             }
+        } else {
+            refreshDay()
         }
     }
 

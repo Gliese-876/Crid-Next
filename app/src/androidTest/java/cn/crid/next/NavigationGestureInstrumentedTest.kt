@@ -201,6 +201,53 @@ class NavigationGestureInstrumentedTest {
         assertEquals("A date tap is not a week swipe", before, weekLabel())
     }
 
+    @Test fun tappingTheSelectedTimetableReturnsToThisWeekInBothThemes() {
+        val tab = compose.onNodeWithTag("nav_week")
+        for (glass in listOf(false, true)) {
+            runBlocking {
+                repository.update { it.copy(settings = it.settings.copy(
+                    liquidGlassEnabled = glass, weekStartsSunday = glass)) }
+            }
+            compose.waitForIdle()
+            val current = weekLabel()
+            node("current_day").assertExists()
+            node("week_switcher").performTouchInput { swipeLeft() }
+            compose.waitForIdle()
+            val next = weekLabel()
+            assertNotEquals(current, next)
+            node("current_day").assertDoesNotExist()
+
+            compose.onNodeWithTag("nav_today").performClick()
+            compose.waitForIdle()
+            tab.performTouchInput { click() }
+            compose.waitForIdle()
+            assertEquals("Entering Timetable keeps the browsed week", next, weekLabel())
+            if (glass) {
+                val vertical = compose.onAllNodesWithTag("side_navigation").fetchSemanticsNodes().isNotEmpty()
+                tab.performTouchInput {
+                    down(center)
+                    moveBy(if (vertical) Offset(0f, height * .35f) else Offset(width * .35f, 0f))
+                    moveTo(center)
+                    up()
+                }
+                compose.waitForIdle()
+                assertEquals("Returning a drag to its source preserves the week", next, weekLabel())
+            }
+            tab.performTouchInput { click() }
+            compose.waitForIdle()
+            tab.assertIsSelected()
+            assertEquals(current, weekLabel())
+            node("current_day").assertExists()
+
+            node("week_grid_header").performTouchInput { swipeRight() }
+            compose.waitForIdle()
+            assertNotEquals(current, weekLabel())
+            tab.performClick()
+            compose.waitForIdle()
+            assertEquals("The accessibility action also returns to this week", current, weekLabel())
+        }
+    }
+
     @Test fun courseBodyPagesHorizontallyAndScrollsVerticallyWithoutChangingWeek() {
         val before = weekLabel()
         val header = weekBounds("week_grid_header")
@@ -228,6 +275,7 @@ class NavigationGestureInstrumentedTest {
     }
 
     @Test fun datedWidgetIntentsNavigateRepeatedlyAndSurviveRecreation() {
+        val currentWeek = weekLabel()
         val date = LocalDate.now().plusWeeks(2).plusDays(1)
         launchWidget("timetable", date)
         val targetWeek = weekLabel()
@@ -238,6 +286,9 @@ class NavigationGestureInstrumentedTest {
         assertNotEquals(targetWeek, weekLabel())
         launchWidget("timetable", date)
         assertEquals(targetWeek, weekLabel())
+        assertNotEquals(currentWeek, targetWeek)
+        compose.onNodeWithTag("nav_week").performClick()
+        assertEquals(currentWeek, weekLabel())
         launchWidget("today", date)
         val selectedDate = compose.onNodeWithTag("today_date").fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         compose.activityRule.scenario.recreate()

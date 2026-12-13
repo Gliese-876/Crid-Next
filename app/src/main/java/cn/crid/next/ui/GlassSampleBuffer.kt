@@ -2,7 +2,6 @@ package cn.crid.next.ui
 
 import android.graphics.PixelFormat
 import android.graphics.PorterDuff
-import android.hardware.HardwareBuffer
 import android.media.ImageReader
 import android.os.Handler
 import android.os.Looper
@@ -19,8 +18,9 @@ import kotlinx.coroutines.channels.Channel
 /** Reuse one small hardware target for this observer's lifetime. The display list is
  * recorded on the UI thread. Only this target is submitted and read on the worker. */
 internal class GlassSampleBuffer(private val size: IntSize) : AutoCloseable {
-    private val reader = ImageReader.newInstance(size.width, size.height, PixelFormat.RGBA_8888, 2,
-        HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_CPU_READ_OFTEN)
+    // ImageReader describes the consumer. The hardware canvas negotiates its
+    // own GPU usage, which some devices reject as an RGBA reader flag.
+    private val reader = ImageReader.newInstance(size.width, size.height, PixelFormat.RGBA_8888, 2)
     private val ready = Channel<Unit>(Channel.CONFLATED)
     private val drawScope = CanvasDrawScope()
     private val density = Density(1f)
@@ -33,7 +33,12 @@ internal class GlassSampleBuffer(private val size: IntSize) : AutoCloseable {
 
     suspend fun read(layer: GraphicsLayer): IntArray? {
         val surface = reader.surface
-        val canvas = surface.lockHardwareCanvas()
+        val canvas = try {
+            surface.lockHardwareCanvas()
+        } catch (_: IllegalStateException) {
+            // A temporarily unavailable surface should leave the current tint intact.
+            return null
+        }
         try {
             canvas.drawColor(android.graphics.Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
             drawScope.draw(density, LayoutDirection.Ltr, Canvas(canvas), extent) { drawLayer(layer) }
@@ -41,8 +46,15 @@ internal class GlassSampleBuffer(private val size: IntSize) : AutoCloseable {
             surface.unlockCanvasAndPost(canvas)
         }
         ready.receive()
-        return reader.acquireLatestImage()?.use { image ->
-            val plane = image.planes.single()
+        val frame = try {
+            reader.acquireLatestImage()
+        } catch (_: UnsupportedOperationException) {
+            // Up to Android 16 a mismatched pixel format fails at acquisition.
+            return null
+        }
+        return frame?.use { image ->
+            if (image.format != PixelFormat.RGBA_8888) return@use null
+            val plane = image.planes.singleOrNull() ?: return@use null
             val bytes = plane.buffer
             val first = bytes.position()
             for (y in 0 until size.height) {

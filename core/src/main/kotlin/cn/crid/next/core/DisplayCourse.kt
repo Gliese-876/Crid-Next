@@ -11,12 +11,21 @@ data class DisplayCourse(
     init { require(occurrences.isNotEmpty()) }
 
     /** A contiguous card uses a display-only time span; occurrences retain the source records. */
-    val representative: Occurrence = projectedRepresentative ?: occurrences.minWithOrNull(representativeOrder)!!
-    internal val normalizedName: String = courseKey(representative.course.name)
+    val representative: Occurrence = projectedRepresentative ?: occurrences.singleOrNull()
+        ?: occurrences.minWithOrNull(representativeOrder)!!
+    internal val normalizedName: String = representative.course.identityKey()
     val isActual: Boolean = occurrences.any { it.isActual }
-    val weeks: List<Int> = buildSet {
-        occurrences.forEach { if (it.lesson.date != null) add(it.week) else addAll(it.lesson.weeks) }
-    }.sorted()
+    val weeks: List<Int> = run {
+        val first = occurrences.first()
+        when {
+            first.lesson.date == null && occurrences.all { it.lesson.date == null && it.lesson.weeks == first.lesson.weeks } ->
+                first.lesson.weeks.orderedWeeks()
+            first.lesson.date != null && occurrences.all { it.lesson.date != null && it.week == first.week } -> listOf(first.week)
+            else -> buildSet {
+                occurrences.forEach { if (it.lesson.date != null) add(it.week) else addAll(it.lesson.weeks) }
+            }.sorted()
+        }
+    }
 }
 
 private val representativeOrder = compareBy<Occurrence> { !it.isActual }
@@ -37,6 +46,7 @@ private val displayOrder =
     compareBy<DisplayCourse> { it.representative.date }
         .thenBy { it.representative.start }
         .thenBy { !it.isActual }
+        .thenBy { !it.representative.course.isExam }
         .thenBy { it.representative.end }
         .thenBy { it.normalizedName }
 
@@ -54,7 +64,7 @@ private data class TeachingContext(
 )
 
 private fun teachingContext(item: Occurrence, name: String): TeachingContext = TeachingContext(
-    name, item.date, item.statuses, item.lesson.weeks.distinct().sorted(),
+    name, item.date, item.statuses, item.lesson.weeks.orderedWeeks(),
     item.lesson.weekday, item.lesson.date, item.lesson.teacher, item.lesson.location, item.lesson.note, item.holidayName,
 )
 
@@ -76,13 +86,13 @@ private fun Occurrence.usesPeriods(): Boolean = lesson.startPeriod != null && le
 
 /** Consecutive period numbers establish a continuous class; nearby clock times alone do not. */
 private fun joinConsecutivePeriods(courses: List<DisplayCourse>): List<DisplayCourse> {
+    if (courses.size < 2) return courses
     val joined = mutableListOf<DisplayCourse>()
     val continuations = mutableMapOf<Continuation, java.util.TreeSet<Int>>()
     courses.sortedWith(displayOrder).forEach { next ->
         val second = next.representative
-        val context = next.singleVisibleContext()
-        val usesPeriods = context != null && second.usesPeriods()
-        val candidates = if (usesPeriods) continuations[Continuation(context, second.lesson.startPeriod!!)] else null
+        val context = if (second.usesPeriods()) next.singleVisibleContext() else null
+        val candidates = if (context != null) continuations[Continuation(context, second.lesson.startPeriod!!)] else null
         val index = candidates?.descendingIterator()?.asSequence()?.firstOrNull { !joined[it].representative.end.isAfter(second.start) }
         val targetIndex = index ?: joined.size
         if (index == null) joined += next
@@ -95,7 +105,7 @@ private fun joinConsecutivePeriods(courses: List<DisplayCourse>): List<DisplayCo
                 first.copy(end = second.end, lesson = first.lesson.copy(endPeriod = second.lesson.endPeriod)),
             )
         }
-        if (usesPeriods) continuations.getOrPut(Continuation(context, second.lesson.endPeriod!! + 1)) { java.util.TreeSet() }.add(targetIndex)
+        if (context != null) continuations.getOrPut(Continuation(context, second.lesson.endPeriod!! + 1)) { java.util.TreeSet() }.add(targetIndex)
     }
     return joined
 }
@@ -107,14 +117,23 @@ private fun joinConsecutivePeriods(courses: List<DisplayCourse>): List<DisplayCo
  * cannot extend its time range. Independent teaching records remain intact.
  */
 fun displayCourses(occurrences: List<Occurrence>): List<DisplayCourse> {
-    val names = mutableMapOf<String, String>()
+    if (occurrences.isEmpty()) return emptyList()
+    if (occurrences.size == 1) return listOf(DisplayCourse(listOf(occurrences.single())))
+    // A day of distinct subjects has no slots or adjacent periods to combine.
+    val names = HashSet<String>(occurrences.size)
+    if (occurrences.all { names.add(it.course.identityKey()) }) {
+        return occurrences.mapTo(ArrayList(occurrences.size)) { DisplayCourse(listOf(it)) }
+            .apply { sortWith(displayOrder) }
+    }
     val exactSlots = occurrences.groupBy {
-        DisplaySlot(names.getOrPut(it.course.name) { courseKey(it.course.name) }, it.date, it.start, it.end)
+        DisplaySlot(it.course.identityKey(), it.date, it.start, it.end)
     }.values.map { DisplayCourse(it) }
     val (current, otherWeeks) = exactSlots.partition { course ->
         course.occurrences.any { OccurrenceStatus.OUT_OF_WEEK !in it.statuses }
     }
-    val projected = joinConsecutivePeriods(current).sortedWith(displayOrder).toMutableList()
+    val joined = joinConsecutivePeriods(current).sortedWith(displayOrder)
+    if (otherWeeks.isEmpty()) return joined
+    val projected = joined.toMutableList()
     val sameCourse = mutableMapOf<Pair<String, java.time.LocalDate>, MutableList<Int>>()
     projected.forEachIndexed { index, course -> sameCourse.getOrPut(course.normalizedName to course.representative.date) { mutableListOf() }.add(index) }
     joinConsecutivePeriods(otherWeeks).sortedWith(

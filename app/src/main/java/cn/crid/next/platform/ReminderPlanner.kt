@@ -4,7 +4,6 @@ import cn.crid.next.core.AppState
 import cn.crid.next.core.HolidayCalendar
 import cn.crid.next.core.Occurrence
 import cn.crid.next.core.ScheduleEngine
-import cn.crid.next.core.MakeupMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -25,28 +24,13 @@ internal object ReminderPlanner {
         if (!state.settings.remindersEnabled) return emptyMap()
         val semester = state.semester ?: return emptyMap()
         val plan = state.plan ?: return emptyMap()
-        val first = maxOf(now.atZone(zone).toLocalDate(), LocalDate.parse(semester.startDate))
-        val semesterEnd = LocalDate.parse(semester.endDate)
-        if (first.isAfter(semesterEnd)) return emptyMap()
-        val weekStart = ScheduleEngine.weekStart(LocalDate.parse(semester.startDate), state.settings.weekStartsSunday)
-        val sourceDates = plan.courses.asSequence().flatMap { it.lessons.asSequence() }
-            .filterNot { it.unscheduled }.flatMap { lesson ->
-                if (lesson.date != null) sequenceOf(LocalDate.parse(lesson.date)) else lesson.weeks.asSequence().mapNotNull { week ->
-                    val offset = if (state.settings.weekStartsSunday) lesson.weekday % 7 else lesson.weekday - 1
-                    runCatching { weekStart.plusWeeks(week.toLong() - 1L).plusDays(offset.toLong()) }.getOrNull()
-                }
-            }
-        val makeupDates = if (state.settings.holidaysEnabled && state.settings.makeupMode == MakeupMode.ON)
-            calendar.days.asSequence().filter { it.workday && it.teachingDate != null }
-                .mapNotNull { runCatching { LocalDate.parse(it.date) }.getOrNull() } else emptySequence()
-        val dates = (sourceDates + makeupDates).filter { !it.isBefore(first) && !it.isAfter(semesterEnd) }
-            .distinct().sorted()
+        val first = now.atZone(zone).toLocalDate()
+        if (first > LocalDate.parse(semester.endDate)) return emptyMap()
         val schedule = ScheduleEngine.prepare(semester, plan, state.settings, calendar)
         val upcoming = mutableMapOf<Long, MutableList<Occurrence>>()
         val nowMillis = now.toEpochMilli()
-        for (date in dates) {
-            for (occurrence in schedule.occurrences(date)) {
-                if (!occurrence.isActual) continue
+        for (day in schedule.actualDaysFrom(first)) {
+            for (occurrence in day) {
                 val due = trigger(occurrence, state, zone)
                 if (due <= nowMillis) continue
                 val simultaneous = upcoming[due]

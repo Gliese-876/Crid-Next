@@ -48,12 +48,25 @@ class PlansAppearanceInstrumentedTest {
 
     @After fun restore() { runBlocking { repository.update { previous } } }
 
+    @Test fun termAndPlanCanHaveMatchingIdentifiersWithoutSharingListState() {
+        val plan = firstPlan.copy(id = first.id)
+        runBlocking {
+            repository.update { it.copy(plans = listOf(plan, secondPlan), selectedPlanId = plan.id) }
+        }
+        selection("term_card_${first.id}").assertIsSelected()
+        selection("plan_card_${plan.id}").assertIsSelected()
+        selection("plan_card_${secondPlan.id}").performScrollTo().performClick()
+        compose.waitUntil(5_000) { repository.state.value.selectedPlanId == secondPlan.id }
+        selection("term_card_${first.id}").assertIsSelected()
+        selection("plan_card_${plan.id}").assertIsNotSelected()
+    }
+
     @Test fun lightAndDarkCardsKeepBothSelectionLevelsReadableAndVisuallyDistinct() {
         for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
             runBlocking { repository.update { it.copy(settings = it.settings.copy(theme = theme)) } }
             compose.waitForIdle()
             val dark = theme == ThemeMode.DARK
-            val scheme = cridColorScheme(dark)
+            val scheme = appColorScheme(compose.activity, dark, liquidGlass = false)
             val termSelected = fillOf("term_card_${first.id}")
             selection("term_card_${first.id}").assertIsSelected()
             val termIdle = fillOf("term_card_${second.id}")

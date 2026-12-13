@@ -2,31 +2,33 @@ import AppKit
 import SwiftUI
 
 struct AppSettingsEditor: View {
-    let settings: HolidaySettings
-    let canEditHolidays: Bool
-    let save: (HolidaySettings) throws -> Void
+    let library: TimetableLibrary
+    private var settings: HolidaySettings { library.index.holidays }
+    private var canEditHolidays: Bool { library.storageIssue == nil }
+    @Environment(\.scenePhase) private var phase
+    @State private var accessGranted = HolidayUpdate.authorized
+    @State private var denied = false
     @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
     @State private var makeupDays: [MakeupDay]
     @State private var issue: String?
 
     private let calendar = ScheduleDate.calendar(in: .current)
-    private let workdays = TeachingHolidays.workdays.sorted()
+    private var workdays: [String] { settings.schedule.workdays.sorted() }
 
-    init(settings: HolidaySettings, canEditHolidays: Bool, save: @escaping (HolidaySettings) throws -> Void) {
-        self.settings = settings
-        self.canEditHolidays = canEditHolidays
-        self.save = save
-        _makeupDays = State(initialValue: settings.makeupDays)
+    init(library: TimetableLibrary) {
+        self.library = library
+        _makeupDays = State(initialValue: library.index.holidays.makeupDays)
     }
 
     var body: some View {
         Form {
             Section {
                 Picker("Appearance", selection: $appearance) {
-                    Text("Follow System").tag(AppAppearance.system)
-                    Text("Light").tag(AppAppearance.light)
-                    Text("Dark").tag(AppAppearance.dark)
+                    Label("Follow System", systemImage: "circle.lefthalf.filled").tag(AppAppearance.system)
+                    Label("Light", systemImage: "sun.max").tag(AppAppearance.light)
+                    Label("Dark", systemImage: "moon").tag(AppAppearance.dark)
                 }
+                .labelStyle(.titleAndIcon)
                 .pickerStyle(.segmented)
                 .onChange(of: appearance) { _, value in value.apply(to: .shared) }
             }
@@ -39,9 +41,7 @@ struct AppSettingsEditor: View {
                         Text("Public Holidays Only").tag(HolidayMode.statutoryOnly)
                     }
                     .pickerStyle(.radioGroup)
-                    Text("Official holiday dates for 2026 and 2027 are available offline.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                    updateControls
                 }
             }
             .disabled(!canEditHolidays)
@@ -61,28 +61,126 @@ struct AppSettingsEditor: View {
                         }
                         DatePicker("Follow Timetable For", selection: teachingDate(for: $entry),
                                    displayedComponents: .date)
-                        Button("Remove Make-up Day", role: .destructive) {
+                        Button("Remove Make-up Day", systemImage: "minus.circle", role: .destructive) {
                             makeupDays.removeAll { $0.id == id }
                         }
                     }
-                    Button("Add Confirmed Make-up Day") { addMakeupDay() }
+                    Button("Add Confirmed Make-up Day", systemImage: "plus", action: addMakeupDay)
                         .disabled(makeupDays.count >= workdays.count)
-                    if makeupDays != settings.makeupDays {
+                }
+                .disabled(!canEditHolidays)
+            }
+        }
+        .formStyle(.grouped)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            let changed = settings.enabled && settings.mode == .withMakeup && makeupDays != settings.makeupDays
+            if issue != nil || changed {
+                HStack {
+                    if let issue { EditorIssue(message: issue) }
+                    Spacer()
+                    if changed {
                         Button("Save Make-up Days") {
                             var updated = settings
                             updated.makeupDays = makeupDays
                             apply(updated)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.large)
+                        .disabled(!canEditHolidays)
+                        .keyboardShortcut("s")
                     }
                 }
-                .disabled(!canEditHolidays)
+                .padding(16)
             }
-            if let issue { Text(issue).foregroundStyle(.red) }
         }
-        .formStyle(.grouped)
-        .frame(width: 520, height: settings.enabled && settings.mode == .withMakeup ? 545 : 310)
+        .frame(width: 540, height: settings.enabled ? (settings.mode == .withMakeup ? 620 : 500) : 260)
+        .onChange(of: phase) {
+            if phase == .active {
+                accessGranted = HolidayUpdate.authorized
+                if accessGranted { denied = false }
+                library.checkHolidays()
+            }
+        }
         .onChange(of: settings.makeupDays) { makeupDays = settings.makeupDays }
+    }
+
+    @ViewBuilder
+    private var updateControls: some View {
+        Toggle("Update Holidays Automatically", isOn: preference(\.automatic))
+        Toggle("Use Calendar as a Fallback", isOn: calendarPreference)
+        Text("If official notices are unavailable, check all-day events on this Mac for holidays and make-up classes. Events stay on this Mac.")
+            .font(.callout).foregroundStyle(.secondary)
+        if !accessGranted && (settings.useCalendar || denied) {
+            HStack {
+                Text("Calendar access is off. Saved notices are still available.")
+                Spacer()
+                Button("Open Calendar Privacy Settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            }
+        }
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                if let report = library.holidayReport {
+                    if report.received.isEmpty {
+                        Text("No new notice available. Using saved dates.")
+                    } else {
+                        Text("Official notices checked for \(report.received.map(String.init).joined(separator: ", "))")
+                    }
+                    Text(report.checkedAt, format: .dateTime.year().month().day().hour().minute())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Official holiday dates for 2026 and 2027 are available offline.")
+                }
+                if library.holidayUpdateFailed { Text("Couldn’t save the updated holidays. Try again later.") }
+            }
+            .font(.callout)
+            Spacer()
+            Button {
+                library.checkHolidays(manual: true)
+            } label: {
+                if library.checkingHolidays { Text("Checking…") } else { Text("Check Now") }
+            }
+            .disabled(library.checkingHolidays)
+        }
+        let derived = settings.schedule.inferred
+        if settings.useCalendar, accessGranted, !derived.isEmpty {
+            DisclosureGroup("Dates from Calendar") {
+                if settings.mode != .withMakeup && derived.contains(where: { $0.follows != nil }) {
+                    Text("Your current settings exclude make-up classes.").font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(derived, id: \.date) { entry in
+                    LabeledContent {
+                        if let source = entry.follows {
+                            Text("Follow \(date(for: source), format: .dateTime.month().day())")
+                        } else if entry.kind == .workday {
+                            Text("Working Day")
+                        } else {
+                            Text(entry.holiday.name)
+                        }
+                    } label: {
+                        Text(date(for: entry.date), format: .dateTime.year().month().day())
+                    }
+                }
+            }
+        }
+    }
+
+    private var calendarPreference: Binding<Bool> {
+        Binding(get: { settings.useCalendar && accessGranted }, set: { enabled in
+            if enabled && !HolidayUpdate.authorized {
+                Task {
+                    let granted = await HolidayUpdate.requestAccess()
+                    accessGranted = granted
+                    denied = !granted
+                    if granted { preference(\.useCalendar).wrappedValue = true }
+                }
+            } else {
+                preference(\.useCalendar).wrappedValue = enabled
+            }
+        })
     }
 
     private func addMakeupDay() {
@@ -111,7 +209,7 @@ struct AppSettingsEditor: View {
 
     private func apply(_ updated: HolidaySettings) {
         do {
-            try save(updated)
+            try library.saveHolidays(updated)
             issue = nil
         } catch {
             issue = error.localizedDescription

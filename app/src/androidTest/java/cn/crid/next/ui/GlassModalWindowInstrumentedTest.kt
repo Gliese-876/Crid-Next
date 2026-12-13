@@ -162,6 +162,8 @@ class GlassModalWindowInstrumentedTest {
     @Test fun refractionKeepsAMovingBoundaryRegisteredAcrossTwoNativeWindows() {
         var shift by mutableStateOf((-18).dp)
         var boundaryX = 0f
+        var fieldLeft = 0f
+        var fieldRight = 0f
         var probeX = 0f
         compose.runOnUiThread {
             compose.activity.setContent {
@@ -173,12 +175,17 @@ class GlassModalWindowInstrumentedTest {
                         Box(Modifier.fillMaxSize().asWindowSource(stack.root).background(Color.White))
                         AnimatedAppDialog(onDismissRequest = {}, fullScreen = true) {
                             Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                            Box(Modifier.offset(x = shift).size(270.dp, 200.dp).onGloballyPositioned {
-                                boundaryX = it.localToScreen(Offset(it.size.width / 2f, it.size.height / 2f)).x
-                            }.drawBehind {
-                                drawRect(Color(0xffd02c20))
-                                drawRect(Color(0xff2050d0), Offset(center.x, 0f), Size(center.x, size.height))
-                            }.testTag("parent"))
+                                // Both reference bands must see solid colour after either shift.
+                                // On wider screens a 270dp field lets the paper into one band.
+                                Box(Modifier.offset(x = shift).fillMaxWidth().height(200.dp).onGloballyPositioned {
+                                    val y = it.size.height / 2f
+                                    fieldLeft = it.localToScreen(Offset(0f, y)).x
+                                    fieldRight = it.localToScreen(Offset(it.size.width.toFloat(), y)).x
+                                    boundaryX = it.localToScreen(Offset(it.size.width / 2f, y)).x
+                                }.drawBehind {
+                                    drawRect(Color(0xffd02c20))
+                                    drawRect(Color(0xff2050d0), Offset(center.x, 0f), Size(center.x, size.height))
+                                }.testTag("parent"))
                             }
                         }
                         if (alertOpen) AnimatedAppAlertDialog(onDismissRequest = {}, title = {}, confirmButton = {},
@@ -195,17 +202,29 @@ class GlassModalWindowInstrumentedTest {
         compose.runOnIdle { alertOpen = true }
         fun checkBoundary() {
             var error = Float.POSITIVE_INFINITY
+            var sample = 0
             compose.waitUntil(8_000) {
                 val p = compose.onNodeWithTag("glass_probe").captureToImage().toPixelMap()
                 val expected = boundaryX - probeX
+                val redBand = p.width / 12 until p.width / 5
+                val blueBand = 4 * p.width / 5 until 11 * p.width / 12
+                assertTrue("Red reference band must be inside the red field at $shift",
+                    probeX + redBand.first >= fieldLeft && redBand.last < expected)
+                assertTrue("Blue reference band must be inside the blue field at $shift",
+                    blueBand.first > expected && probeX + blueBand.last < fieldRight)
                 val values = FloatArray(p.width) { x -> p[x, p.height / 2].let { it.red - it.blue } }
-                val left = values.sliceArray(p.width/12 until p.width/5).average().toFloat()
-                val right = values.sliceArray(4*p.width/5 until 11*p.width/12).average().toFloat()
+                val left = values.sliceArray(redBand).average().toFloat()
+                val right = values.sliceArray(blueBand).average().toFloat()
                 val middle = (left + right) / 2
                 val index = (1 until p.width).firstOrNull { values[it - 1] > middle && values[it] <= middle }
                 if (index != null && left - right > .06f) {
                     val x = index - .5f + (values[index-1] - middle) / (values[index-1] - values[index])
                     error = kotlin.math.abs(x - expected)
+                }
+                if (sample++ % 20 == 0 && error > 2.5f) {
+                    android.util.Log.i("GlassWindows", "Boundary after shift=$shift, width=${p.width}, " +
+                        "source=$boundaryX, probe=$probeX, expected=$expected, index=$index, " +
+                        "error=$error, left=$left, right=$right")
                 }
                 error <= 2.5f
             }

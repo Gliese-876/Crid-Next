@@ -14,11 +14,15 @@ struct WeekWidgetView: View {
             GeometryReader { proxy in
                 let layout = WeekLayout(size: proxy.size, days: week.days)
                 let calendar = ScheduleDate.calendar(in: timeZone)
-                HStack(alignment: .top, spacing: layout.columnSpacing) {
+                let days = layout.dayRows
+                    ? AnyLayout(VStackLayout(spacing: layout.daySpacing))
+                    : AnyLayout(HStackLayout(alignment: .top, spacing: layout.daySpacing))
+                days {
                     ForEach(week.days) { day in
-                        WeekDayColumn(day: day, dayNumber: calendar.component(.day, from: day.date),
-                                      isToday: calendar.isDate(now, inSameDayAs: day.date), now: now, layout: layout)
-                            .frame(width: layout.columnWidth)
+                        WeekDayView(day: day, dayNumber: calendar.component(.day, from: day.date),
+                                    isToday: calendar.isDate(now, inSameDayAs: day.date), now: now, layout: layout)
+                            .frame(width: layout.dayRows ? nil : layout.columnWidth,
+                                   height: layout.dayRows ? layout.rowHeight : nil)
                     }
                 }
             }
@@ -42,11 +46,7 @@ struct WeekWidgetView: View {
             }
             Spacer(minLength: 0)
             if let number = week.number {
-                Text("Week \(number)")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.primary.opacity(0.10), in: .capsule)
+                WidgetBadge(title: "Week \(number)")
                     .fixedSize()
             }
         }
@@ -55,27 +55,37 @@ struct WeekWidgetView: View {
 
 private struct WeekLayout {
     let wide: Bool
-    let columnSpacing: CGFloat
+    let dayRows: Bool
+    let daySpacing: CGFloat
     let columnWidth: CGFloat
     let headerHeight: CGFloat = 30
-    let rowSpacing: CGFloat = 2
+    let rowSpacing: CGFloat
     let rowHeight: CGFloat
     let capacity: Int
 
     init(size: CGSize, days: [WidgetDay]) {
-        wide = size.width >= 440
-        columnSpacing = wide ? 5 : 2
         let numberOfDays = max(1, days.count)
-        columnWidth = max(0, (size.width - columnSpacing * CGFloat(numberOfDays - 1)) / CGFloat(numberOfDays))
+        let tallestDay = days.lazy.map(\.classCount).max() ?? 0
+        // On a square widget, rotate the grid when all classes still fit in seven rows.
+        let rowSpace = (size.height + 4) / CGFloat(numberOfDays) - 4
+        dayRows = size.width < 440 && rowSpace >= headerHeight && size.width >= 36 + CGFloat(tallestDay) * 64
+        wide = size.width >= 440 || dayRows
+        daySpacing = dayRows ? 4 : (wide ? 5 : 2)
+        rowSpacing = dayRows ? 4 : 2
+        columnWidth = max(0, (size.width - daySpacing * CGFloat(numberOfDays - 1)) / CGFloat(numberOfDays))
+        if dayRows {
+            capacity = tallestDay
+            rowHeight = rowSpace
+            return
+        }
         let heightForRows = max(0, size.height - headerHeight - rowSpacing)
-        let tallestDay = days.map(\.classCount).max() ?? 0
         capacity = max(1, Int((heightForRows + rowSpacing) / (14 + rowSpacing)))
         let rows = CGFloat(max(1, min(tallestDay, capacity)))
         rowHeight = max(0, min(wide ? 46 : 42, (heightForRows + rowSpacing) / rows - rowSpacing))
     }
 }
 
-private struct WeekDayColumn: View {
+private struct WeekDayView: View {
     @Environment(\.widgetRenderingMode) private var mode
 
     let day: WidgetDay
@@ -85,15 +95,19 @@ private struct WeekDayColumn: View {
     let layout: WeekLayout
 
     var body: some View {
-        VStack(spacing: layout.rowSpacing) {
-            header
+        let cells = layout.dayRows
+            ? AnyLayout(HStackLayout(spacing: layout.rowSpacing))
+            : AnyLayout(VStackLayout(spacing: layout.rowSpacing))
+        cells {
+            header.frame(width: layout.dayRows ? 32 : nil)
             if day.classCount == 0 {
                 Text(day.holiday == nil ? LocalizedStringKey("—") : LocalizedStringKey("Day Off"))
                     .font(.caption)
                     .foregroundStyle(.tertiary)
-                    .padding(.top, 6)
+                    .padding(.top, layout.dayRows ? 0 : 6)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+                    .frame(maxWidth: .infinity, alignment: layout.dayRows ? .leading : .center)
                     .accessibilityLabel(day.holiday.map { Text($0.name) } ?? Text("No classes"))
             } else {
                 let shown = day.classCount > layout.capacity ? layout.capacity - 1 : layout.capacity
@@ -107,14 +121,18 @@ private struct WeekDayColumn: View {
                         .font(.system(size: 10, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: layout.rowHeight)
-                        .background(Color.primary.opacity(0.10), in: .rect(cornerRadius: 4))
+                        .foregroundStyle(.secondary)
                         .accessibilityLabel(Text("\(remaining) more classes"))
                 }
             }
         }
         .padding(.horizontal, 1)
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color.primary.opacity(isToday ? 0.065 : 0.025), in: .rect(cornerRadius: 6))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            if isToday && mode == .fullColor {
+                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.accentColor.opacity(0.08))
+            }
+        }
     }
 
     private var header: some View {
@@ -129,9 +147,12 @@ private struct WeekDayColumn: View {
                 .frame(width: 20, height: 16)
                 .background {
                     if isToday {
-                        Capsule()
-                            .fill(mode == .fullColor ? Color.indigo : Color.primary.opacity(0.18))
-                            .widgetAccentable()
+                        if mode == .fullColor {
+                            Capsule().fill(Color.indigo)
+                        } else {
+                            Capsule().strokeBorder(.primary, lineWidth: 1.25)
+                                .widgetAccentable()
+                        }
                     }
                 }
         }
@@ -145,7 +166,8 @@ private struct WeekDayColumn: View {
 
     private func classCard(_ lesson: WidgetClass, isInClass: Bool) -> some View {
         WidgetCourseCard(lesson: lesson, isInClass: isInClass, inset: layout.wide ? 4 : 2,
-                         verticalInset: layout.rowHeight < 18 ? 0.5 : 2) {
+                         verticalInset: layout.rowHeight < 24 ? 0.5 : 2,
+                         compactBadge: !layout.dayRows || day.classCount > 1) {
             if layout.rowHeight >= 24 {
                 VStack(alignment: .leading, spacing: 1) {
                     className(lesson, isInClass: isInClass)
@@ -172,9 +194,11 @@ private struct WeekDayColumn: View {
     }
 
     private func className(_ lesson: WidgetClass, isInClass: Bool) -> some View {
-        Text(verbatim: lesson.name)
-            .font(.system(size: layout.rowHeight < 17 ? 10 : 11, weight: isInClass ? .bold : .semibold))
-            .lineLimit(layout.rowHeight >= 40 ? 2 : 1)
+        let nameOnly = !layout.wide && (21..<24).contains(layout.rowHeight)
+        let size: CGFloat = nameOnly ? 9 : (layout.rowHeight < 17 ? 10 : 11)
+        return Text(verbatim: lesson.name)
+            .font(.system(size: size, weight: isInClass ? .bold : .semibold))
+            .lineLimit(layout.rowHeight >= 40 || nameOnly ? 2 : 1)
             .minimumScaleFactor(0.87)
             .truncationMode(.tail)
     }

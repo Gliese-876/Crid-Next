@@ -124,13 +124,8 @@ class CourseWidgetLifecycleInstrumentedTest {
         val root = CourseWidgets.layout(activity, PlatformText.context(activity, Language.EN), id,
             weekly, size, fixture(), HolidayCalendar(), false, today, LocalTime.of(10, 0)).apply(activity, host)
         host.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val density = activity.resources.displayMetrics.density
-        val width = (size.width * density).toInt()
-        val height = (size.height * density).toInt()
-        activity.addContentView(host, FrameLayout.LayoutParams(width, height))
-        host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        host.layout(0, 0, width, height)
+        activity.addContentView(host, host.widgetLayoutParams(size))
+        host.measureWidgetHost(size)
         return root
     }
 

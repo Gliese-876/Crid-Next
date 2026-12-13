@@ -44,11 +44,12 @@ private class SegmentLanding(val index: Int, val tickOnArrival: (() -> Unit)?)
 @Composable
 internal fun <T> GlassSegmentedControl(
     choices: List<GlassSegment<T>>, selected: T, onSelect: (T) -> Unit, host: AppSurfaceRole,
+    enabled: Boolean = true,
 ) {
     val dark = LocalLiquidGlassDark.current
     val index = choices.indexOfFirst { it.value == selected }
     if (dark == null || index < 0) {
-        WrappedSegments(choices, selected, onSelect)
+        WrappedSegments(choices, selected, onSelect, enabled)
         return
     }
     val measurer = rememberTextMeasurer()
@@ -68,7 +69,7 @@ internal fun <T> GlassSegmentedControl(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val total = minimums.fold(0.dp, Dp::plus)
         if (total > maxWidth) {
-            WrappedSegments(choices, selected, onSelect)
+            WrappedSegments(choices, selected, onSelect, enabled)
         } else {
             val cells = remember(minimums, maxWidth) {
                 val widest = minimums.max()
@@ -79,25 +80,25 @@ internal fun <T> GlassSegmentedControl(
                     minimums.map { it + extra }
                 }
             }
-            SegmentTrack(choices, index, onSelect, dark, MaterialTheme.colorScheme.appSurface(host), cells, trackHeight)
+            SegmentTrack(choices, index, onSelect, dark, MaterialTheme.colorScheme.appSurface(host), cells, trackHeight, enabled)
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> WrappedSegments(choices: List<GlassSegment<T>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> WrappedSegments(choices: List<GlassSegment<T>>, selected: T, onSelect: (T) -> Unit, enabled: Boolean) {
     val bounds = remember { GlassChoiceBounds() }
     val glass = LocalLiquidGlassDark.current != null
     var hover by remember(choices) { mutableIntStateOf(-1) }
-    val gesture = if (glass) bounds.group(Modifier).scrubGlassChoices(choices, { bounds.rects(choices.size) },
+    val gesture = if (glass && enabled) bounds.group(Modifier).scrubGlassChoices(choices, { bounds.rects(choices.size) },
         onDrag = { _, _, index -> hover = index }, onEnd = { hover = -1 },
         onCommit = { onSelect(choices[it].value) }) else Modifier
     FlowRow(Modifier.fillMaxWidth().selectableGroup().then(gesture), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         choices.forEachIndexed { index, option ->
             val frame = option.tag?.let { Modifier.testTag(it) } ?: Modifier
-            SettingsChoiceChip(option.label, option.value == selected, { onSelect(option.value) },
+            SettingsChoiceChip(option.label, option.value == selected, { onSelect(option.value) }, enabled = enabled,
                 modifier = (if (glass) bounds.item(frame, index) else frame)
                     .then(if (hover == index) Modifier.border(1.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
                 icon = option.glyph?.let { name -> { AppGlyph(name, tint = LocalContentColor.current, modifier = Modifier.size(20.dp)) } })
@@ -114,7 +115,7 @@ private fun List<Dp>.interpolate(position: Float): Dp {
 @Composable
 private fun <T> SegmentTrack(
     choices: List<GlassSegment<T>>, selected: Int, onSelect: (T) -> Unit, dark: Boolean,
-    host: Color, cells: List<Dp>, height: Dp,
+    host: Color, cells: List<Dp>, height: Dp, enabled: Boolean,
 ) {
     val scheme = MaterialTheme.colorScheme
     val motion = LocalGlassMotion.current.motionEnabled
@@ -154,7 +155,7 @@ private fun <T> SegmentTrack(
     val count = choices.size
     val edges = remember(cells) { cells.runningFold(0.dp, Dp::plus) }
     val bounds = remember { GlassChoiceBounds() }
-    val gesture = bounds.group(Modifier).scrubGlassChoices(choices to rtl, { bounds.rects(count) },
+    val gesture = if (!enabled) Modifier else bounds.group(Modifier).scrubGlassChoices(choices to rtl, { bounds.rects(count) },
         onPress = { index ->
             landing = null
             touching = true
@@ -185,8 +186,8 @@ private fun <T> SegmentTrack(
     val capColor = if (dark) Color.White.copy(alpha = .22f).compositeOver(trackColor) else Color.White
     // Capture exactly what lies under the travelling lens, including the original glyphs.
     // The extra vertical space holds the lifted cap without changing the hit targets.
-    val scene = if (raised) rememberGlassBackdrop() else null
-    val response = if (motion && !contrast) Modifier.glassTouch(touch, deform = false) else Modifier
+    val scene = if (raised) rememberGlassBackdrop(crossWindow = false) else null
+    val response = if (enabled && motion && !contrast) Modifier.glassTouch(touch, deform = false) else Modifier
     val trackFrame = Modifier.width(edges.last()).height(maxOf(48.dp, height * 1.37f))
         .testTag("glass_segment_track").selectableGroup().then(response).then(gesture)
     Box(trackFrame) {
@@ -201,13 +202,17 @@ private fun <T> SegmentTrack(
             Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically) {
                 choices.forEachIndexed { i, option ->
                     val activeInk = if (preview.isFinite()) i == preview.roundToInt() else i == selected
-                    val ink = if (activeInk || contrast) scheme.onSurface else scheme.onSurfaceVariant
+                    val ink = when {
+                        !enabled -> scheme.onSurface.copy(alpha = .38f)
+                        activeInk || contrast -> scheme.onSurface
+                        else -> scheme.onSurfaceVariant
+                    }
                     val interaction = remember { MutableInteractionSource() }
                     val focused by interaction.collectIsFocusedAsState()
                     Row(bounds.item(Modifier.width(cells[i]).fillMaxHeight(), i)
                         .then(option.tag?.let { Modifier.testTag(it) } ?: Modifier)
                         .then(if (focused) Modifier.border(2.dp, scheme.primary, CircleShape) else Modifier)
-                        .selectable(selected = selected == i, interactionSource = interaction,
+                        .selectable(selected = selected == i, enabled = enabled, interactionSource = interaction,
                             indication = null, role = Role.RadioButton, onClick = { select(i, feedbackOnArrival = true) }),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                         verticalAlignment = Alignment.CenterVertically) {

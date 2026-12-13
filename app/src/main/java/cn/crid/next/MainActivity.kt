@@ -42,6 +42,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val loaded = AppRepository.load(applicationContext)
             repository = loaded
+            // A cancelled first traversal may be waiting for an explicit draw request.
+            window.decorView.postInvalidateOnAnimation()
             if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) warmGlass(loaded)
         }
         enableEdgeToEdge(
@@ -64,7 +66,9 @@ class MainActivity : ComponentActivity() {
                 // starting window until we can draw the user's actual theme and timetable.
                 DisposableEffect(view) {
                     val observer = view.viewTreeObserver
-                    val waiting = ViewTreeObserver.OnPreDrawListener { false }
+                    // The load itself releases the gate, even when the framework waits for
+                    // the first frame before scheduling another composition.
+                    val waiting = ViewTreeObserver.OnPreDrawListener { repository != null }
                     observer.addOnPreDrawListener(waiting)
                     onDispose {
                         val current = if (observer.isAlive) observer else view.viewTreeObserver
@@ -106,7 +110,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         repository?.let(::warmGlass)
-        if (hasShownContent) PlatformCoordinator.refresh(this)
+        if (hasShownContent) {
+            PlatformCoordinator.refresh(this)
+            lifecycleScope.launch { runCatching { repository?.refreshHolidays() } }
+        }
     }
     private fun warmGlass(loaded: AppRepository) {
         if (loaded.state.value.settings.liquidGlassEnabled && ValueAnimator.areAnimatorsEnabled()) {

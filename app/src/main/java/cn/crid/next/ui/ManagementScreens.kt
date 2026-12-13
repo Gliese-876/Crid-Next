@@ -2,10 +2,10 @@ package cn.crid.next.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,9 +23,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -36,11 +39,8 @@ import cn.crid.next.core.*
 import cn.crid.next.data.Defaults
 import cn.crid.next.platform.ReminderDelivery
 import cn.crid.next.platform.PlatformCoordinator
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 internal fun PlansScreen(state: AppState, text: UiText, onUpdate: (AppState) -> Unit, onImport: (ModalOrigin) -> Unit) {
@@ -58,60 +58,53 @@ internal fun PlansScreen(state: AppState, text: UiText, onUpdate: (AppState) -> 
     val importOrigin = rememberModalOrigin()
     val emptyImportOrigin = rememberModalOrigin()
     val selected = state.semester
+    val selectedPlan = state.plan
+    val plans = remember(state.plans, selected?.id) { state.plans.filter { it.semesterId == selected?.id } }
 
     LazyColumn(Modifier.fillMaxSize(), state = pageListState(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = hapticClick { importOrigin.capture(); onImport(importOrigin) }, modifier = alignByVisualCenter(Modifier.weight(1f).heightIn(min = 48.dp)).modalOrigin(importOrigin).testTag("plans_import")) { ActionLabel("import", text.t("导入课表", "Import")) }
-                OutlinedButton(onClick = hapticClick { newSemesterOrigin.capture(); editorOrigin = newSemesterOrigin; creatingSemester = true }, modifier = alignByVisualCenter(Modifier.weight(1f).heightIn(min = 48.dp)).modalOrigin(newSemesterOrigin)) { ActionLabel("add", text.t("新建学期", "New term")) }
+            val minWidth = 144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppPrimaryButton(onClick = { importOrigin.capture(); onImport(importOrigin) },
+                    modifier = Modifier.weight(1f).widthIn(min = minWidth).modalOrigin(importOrigin).testTag("plans_import")) {
+                    ActionLabel("import", text.t("导入课表", "Import"))
+                }
+                OutlinedButton(onClick = hapticClick { newSemesterOrigin.capture(); editorOrigin = newSemesterOrigin; creatingSemester = true }, modifier = Modifier.weight(1f).widthIn(min = minWidth).heightIn(min = 48.dp).modalOrigin(newSemesterOrigin)) { ActionLabel("add", text.t("新建学期", "New term")) }
             }
         }
         if (state.semesters.isEmpty()) {
             item { EmptyPanel(text.t("从一个新学期开始", "Start a new term"), text.t("创建学期，再添加你的课程方案", "Create a term, then add your timetable"), text.t("创建学期", "Create term"), { emptySemesterOrigin.capture(); editorOrigin = emptySemesterOrigin; creatingSemester = true }, illustration = IllustrationScene.PLANNING, actionModifier = Modifier.modalOrigin(emptySemesterOrigin)) }
         }
-        items(state.semesters, key = { it.id }) { semester ->
-            val isSelected = semester.id == selected?.id
-            val editOrigin = rememberModalOrigin()
-            val deleteOrigin = rememberModalOrigin()
-            PlanCard(isSelected, Modifier.fillMaxWidth().testTag("term_card_${semester.id}")) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = isSelected, role = Role.RadioButton, onClick = hapticClick {
-                        onUpdate(state.copy(selectedSemesterId = semester.id, selectedPlanId = state.plan?.takeIf { it.semesterId == semester.id }?.id ?: state.plans.firstOrNull { it.semesterId == semester.id }?.id))
-                    }), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    RadioButton(selected = isSelected, onClick = null, modifier = alignByVisualCenter())
-                    Column(alignByVisualCenter(Modifier.weight(1f)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        VisualCenterText(semester.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        VisualCenterText("${semester.startDate} — ${semester.endDate}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        VisualCenterText(text.t("${semester.weeks} 周 · ${semester.periods.size} 节 / 天", "${semester.weeks} weeks · ${semester.periods.size} periods / day"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                    GlyphAction("edit", text.t("编辑学期", "Edit term"), { editOrigin.capture(); editorOrigin = editOrigin; semesterEditor = semester }, modifier = Modifier.modalOrigin(editOrigin))
-                    GlyphAction("delete", text.t("删除学期", "Delete term"), { deleteOrigin.capture(); removalOrigin = deleteOrigin; deleteSemester = semester }, tint = MaterialTheme.colorScheme.error, modifier = Modifier.modalOrigin(deleteOrigin))
-                }
-            }
+        items(state.semesters, key = { "term:${it.id}" }, contentType = { "term" }) { semester ->
+            PlanCard(
+                selected = semester.id == selected?.id, modifier = Modifier.fillMaxWidth().testTag("term_card_${semester.id}"),
+                title = semester.name, dates = "${semester.startDate} — ${semester.endDate}",
+                summary = text.t("${semester.weeks} 周 · ${semester.periods.size} 节 / 天", "${semester.weeks} weeks · ${semester.periods.size} periods / day"),
+                onSelect = {
+                    val plan = selectedPlan?.takeIf { it.semesterId == semester.id }
+                        ?: state.plans.firstOrNull { it.semesterId == semester.id }
+                    onUpdate(state.copy(selectedSemesterId = semester.id, selectedPlanId = plan?.id))
+                },
+                editLabel = text.t("编辑学期", "Edit term"), onEdit = { editorOrigin = it; semesterEditor = semester },
+                deleteLabel = text.t("删除学期", "Delete term"), onDelete = { removalOrigin = it; deleteSemester = semester },
+            )
         }
         if (selected != null) {
             item { SectionTitle(text.t("课表方案", "Timetables"), selected.name) { GlyphAction("add", text.t("新建方案", "New plan"), { newPlanOrigin.capture(); editorOrigin = newPlanOrigin; creatingPlan = true }, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.modalOrigin(newPlanOrigin)) } }
-            val plans = state.plans.filter { it.semesterId == selected.id }
             if (plans.isEmpty()) {
                 item { EmptyPanel(text.t("这个学期还没有课表", "No timetable for this term"), text.t("导入一份课表，或先创建空白方案", "Import a timetable or create an empty plan"), text.t("导入课表", "Import timetable"), { emptyImportOrigin.capture(); onImport(emptyImportOrigin) }, illustration = IllustrationScene.PLANNING, actionModifier = Modifier.modalOrigin(emptyImportOrigin).testTag("plans_empty_import")) }
             }
-            items(plans, key = { it.id }) { plan ->
-                val editOrigin = rememberModalOrigin()
-                val deleteOrigin = rememberModalOrigin()
-                PlanCard(state.plan?.id == plan.id, Modifier.fillMaxWidth().testTag("plan_card_${plan.id}")) {
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = state.plan?.id == plan.id, role = Role.RadioButton, onClick = hapticClick { onUpdate(state.copy(selectedSemesterId = plan.semesterId, selectedPlanId = plan.id)) }), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        RadioButton(selected = state.plan?.id == plan.id, onClick = null, modifier = alignByVisualCenter())
-                        Column(alignByVisualCenter(Modifier.weight(1f)), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            VisualCenterText(plan.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            VisualCenterText(text.t("${plan.courses.size} 门课程 · ${plan.courses.sumOf { it.lessons.size }} 项授课安排", "${plan.courses.size} courses · ${plan.courses.sumOf { it.lessons.size }} lessons"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                        GlyphAction("edit", text.t("重命名方案", "Rename plan"), { editOrigin.capture(); editorOrigin = editOrigin; planEditor = plan }, modifier = Modifier.modalOrigin(editOrigin))
-                        GlyphAction("delete", text.t("删除方案", "Delete plan"), { deleteOrigin.capture(); removalOrigin = deleteOrigin; deletePlan = plan }, tint = MaterialTheme.colorScheme.error, modifier = Modifier.modalOrigin(deleteOrigin))
-                    }
-                }
+            items(plans, key = { "plan:${it.id}" }, contentType = { "plan" }) { plan ->
+                val count = remember(plan.courses, text) { text.planSummary(plan.courses) }
+                PlanCard(
+                    selected = selectedPlan?.id == plan.id, modifier = Modifier.fillMaxWidth().testTag("plan_card_${plan.id}"),
+                    title = plan.name,
+                    summary = count,
+                    onSelect = { onUpdate(state.copy(selectedSemesterId = plan.semesterId, selectedPlanId = plan.id)) },
+                    editLabel = text.t("重命名方案", "Rename plan"), onEdit = { editorOrigin = it; planEditor = plan },
+                    deleteLabel = text.t("删除方案", "Delete plan"), onDelete = { removalOrigin = it; deletePlan = plan },
+                )
             }
         }
         item { Spacer(Modifier.height(20.dp)) }
@@ -238,9 +231,9 @@ private fun SemesterDialog(original: Semester?, relatedPlans: List<Plan>, text: 
             }
         },
         confirmButton = { motion ->
-            Button(onClick = hapticClick {
+            AppPrimaryButton(onClick = {
                 val dates = editor.result
-                if (dates == null) { errors = editor.errors; return@hapticClick }
+                if (dates == null) { errors = editor.errors; return@AppPrimaryButton }
                 val semester = initial.copy(name = name.trim(), startDate = dates.startDate, endDate = dates.endDate, weeks = dates.weeks, periods = periods)
                 val validation = DataValidator.validateSemester(semester) + relatedPlans.filter { it.courses.isNotEmpty() }.flatMap { DataValidator.validateCourses(it.courses, semester) }
                 errors = validation.distinct()
@@ -282,7 +275,10 @@ private fun fieldLabel(label: String, derived: Boolean, text: UiText) = if (deri
 private fun NameDialog(title: String, initial: String, text: UiText, onDismiss: () -> Unit, onSave: (String) -> Unit, origin: ModalOrigin? = null) {
     var name by remember { mutableStateOf(initial) }
     AnimatedAppAlertDialog(onDismissRequest = onDismiss, origin = origin, title = { Text(title) }, text = { OutlinedTextField(name, { name = it }, label = { Text(text.t("方案名称", "Plan name")) }, singleLine = true) },
-        confirmButton = { motion -> Button(onClick = hapticClick { val savedName = name.trim(); motion.finish { onSave(savedName) } }, enabled = name.isNotBlank()) { VisualCenterText(text.t("保存", "Save"), modifier = Modifier.centerVisualText()) } }, dismissButton = { motion -> TextButton(onClick = hapticClick(motion.dismiss)) { VisualCenterText(text.t("取消", "Cancel"), modifier = Modifier.centerVisualText()) } })
+        confirmButton = { motion ->
+            AppPrimaryButton(onClick = { val savedName = name.trim(); motion.finish { onSave(savedName) } },
+                enabled = name.isNotBlank()) { VisualCenterText(text.t("保存", "Save"), modifier = Modifier.centerVisualText()) }
+        }, dismissButton = { motion -> TextButton(onClick = hapticClick(motion.dismiss)) { VisualCenterText(text.t("取消", "Cancel"), modifier = Modifier.centerVisualText()) } })
 }
 
 @Composable
@@ -301,6 +297,7 @@ internal fun SettingsScreen(
     onAppearanceUpdate: ((Settings) -> Settings) -> Unit = { change ->
         onUpdate(state.copy(settings = change(state.settings)))
     },
+    onRefreshHolidays: suspend () -> Unit = {},
 ) {
     val context = LocalContext.current
     val settings = state.settings
@@ -343,6 +340,11 @@ internal fun SettingsScreen(
                     GlassSegmentedControl(listOf(GlassSegment(false, text.t("透明", "Clear", "透明")),
                         GlassSegment(true, text.t("色调", "Tinted", "色調"))), settings.liquidGlassTinted,
                         { tinted -> onAppearanceUpdate { it.copy(liquidGlassTinted = tinted) } }, AppSurfaceRole.Raised)
+                    if (settings.liquidGlassTinted) {
+                        GlassTintSlider(settings.liquidGlassTintPercent, text) { percent ->
+                            onAppearanceUpdate { it.copy(liquidGlassTintPercent = percent) }
+                        }
+                    }
                 }
                 HorizontalDivider()
                 Text(text.t("显示模式", "Color mode", "顯示模式"), style = MaterialTheme.typography.titleSmall)
@@ -385,22 +387,22 @@ internal fun SettingsScreen(
                 if (settings.holidaysEnabled) {
                     HorizontalDivider()
                     Text(text.t("调休", "Schedule adjustments"), style = MaterialTheme.typography.titleSmall)
-                    ChoiceRow(text.t("启用", "Apply days off and makeup classes"), settings.makeupMode == MakeupMode.ON) { update(settings.copy(makeupMode = MakeupMode.ON)) }
-                    ChoiceRow(text.t("启用且不补班（补课）", "Apply days off without makeup classes"), settings.makeupMode == MakeupMode.HOLIDAYS_ONLY) { update(settings.copy(makeupMode = MakeupMode.HOLIDAYS_ONLY)) }
-                    ChoiceRow(text.t("禁用", "Public holidays only"), settings.makeupMode == MakeupMode.OFF) { update(settings.copy(makeupMode = MakeupMode.OFF)) }
-                    Text(text.t("最新同步：", "Last synced: ") + syncLabel(calendar, text), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ChoiceRow(text.t("按公告放假，安排补课", "Apply days off and makeup classes", "按公告放假，安排補課"), settings.makeupMode == MakeupMode.ON) { update(settings.copy(makeupMode = MakeupMode.ON)) }
+                    ChoiceRow(text.t("按公告放假，不安排补课", "Apply days off without makeup classes", "按公告放假，不安排補課"), settings.makeupMode == MakeupMode.HOLIDAYS_ONLY) { update(settings.copy(makeupMode = MakeupMode.HOLIDAYS_ONLY)) }
+                    ChoiceRow(text.t("仅法定节假日停课", "Public holidays only", "僅法定節假日停課"), settings.makeupMode == MakeupMode.OFF) { update(settings.copy(makeupMode = MakeupMode.OFF)) }
+                    HolidayUpdateControls(settings, calendar, text, ::update, onRefreshHolidays)
                 }
-                if (calendar.year < LocalDate.now().year) Text(text.t("当前节假日安排已过期，等待更新。", "The holiday calendar has expired. An update is pending."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                if (settings.holidaysEnabled && calendar.year < LocalDate.now().year && calendar.calendarDates.isEmpty()) Text(text.t("当前节假日安排已过期，等待更新。", "The holiday calendar has expired. An update is pending."), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
         item {
             SoftCard(Modifier.fillMaxWidth()) {
                 SettingsHeading("notification", text.t("课程提醒", "Class reminders", "課程提醒"))
                 SwitchRow(text.t("上课前提醒", "Remind me before class", "上課前提醒"),
-                    text.t("根据当前方案发送课程通知", "Receive reminders for your selected plan", "根據目前方案傳送課程通知"),
+                    text.t("提醒我当前方案中的课程和考试", "Get reminders for classes and exams in this plan", "提醒我目前方案中的課程和考試"),
                     settings.remindersEnabled, modifier = Modifier.testTag("reminder_toggle")) { enabled ->
                     update(settings.copy(remindersEnabled = enabled))
-                    if (enabled && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                    if (enabled && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 if (settings.remindersEnabled) SelectionField(text.t("提前分钟数", "Minutes before class", "提前分鐘數"),
@@ -463,23 +465,25 @@ private fun ThemeChoices(selected: ThemeMode, text: UiText, onSelect: (ThemeMode
 
 @Composable
 internal fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> Unit,
-    modifier: Modifier = Modifier, icon: (@Composable () -> Unit)? = null) {
+    modifier: Modifier = Modifier, enabled: Boolean = true, icon: (@Composable () -> Unit)? = null) {
     val scheme = MaterialTheme.colorScheme
-    val click = if (LocalLiquidGlassDark.current == null) hapticClick(onClick) else {
+    val glass = LocalLiquidGlassDark.current != null
+    val click = if (!glass) hapticClick(onClick) else {
         val tick = rememberGlassSelectionTick()
         remember(tick, onClick, selected) { { onClick(); if (!selected) tick() } }
     }
     FilterChip(
-        selected = selected, onClick = click,
+        selected = selected, onClick = click, enabled = enabled,
         label = { VisualCenterText(label, modifier = Modifier.centerVisualText()) },
-        leadingIcon = icon, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape,
+        leadingIcon = icon, modifier = modifier.heightIn(min = 48.dp),
+        shape = if (glass || !selected) CircleShape else MaterialTheme.shapes.medium,
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = scheme.primaryContainer,
-            selectedLabelColor = scheme.onPrimaryContainer,
-            selectedLeadingIconColor = scheme.onPrimaryContainer,
+            selectedContainerColor = if (glass) scheme.primaryContainer else scheme.primary,
+            selectedLabelColor = if (glass) scheme.onPrimaryContainer else scheme.onPrimary,
+            selectedLeadingIconColor = if (glass) scheme.onPrimaryContainer else scheme.onPrimary,
         ),
         border = FilterChipDefaults.filterChipBorder(
-            enabled = true, selected = selected, borderColor = scheme.outlineVariant,
+            enabled = enabled, selected = selected, borderColor = scheme.outlineVariant,
             selectedBorderColor = scheme.primary.copy(alpha = .45f), selectedBorderWidth = 1.dp,
         ),
     )
@@ -493,8 +497,16 @@ private fun mainPageListPadding() = PaddingValues(
 @Composable
 private fun SettingsHeading(glyph: String, label: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AppGlyph(glyph, tint = MaterialTheme.colorScheme.primary, modifier = alignByVisualCenter(Modifier.size(24.dp)))
-        VisualCenterText(label, modifier = alignByVisualCenter(Modifier.weight(1f)), textAlign = TextAlign.Start, style = MaterialTheme.typography.titleLarge)
+        val colors = MaterialTheme.colorScheme
+        val glass = LocalLiquidGlassDark.current != null
+        Box(alignByVisualCenter(Modifier.size(34.dp)).background(
+            if (glass) colors.primary else colors.secondaryContainer,
+            if (glass) RoundedCornerShape(9.dp) else CircleShape,
+        ), contentAlignment = Alignment.Center) {
+            AppGlyph(glyph, if (glass) colors.onPrimary else colors.onSecondaryContainer, Modifier.size(21.dp))
+        }
+        VisualCenterText(label, modifier = alignByVisualCenter(Modifier.weight(1f)).semantics { heading() },
+            textAlign = TextAlign.Start, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -541,10 +553,6 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, enabled: B
         }
     }
 }
-
-private fun syncLabel(calendar: HolidayCalendar, text: UiText): String = calendar.syncedAt?.let { value ->
-    runCatching { Instant.parse(value).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", text.locale)) }.getOrDefault(value)
-} ?: text.t("尚未同步 · 内置 ${calendar.year} 年安排", "Not yet synced · ${calendar.year} calendar included")
 
 private fun localizeManagementError(value: String, text: UiText): String {
     val english = when {

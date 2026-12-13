@@ -2,7 +2,7 @@ package cn.crid.next.core
 
 /** A preview is pure, and apply returns one complete replacement state or throws before mutation. */
 object ImportEngine {
-    fun preview(result: ParseResult, semester: Semester, current: Plan?, mode: ImportMode): ImportPreview {
+    fun preview(result: ParseResult, semester: Semester, current: Plan?, mode: ImportMode, weekStartsSunday: Boolean = false): ImportPreview {
         val warnings = result.warnings.toMutableList()
         val inputLimits = DataValidator.validateWorkload(result.courses) +
             if (mode == ImportMode.MERGE && current != null) DataValidator.validateWorkload(current.courses) else emptyList()
@@ -23,31 +23,28 @@ object ImportEngine {
 
         val grouped = linkedMapOf<String, Course>()
         val knownLessons = mutableMapOf<String, MutableSet<Lesson>>()
+        val rooms = mutableMapOf<String, String>()
         var duplicates = 0
         var conflicts = 0
         fun addCourse(source: Course, report: Boolean) {
-            val incoming = source.withReadableText()
-            val key = courseKey(incoming.name)
-            val normalizedLessons = incoming.lessons.map { it.copy(weeks = it.weeks.distinct().sorted()) }
+            val incoming = source.withReadableText { room -> rooms.getOrPut(room) { courseLocationSpacing(room) } }
+            val key = incoming.identityKey()
             val previous = grouped[key]
+            val known = knownLessons.getOrPut(key) { linkedSetOf() }
+            var addedArrangement = false
+            for (lesson in incoming.lessons) {
+                val weeks = lesson.weeks.orderedWeeks()
+                val normalized = if (weeks === lesson.weeks) lesson else lesson.copy(weeks = weeks)
+                if (!known.add(normalized)) duplicates++
+                else if (known.size > 1) addedArrangement = true
+            }
             if (previous == null) {
-                val uniqueLessons = normalizedLessons.toMutableSet()
-                duplicates += normalizedLessons.size - uniqueLessons.size
-                grouped[key] = incoming.copy(name = incoming.name.trim(), lessons = uniqueLessons.toList())
-                knownLessons[key] = uniqueLessons
+                grouped[key] = incoming
                 return
             }
-            val lessons = previous.lessons.toMutableList()
-            val known = knownLessons.getValue(key)
-            normalizedLessons.forEach { lesson ->
-                if (!known.add(lesson)) duplicates++
-                else {
-                    if (report && lessons.isNotEmpty()) {
-                        warnings += "${previous.name}：同名课程的不同授课安排均已保留，请核对时间、地点与教师"
-                    }
-                    lessons += lesson
-                }
-            }
+            if (report && addedArrangement)
+                warnings += if (incoming.isExam) "${previous.name}：已保留不同的考试安排，请核对考试时间、地点和座位号"
+                else "${previous.name}：同名课程的不同授课安排均已保留，请核对时间、地点与教师"
             val extras = previous.extra.toMutableMap()
             fun preserveExtra(label: String, value: String) {
                 if (value.isBlank() || extras[label] == value) return
@@ -62,14 +59,20 @@ object ImportEngine {
                 preserveExtra("其他学分记录", incoming.credits)
                 warnings += "${previous.name}：学分信息不同，已保留原有值及导入记录"
             }
-            grouped[key] = previous.copy(credits = credits, extra = extras, lessons = lessons)
+            grouped[key] = previous.copy(credits = credits, extra = extras)
         }
         if (mode == ImportMode.MERGE && current?.semesterId == semester.id) current.courses.forEach { addCourse(it, false) }
         result.courses.forEach { addCourse(it, true) }
-        val mergedLimits = DataValidator.validateWorkload(grouped.values.toList())
+        // Materialize the ordered lessons once, even if many input rows share the same course name.
+        val merged = grouped.map { (key, course) -> course.copy(lessons = knownLessons.getValue(key).toList()) }
+        val mergedLimits = DataValidator.validateWorkload(merged)
         if (mergedLimits.isNotEmpty()) return ImportPreview(emptyList(), warnings.distinct(), (errors + mergedLimits).distinct(), duplicates, conflicts)
-        val courses = CourseColors.assign(grouped.values.toList())
+        val courses = CourseColors.assign(merged)
         courses.forEach { course ->
+            if (course.isExam) {
+                if (course.lessons.any { it.location.isBlank() }) warnings += "${course.name}：部分考试未提供考场"
+                return@forEach
+            }
             val pending = course.lessons.count { it.unscheduled }
             if (pending > 0) warnings += "${course.name}：$pending 项安排尚未确定上课时间，已保留周次、教师等信息"
             if (course.lessons.any { it.location.isBlank() }) warnings += "${course.name}：部分安排未提供地点"
@@ -78,28 +81,54 @@ object ImportEngine {
         // Different arrangements of one course are retained above. Only distinct courses
         // with intersecting teaching dates and clock times count as time conflicts.
         val times = LessonTimeResolver(semester)
-        val validSemesterDates = DataValidator.parseDate(semester.startDate) != null && DataValidator.parseDate(semester.endDate) != null
+        val first = DataValidator.parseDate(semester.startDate)
+        val last = DataValidator.parseDate(semester.endDate)
+        if (first == null || last == null || last < first)
+            return ImportPreview(courses, warnings.distinct(), errors.distinct(), duplicates, conflicts)
+        val firstWeek = ScheduleEngine.weekStart(first, weekStartsSunday)
+        // A partial opening or closing week can omit a particular weekday entirely.
+        val validWeeks = (1..7).associateWith { weekday ->
+            val offset = (if (weekStartsSunday) weekday % 7 else weekday - 1).toLong()
+            val firstDay = firstWeek.toEpochDay() + offset
+            val from = if (firstDay < first.toEpochDay()) 2 else 1
+            val to = Math.floorDiv(last.toEpochDay() - firstDay, 7L).toInt() + 1
+            from..to
+        }
         val records = courses.flatMap { course ->
-            val key = courseKey(course.name)
             course.lessons.mapNotNull { lesson ->
-                times.resolve(lesson)?.let { time ->
-                    val date = lesson.date?.let(DataValidator::parseDate)
-                    TimedRecord(course, lesson, time.first, time.second, key, date?.dayOfWeek?.value,
-                        date?.takeIf { validSemesterDates }?.let { ScheduleEngine.weekNumber(semester, it) })
+                val (start, end) = times.resolve(lesson) ?: return@mapNotNull null
+                if (lesson.date != null) {
+                    val date = DataValidator.parseDate(lesson.date) ?: return@mapNotNull null
+                    if (date < first || date > last) return@mapNotNull null
+                    val week = ((date.toEpochDay() - firstWeek.toEpochDay()) / 7L).toInt() + 1
+                    TimedRecord(course, start, end, date.dayOfWeek.value, listOf(week))
+                } else {
+                    val valid = validWeeks[lesson.weekday] ?: return@mapNotNull null
+                    val weeks = lesson.weeks
+                    if (weeks.isEmpty()) return@mapNotNull null
+                    val visible = if (weeks.first() in valid && weeks.last() in valid) weeks else weeks.filter { it in valid }
+                    if (visible.isEmpty()) return@mapNotNull null
+                    TimedRecord(course, start, end, lesson.weekday, visible)
                 }
             }
         }.sortedBy { it.start }
+        // Scan the next records on the same weekday, keeping the original global warning order.
+        val byDay = records.groupBy { it.weekday }
+        val nextIndex = IntArray(8)
         var comparisons = 0
         var overlapWarnings = 0
         var scanLimited = false
-        scan@ for ((index, record) in records.withIndex()) {
-            for (otherIndex in index + 1 until records.size) {
-                val other = records[otherIndex]
+        scan@ for (record in records) {
+            val sameDay = byDay.getValue(record.weekday)
+            val from = ++nextIndex[record.weekday]
+            for (otherIndex in from until sameDay.size) {
+                val other = sameDay[otherIndex]
                 if (!other.start.isBefore(record.end)) break
+                if (record.course === other.course) continue
                 if (++comparisons > 100_000) { scanLimited = true; break@scan }
-                if (record.courseKey != other.courseKey && datesOverlap(record, other)) {
+                if (weeksOverlap(record.weeks, other.weeks)) {
                     conflicts++
-                    if (overlapWarnings++ < 50) warnings += "${record.course.name}与${other.course.name}存在时间重叠，请核对授课安排"
+                    if (overlapWarnings++ < 50) warnings += "${record.label}与${other.label}存在时间重叠，请核对授课安排"
                 }
             }
         }
@@ -115,12 +144,12 @@ object ImportEngine {
         val semester = state.semesters.find { it.id == semesterId } ?: throw IllegalArgumentException("目标学期不存在")
         val current = planId?.let { id -> state.plans.find { it.id == id && it.semesterId == semesterId } }
         require(mode == ImportMode.NEW || current != null) { "请选择目标学期中的方案" }
-        val preview = preview(result, semester, current, mode)
+        val preview = preview(result, semester, current, mode, state.settings.weekStartsSunday)
         require(preview.valid) { preview.errors.joinToString("；") }
         val name = planName.trim().ifBlank { current?.name ?: result.name.trim() }
         require(name.isNotBlank()) { "方案名称不能为空" }
-        val courseIds = current?.courses?.associate { courseKey(it.name) to it.id }.orEmpty()
-        val courses = preview.courses.map { it.copy(id = if (mode == ImportMode.MERGE) courseIds[courseKey(it.name)] ?: newId() else newId()) }
+        val courseIds = if (mode == ImportMode.MERGE) current?.courses?.associate { it.identityKey() to it.id }.orEmpty() else emptyMap()
+        val courses = preview.courses.map { it.copy(id = courseIds[it.identityKey()] ?: newId()) }
         val plan = Plan(id = if (mode == ImportMode.NEW) newId() else requireNotNull(current).id, semesterId = semesterId, name = name, courses = courses)
         val plans = if (mode == ImportMode.NEW) state.plans + plan else state.plans.map { if (it.id == plan.id) plan else it }
         return state.copy(plans = plans, selectedSemesterId = semesterId, selectedPlanId = plan.id)
@@ -137,17 +166,9 @@ object ImportEngine {
     }
 
     private data class TimedRecord(
-        val course: Course, val lesson: Lesson, val start: java.time.LocalTime, val end: java.time.LocalTime,
-        val courseKey: String, val fixedWeekday: Int?, val fixedWeek: Int?,
-    )
-
-    private fun datesOverlap(a: TimedRecord, b: TimedRecord): Boolean {
-        if (a.lesson.date != null && b.lesson.date != null) return a.lesson.date == b.lesson.date
-        if (a.lesson.date != null || b.lesson.date != null) {
-            val fixed = if (a.lesson.date != null) a else b
-            val weekly = if (a.lesson.date == null) a else b
-            return fixed.fixedWeekday == weekly.lesson.weekday && fixed.fixedWeek in weekly.lesson.weeks
-        }
-        return a.lesson.weekday == b.lesson.weekday && weeksOverlap(a.lesson.weeks, b.lesson.weeks)
+        val course: Course, val start: java.time.LocalTime, val end: java.time.LocalTime,
+        val weekday: Int, val weeks: List<Int>,
+    ) {
+        val label: String get() = if (course.isExam) "${course.name}（考试）" else course.name
     }
 }

@@ -3,8 +3,8 @@
     <style name="Theme.CridNext" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:colorAccent">#C7BEFF</item>
-        <item name="android:windowSplashScreenBackground">#14131B</item>
+        <item name="android:colorAccent">@android:color/system_accent1_200</item>
+        <item name="android:windowSplashScreenBackground">@android:color/system_neutral1_900</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
     </style>
 </resources>

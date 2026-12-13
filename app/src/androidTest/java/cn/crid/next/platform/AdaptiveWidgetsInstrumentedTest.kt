@@ -51,7 +51,7 @@ class AdaptiveWidgetsInstrumentedTest {
     private val wideWeek = SizeF(480f, 400f)
 
     @Test fun nearSquareTodayHostsHaveCenteredSquareBackgroundsAndVisibleCourseEssentials() = onMain {
-        val hosts = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f),
+        val hosts = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f), SizeF(180f, 200f),
             SizeF(140f, 140f), SizeF(180f, 180f))
         for (dark in listOf(false, true)) for (size in hosts) {
             val frame = inflate(views(size, dark = dark), size)
@@ -67,7 +67,7 @@ class AdaptiveWidgetsInstrumentedTest {
     }
 
     @Test fun reportedSquareSizesAndReapplyKeepShapesAndRestoreWideAndTallLayouts() = onMain {
-        val squares = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f),
+        val squares = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f), SizeF(180f, 200f),
             SizeF(140f, 140f), SizeF(180f, 180f))
         val tall = SizeF(180f, 360f)
         val path = squares + listOf(wideToday, tall, squares.first())
@@ -150,8 +150,8 @@ class AdaptiveWidgetsInstrumentedTest {
                         list.offsetDescendantRectToMyCoords(body, bounds)
                         assertTrue("The full card must fit at $size: $bounds / ${list.height}", bounds.bottom <= list.height)
                         val content = body.findViewById<View>(R.id.widget_course_content)
-                        assertEquals(((if (size.height < 160f) 6 else 8) * normal.resources.displayMetrics.density).toInt(), content.paddingTop)
-                        assertEquals((12 * normal.resources.displayMetrics.density).toInt(), content.paddingLeft)
+                        assertEquals(content.widgetPixels(if (size.height < 160f) 6f else 8f), content.paddingTop)
+                        assertEquals(content.widgetPixels(12f), content.paddingLeft)
                         assertFullyVisible(list, column.findViewById(R.id.widget_course_location))
                         if (size.height >= 180f) {
                             assertFullyVisible(list, column.findViewById(R.id.widget_course_teacher))
@@ -578,20 +578,12 @@ class AdaptiveWidgetsInstrumentedTest {
     private fun mount(activity: MainActivity, size: SizeF, weekly: Boolean, id: Int): View {
         val root = inflate(views(size, weekly, renderContext = activity, id = id), size, activity)
         val host = root.parent as AppWidgetHostView
-        val density = activity.resources.displayMetrics.density
-        activity.addContentView(host, FrameLayout.LayoutParams((size.width * density).toInt(), (size.height * density).toInt()))
+        activity.addContentView(host, host.widgetLayoutParams(size))
         measure(host, size)
         return root
     }
 
-    private fun measure(view: View, size: SizeF) {
-        val density = view.resources.displayMetrics.density
-        val width = (size.width * density).toInt()
-        val height = (size.height * density).toInt()
-        view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        view.layout(0, 0, width, height)
-    }
+    private fun measure(view: View, size: SizeF) = view.measureWidgetHost(size)
 
     private fun visibleViewport(root: View): ViewGroup {
         val compact = root.findViewById<ViewGroup>(R.id.widget_compact)
@@ -630,9 +622,10 @@ class AdaptiveWidgetsInstrumentedTest {
     private fun assertSurfaceShape(frame: View, size: SizeF, square: Boolean) {
         assertEquals(R.id.widget_frame, frame.id)
         val surface = frame.findViewById<View>(R.id.widget_root)
-        val density = frame.resources.displayMetrics.density
-        val expectedWidth = ((if (square) minOf(size.width, size.height) else size.width) * density).toInt()
-        val expectedHeight = ((if (square) minOf(size.width, size.height) else size.height) * density).toInt()
+        assertEquals(frame.widgetPixels(size.width), frame.width)
+        assertEquals(frame.widgetPixels(size.height), frame.height)
+        val expectedWidth = if (square) minOf(frame.width, frame.height) else frame.width
+        val expectedHeight = if (square) minOf(frame.width, frame.height) else frame.height
         assertEquals("Visible background width at $size", expectedWidth, surface.width)
         assertEquals("Visible background height at $size", expectedHeight, surface.height)
         assertTrue("Background must be centered horizontally at $size", kotlin.math.abs(surface.left - (frame.width - surface.width) / 2) <= 1)

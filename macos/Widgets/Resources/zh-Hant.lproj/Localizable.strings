@@ -1,6 +1,11 @@
 "Week Timetable" = "週課表";
 "Today's Classes" = "今日課程";
 "Next Class" = "下一節課";
+"Exam" = "考試";
+"EX" = "考";
+"In Progress" = "進行中";
+"In Progress, %@" = "進行中，%@";
+"Up Next" = "即將開始";
 "In Class" = "正在上課";
 "In Class, %@" = "正在上課，%@";
 "See all seven days of your active timetable." = "查看目前課表一週七天的安排。";
@@ -31,3 +36,5 @@
 "Dragon Boat Festival" = "端午節";
 "Mid-Autumn Festival" = "中秋節";
 "National Day" = "國慶節";
+"Make-up" = "補課";
+"↪" = "補";

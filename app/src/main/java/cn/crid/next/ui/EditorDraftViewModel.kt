@@ -1,5 +1,6 @@
 package cn.crid.next.ui
 
+import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -32,12 +33,14 @@ internal data class EditorDraft(
     val color: Int = 0,
     val extra: List<EditorExtra> = emptyList(),
     val lessons: List<EditorLesson> = emptyList(),
+    val isExam: Boolean = false,
 ) {
-    fun course() = Course(id, name.trim(), color, credits, extra.associate { it.key to it.value }, lessons.map { it.lesson })
+    fun course() = Course(id, name.trim(), color, credits, extra.associate { it.key to it.value },
+        lessons.map { it.lesson }, isExam = isExam)
 
     companion object {
         fun from(course: Course) = EditorDraft(course.id, course.name, course.credits, course.color,
-            course.extra.map { EditorExtra(it.key, it.value) }, course.lessons.map { EditorLesson(it) })
+            course.extra.map { EditorExtra(it.key, it.value) }, course.lessons.map { EditorLesson(it) }, course.isExam)
     }
 }
 
@@ -52,9 +55,25 @@ private data class EditorSession(
 
 /** The target snapshot and the entire draft survive recreation; a write outlives a rotation. */
 internal class EditorDraftViewModel(private val savedState: SavedStateHandle) : ViewModel() {
-    private var session by mutableStateOf(savedState.get<String>(STATE)?.let {
-        runCatching { Json.decodeFromString<EditorSession>(it) }.getOrNull()
-    })
+    private var session by mutableStateOf(
+        decodeEditorState<EditorSession>(when (val saved = savedState.remove<Any>(STATE)) {
+            is Bundle -> saved.getString("json") ?: saved.getByteArray("compressed")
+            else -> saved
+        })
+    )
+
+    init {
+        // Keep live edits in memory. Android asks for the latest value when it saves the activity.
+        savedState.setSavedStateProvider(STATE) {
+            Bundle().apply {
+                when (val value = checkpoint()) {
+                    is String -> putString("json", value)
+                    is ByteArray -> putByteArray("compressed", value)
+                }
+            }
+        }
+    }
+
     var busy by mutableStateOf(false)
         private set
     var saved by mutableStateOf(false)
@@ -74,14 +93,12 @@ internal class EditorDraftViewModel(private val savedState: SavedStateHandle) : 
         session = EditorSession(sessionId, target, semester, draft, draft)
         error = null
         saved = false
-        persist()
     }
 
     fun edit(change: (EditorDraft) -> EditorDraft) {
         if (busy || saved) return
         session = session?.let { it.copy(draft = change(it.draft)) }
         error = null
-        persist()
     }
 
     fun editLesson(rowId: String, change: (Lesson) -> Lesson) = edit { current ->
@@ -112,12 +129,12 @@ internal class EditorDraftViewModel(private val savedState: SavedStateHandle) : 
     fun clear() {
         if (busy) return
         session = null
-        savedState.remove<String>(STATE)
+        savedState.remove<Any>(STATE)
         saved = false
         error = null
     }
 
-    private fun persist() { savedState[STATE] = session?.let { Json.encodeToString(it) } }
+    internal fun checkpoint(): Any? = session?.let { packEditorState(Json.encodeToString(it)) }
 
     private companion object { const val STATE = "course_editor_session" }
 }
@@ -128,7 +145,11 @@ internal fun editorWeekCount(semester: Semester): Int = semester.weeks.coerceAtL
 internal fun editorWeekChoices(semester: Semester, entry: EditorLesson): List<Int> =
     ((1..editorWeekCount(semester)).toList() + entry.originalWeeks + entry.lesson.weeks).distinct().sorted()
 
-internal fun newEditorLesson(semester: Semester, initialDate: LocalDate? = null): Lesson {
+internal fun newEditorLesson(semester: Semester, initialDate: LocalDate? = null, isExam: Boolean = false): Lesson {
+    if (isExam) {
+        val date = (initialDate ?: LocalDate.now()).coerceIn(LocalDate.parse(semester.startDate), LocalDate.parse(semester.endDate))
+        return Lesson(date = date.toString(), weekday = date.dayOfWeek.value, startTime = "09:00", endTime = "11:00")
+    }
     val first = semester.periods.minByOrNull { it.number }
     val date = initialDate?.coerceIn(LocalDate.parse(semester.startDate), LocalDate.parse(semester.endDate))
     return Lesson(weeks = if (date == null) (1..editorWeekCount(semester)).toList() else emptyList(),

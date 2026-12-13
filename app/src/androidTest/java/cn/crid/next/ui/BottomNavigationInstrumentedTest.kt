@@ -26,6 +26,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import cn.crid.next.MainActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -48,6 +49,25 @@ class BottomNavigationInstrumentedTest {
     @After fun restoreClock() {
         compose.mainClock.autoAdvance = true
         durationScale.value = 1f
+    }
+
+    @Test fun aShortLandscapeWindowKeepsTheLastRailDestinationReachableAtLargeText() {
+        var destination by mutableStateOf("today")
+        var expanded by mutableStateOf(false)
+        compose.activity.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
+                MaterialTheme {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                        MaterialSideNavigation(destinations, destination, expanded,
+                            Modifier.width(if (expanded) 232.dp else 104.dp).height(160.dp)) { destination = it }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("nav_settings").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+        compose.runOnIdle { expanded = true }
+        compose.onNodeWithTag("nav_today").performScrollTo().assertIsDisplayed().performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals("today", destination) }
     }
 
     @Test fun aSingleCapsuleFollowsThePageSpringAcrossNonAdjacentDestinations() {

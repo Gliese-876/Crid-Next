@@ -6,6 +6,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertRangeInfoEquals
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -34,7 +37,8 @@ class AppearanceSettingsInstrumentedTest {
         try {
             runBlocking {
                 repository.update { it.copy(settings = saved.copy(language = Language.EN, theme = ThemeMode.LIGHT,
-                    liquidGlassEnabled = false, liquidGlassTinted = false, hapticFeedbackEnabled = false)) }
+                    liquidGlassEnabled = false, liquidGlassTinted = false, liquidGlassTintPercent = 50,
+                    hapticFeedbackEnabled = false)) }
             }
             compose.onNodeWithTag("nav_settings").performClick()
             fun glass() = compose.onNodeWithText("Liquid Glass")
@@ -48,14 +52,21 @@ class AppearanceSettingsInstrumentedTest {
             compose.onNodeWithTag("nav_settings").assertIsSelected()
             glass().assertIsSelected()
             compose.onNodeWithText("Clear").assertIsSelected()
+            fun intensity() = compose.onNodeWithTag("glass_tint_intensity")
+            intensity().assertDoesNotExist()
             compose.onNodeWithText("Tinted").performClick()
             compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassTinted }
-            compose.onNodeWithText("Dark").performClick()
+            val revision = repository.reminderRevision
+            intensity().performScrollTo().assertRangeInfoEquals(ProgressBarRangeInfo(50f, 1f..100f))
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(78f) }
+            compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassTintPercent == 78 }
+            org.junit.Assert.assertEquals(revision, repository.reminderRevision)
+            compose.onNodeWithText("Dark").performScrollTo().performClick()
             compose.waitUntil(5_000) {
                 repository.state.value.settings.let { it.liquidGlassEnabled && it.theme == ThemeMode.DARK }
             }
 
-            material().assertIsNotSelected().performClick()
+            material().performScrollTo().assertIsNotSelected().performClick()
             compose.waitUntil(5_000) {
                 repository.state.value.settings.let { !it.liquidGlassEnabled && it.theme == ThemeMode.DARK }
             }
@@ -65,6 +76,10 @@ class AppearanceSettingsInstrumentedTest {
             glass().performClick()
             compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassEnabled }
             compose.onNodeWithText("Tinted").assertIsSelected()
+            intensity().assertRangeInfoEquals(ProgressBarRangeInfo(78f, 1f..100f))
+            compose.onNodeWithText("Clear").performClick()
+            compose.waitUntil(5_000) { !repository.state.value.settings.liquidGlassTinted }
+            intensity().assertDoesNotExist()
         } finally {
             runBlocking { repository.update { it.copy(settings = saved) } }
         }

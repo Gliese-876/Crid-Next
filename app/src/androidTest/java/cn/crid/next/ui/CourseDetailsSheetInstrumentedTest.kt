@@ -53,6 +53,25 @@ class CourseDetailsSheetInstrumentedTest {
         Course(id = "details-b", name = "Shared course", lessons = listOf(sharedLesson.copy())),
     )
 
+    @Test fun sameNamedExamGetsItsOwnManagerEntryAndShowsSeatAndNotesOnSeparateRows() {
+        val event = Lesson(date = "2026-09-16", weekday = 3, startTime = "10:00", endTime = "12:00",
+            location = "A101", note = "座位号：007\nBring ID")
+        val exam = courses.first().copy(id = "exam", lessons = listOf(event), isExam = true,
+            extra = mapOf("课程代码" to "MATH101"))
+        var selected: Course? = null
+        installManager(listOf(courses.first(), exam), dark = true, onSelect = { selected = it })
+        compose.onNodeWithTag("managed_course_0").assertTextContains("${courses.first().lessons.size} teaching arrangements")
+        compose.onNodeWithTag("managed_course_1").assertTextContains("Exam").assertTextContains("1 exam")
+        clickInSheet("managed_course_1")
+        compose.runOnIdle { assertEquals(exam, selected) }
+        install(listOf(exam))
+        compose.onNodeWithTag("exam_badge").assertIsDisplayed()
+        compose.onNodeWithTag("exam_seat").performScrollTo().assertTextContains("007")
+        compose.onNodeWithText("Bring ID", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Course code", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("delete_course").performScrollTo().assertContentDescriptionEquals("Delete exam")
+    }
+
     @Test fun teachingRecordShowsTimeAndRoomBeforeTeacherWithoutDroppingWeeks() {
         compose.runOnUiThread {
             compose.activity.setContent {

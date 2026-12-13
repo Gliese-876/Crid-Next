@@ -17,6 +17,7 @@ object CourseColors {
         0xffd89987, 0xff4c416f).map { it.toInt() }
     fun colorFor(name: String): Int = palette[Math.floorMod(courseKey(name).hashCode(), palette.size)]
     fun assign(courses: List<Course>): List<Course> {
+        val keys = courses.map { it.identityKey() }
         val byIdentity = linkedMapOf<String, Int>()
         val used = mutableSetOf<Int>()
         val lightFills = mutableSetOf<Int>()
@@ -28,22 +29,22 @@ object CourseColors {
         }
         fun collides(color: Int) = color in used || swatch(color).fill in lightFills || swatch(color, dark = true).fill in darkFills
         // Existing identities win, so appending courses cannot recolor the current scheme.
-        courses.forEach { course ->
-            val key = courseKey(course.name)
+        courses.forEachIndexed { index, course ->
+            val key = keys[index]
             if (course.color != 0 && key !in byIdentity) {
                 byIdentity[key] = course.color
                 remember(course.color)
             }
         }
-        courses.map { courseKey(it.name) }.distinct().sorted().forEach { key ->
+        keys.distinct().sorted().forEach { key ->
             if (key !in byIdentity) {
                 val first = Math.floorMod(key.hashCode(), palette.size)
                 val available = palette.indices.map { palette[(first + it) % palette.size] }.filterNot(::collides)
                 // Prefer a visibly separated unused hue/tone over the next adjacent
                 // palette entry. Existing stored identities always stay untouched.
-                var candidate = if (used.isEmpty()) colorFor(key) else available.maxByOrNull { color ->
+                var candidate = if (used.isEmpty()) palette[first] else available.maxByOrNull { color ->
                     used.minOf { separation(color, it) }
-                } ?: colorFor(key)
+                } ?: palette[first]
                 var attempt = 0
                 while (collides(candidate)) {
                     attempt++
@@ -53,7 +54,10 @@ object CourseColors {
                 remember(candidate)
             }
         }
-        return courses.map { it.copy(color = byIdentity.getValue(courseKey(it.name))) }
+        return courses.mapIndexed { index, course ->
+            val color = byIdentity.getValue(keys[index])
+            if (course.color == color) course else course.copy(color = color)
+        }
     }
 
     /** Soft course fills shared by Compose, widgets and export, with readable text over hatching. */
@@ -71,8 +75,9 @@ object CourseColors {
         var content = if (leastContrast(BLACK, fill) >= leastContrast(WHITE, fill)) BLACK else WHITE
         // Some middle tones straddle both text colors under a stripe. Move the fill
         // a little toward the chosen text's opposite, preserving its original hue.
-        repeat(20) {
-            if (leastContrast(content, fill) < 4.5) fill = mix(fill, if (content == BLACK) WHITE else BLACK, .04)
+        for (step in 1..20) {
+            if (leastContrast(content, fill) >= 4.5) break
+            fill = mix(fill, if (content == BLACK) WHITE else BLACK, .04)
         }
         val ink = 0xff111820.toInt()
         if (content == BLACK && leastContrast(ink, fill) >= 4.5) content = ink
@@ -93,11 +98,14 @@ object CourseColors {
         return (max(first, second) + .05) / (min(first, second) + .05)
     }
 
+    // The same 256 channel values recur in course tiles, widgets and export.
+    private val linearChannels = DoubleArray(256) {
+        val value = it / 255.0
+        if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
+    }
+
     private fun luminance(color: Int): Double {
-        fun channel(shift: Int): Double {
-            val value = (color ushr shift and 255) / 255.0
-            return if (value <= .04045) value / 12.92 else ((value + .055) / 1.055).pow(2.4)
-        }
+        fun channel(shift: Int) = linearChannels[color ushr shift and 255]
         return .2126 * channel(16) + .7152 * channel(8) + .0722 * channel(0)
     }
 

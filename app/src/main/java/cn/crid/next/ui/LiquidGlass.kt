@@ -2,6 +2,7 @@ package cn.crid.next.ui
 
 import android.app.UiModeManager
 import android.os.Build
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,12 +61,27 @@ internal val LocalGlassPage = staticCompositionLocalOf<Backdrop?> { null }
 private val LocalToolbarGroup = staticCompositionLocalOf { false }
 internal val LocalLiquidGlassDark = staticCompositionLocalOf<Boolean?> { null }
 internal val LocalGlassContrast = staticCompositionLocalOf { 0f }
-internal val LocalGlassTinted = staticCompositionLocalOf { false }
+internal val LocalGlassTintAmount = compositionLocalOf { 0f }
 
 @Composable
 internal fun glassContrastPreference(enabled: Boolean): Float {
     if (!enabled || Build.VERSION.SDK_INT < 34) return 0f
     val context = LocalContext.current
+    // Outlined text is independent of the system palette's contrast setting.
+    // Match the backing of our custom-drawn controls to that preference too.
+    if (Build.VERSION.SDK_INT >= 36) {
+        val accessibility = remember(context) { context.getSystemService(AccessibilityManager::class.java) }
+        if (accessibility != null) {
+            var outlined by remember(accessibility) { mutableStateOf(accessibility.isHighContrastTextEnabled) }
+            DisposableEffect(accessibility) {
+                val listener = AccessibilityManager.HighContrastTextStateChangeListener { outlined = it }
+                accessibility.addHighContrastTextStateChangeListener(context.mainExecutor, listener)
+                outlined = accessibility.isHighContrastTextEnabled
+                onDispose { accessibility.removeHighContrastTextStateChangeListener(listener) }
+            }
+            if (outlined) return 1f
+        }
+    }
     val manager = remember(context) { context.getSystemService(UiModeManager::class.java) } ?: return 0f
     var contrast by remember(manager) { mutableFloatStateOf(manager.contrast) }
     DisposableEffect(manager) {
@@ -77,9 +94,12 @@ internal fun glassContrastPreference(enabled: Boolean): Float {
 }
 
 @Composable
-internal fun rememberGlassBackdrop(): GlassBackdrop {
+internal fun rememberGlassBackdrop(crossWindow: Boolean = true): GlassBackdrop {
     val layer = rememberGraphicsLayer()
     val backdrop = remember(layer) { GlassBackdrop(layer) }
+    // The renderer already tracks dependencies within one window. Only a
+    // separate dialog or popup needs an explicit signal on each source frame.
+    if (!crossWindow) return backdrop
     val view = LocalView.current
     DisposableEffect(view, backdrop) {
         val observer = view.viewTreeObserver
@@ -104,7 +124,7 @@ internal class SolidColorBackdrop(val color: Color) : Backdrop {
 internal class GlassBackdrop(private val layer: GraphicsLayer) : Backdrop {
     val hasFrame: Boolean get() = sourceCoordinates?.isAttached == true && layer.size.width > 0 && layer.size.height > 0
     private var sourceCoordinates by mutableStateOf<LayoutCoordinates?>(null)
-    private val externalTargets = WeakHashMap<LayoutCoordinates, Unit>()
+    private val externalTargets by lazy(LazyThreadSafetyMode.NONE) { WeakHashMap<LayoutCoordinates, Unit>() }
     private val externalFrame = mutableIntStateOf(0)
     private var sourceFrame = 0
 

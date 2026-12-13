@@ -1,5 +1,6 @@
 package cn.crid.next.ui
 
+import android.content.ClipboardManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -7,7 +8,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,17 +59,59 @@ import kotlinx.coroutines.withContext
     }
     val semester=state.semesters.find {it.id==semesterId}
     val selectedPlan=state.plans.find {it.id==planId&&it.semesterId==semesterId}
-    val readyResult=result?.let { original -> original.copy(
-        unresolved=if(onlyKnown) emptyList() else original.unresolved,
-        courses=if(onlyKnown)original.courses.filter {it.lessons.isNotEmpty()}else original.courses,
-        sourceSemester=if(acceptSemester)null else original.sourceSemester
-    )}
-    var preview by remember {mutableStateOf<ImportPreview?>(null)}
-    var checking by remember {mutableStateOf(false)}
-    LaunchedEffect(readyResult,semester,selectedPlan,mode) {
-        checking=true
-        preview=if(readyResult!=null&&semester!=null)withContext(Dispatchers.Default) {ImportEngine.preview(readyResult,semester,selectedPlan,mode)}else null
-        checking=false
+    val examsOnly = remember(result) { result?.onlyExams == true }
+    val examTitle = text.t("考试安排", "Exam schedule", "考試安排")
+    fun review(source: String, parsed: ParseResult) {
+        // A previous file's Replace selection must never carry over to the next import.
+        val addExams = parsed.onlyExams && selectedPlan != null
+        mode = if (addExams) ImportMode.MERGE else ImportMode.NEW
+        planName = if (addExams) requireNotNull(selectedPlan).name else parsed.name
+        filename = source
+        error = null
+        onlyKnown = false
+        acceptSemester = false
+        success = false
+        result = parsed
+    }
+    fun pasteExams() {
+        val table = runCatching {
+            val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+            clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        }.getOrNull()
+        if (table.isNullOrBlank()) {
+            error = text.t("请先复制考试安排表，保留表头。", "Copy the exam table with its column headings first.", "請先複製考試安排表，保留表頭。")
+            return
+        }
+        scope.launch {
+            busy = true
+            busyLabel = text.t("正在读取考试安排…", "Reading exams…", "正在讀取考試安排…")
+            try {
+                val parsed = withContext(Dispatchers.Default) { TimetableParser.parseExamText(table, examTitle) }
+                if (parsed.courses.isEmpty() && parsed.unresolved.isEmpty()) {
+                    error = parsed.errors.firstOrNull()?.let { diagnostic(it, text) }
+                        ?: text.t("没有找到考试安排，请连同表头一起复制。", "Copy the exam table including the headings.", "沒有找到考試安排，請連同表頭一起複製。")
+                } else review(examTitle, parsed)
+            } finally { busy = false }
+        }
+    }
+    val readyResult = remember(result, onlyKnown, acceptSemester) {
+        result?.let { original ->
+            original.copy(
+                unresolved = if (onlyKnown) emptyList() else original.unresolved,
+                courses = if (onlyKnown) original.courses.filter { it.lessons.isNotEmpty() } else original.courses,
+                sourceSemester = if (acceptSemester) null else original.sourceSemester,
+            )
+        }
+    }
+    val sunday = state.settings.weekStartsSunday
+    val importMode = mode
+    // Never enable confirmation with a preview computed for a previous target or week start.
+    var preview by remember(readyResult, semester, selectedPlan, importMode, sunday) { mutableStateOf<ImportPreview?>(null) }
+    val checking = readyResult != null && semester != null && preview == null
+    LaunchedEffect(readyResult, semester, selectedPlan, importMode, sunday) {
+        if (readyResult != null && semester != null) preview = withContext(Dispatchers.Default) {
+            ImportEngine.preview(readyResult, semester, selectedPlan, importMode, sunday)
+        }
     }
     val load:(Uri)->Unit={uri -> scope.launch {
         busy=true;error=null;busyLabel=text.t("正在读取课表…","Reading your timetable…")
@@ -81,7 +123,7 @@ import kotlinx.coroutines.withContext
                 require(data.size<=15*1024*1024)
                 name to TimetableParser.parse(data,name)
             }
-            filename=loaded.first;result=loaded.second;planName=loaded.second.name
+            review(loaded.first, loaded.second)
         } catch(_:Exception) {error=text.t("无法读取这份文件。请选择 15 MB 以内的课表表格或 Crid Next 数据文件。","Could not read this file. Choose a timetable spreadsheet or Crid Next data file up to 15 MB.")}
         finally {
             if(uri.authority=="${context.packageName}.files"&&uri.pathSegments.firstOrNull()=="campus_downloads") {
@@ -103,49 +145,81 @@ import kotlinx.coroutines.withContext
                     containerColor=MaterialTheme.colorScheme.background,
                     topBar={TopAppBar(title={VisualCenterText(text.t("导入课表","Import timetable"),modifier=Modifier.centerVisualText())},navigationIcon={GlyphAction("close",text.t("关闭导入","Close import"),motion.dismiss,enabled=!busy,toolbar=true)})},
                     bottomBar={
-                        if(result!=null&&!success)Surface(shadowElevation=4.dp) {
-                            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=14.dp,vertical=16.dp)) {
-                                Button(onClick=hapticClick {
+                        if(result!=null&&!success)Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(Modifier.fillMaxWidth().navigationBarsPadding().wrapContentWidth()
+                                .widthIn(max = 720.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                AppPrimaryButton(onClick = {
                                     val imported=readyResult
                                     val target=semesterId
                                     val targetPlan=planId
                                     val chosenMode=mode
                                     val chosenName=planName
+                                    val keepPlanName = examsOnly && chosenMode == ImportMode.MERGE
                                     scope.launch {
                                         busy=true;error=null;busyLabel=text.t("正在保存…","Saving…")
                                         try {
-                                            repository.update {current -> ImportEngine.apply(current,requireNotNull(imported),requireNotNull(target),targetPlan,chosenMode,chosenName)}
+                                            repository.update { current ->
+                                                val name = if (keepPlanName) current.plans.first { it.id == targetPlan }.name else chosenName
+                                                ImportEngine.apply(current, requireNotNull(imported), requireNotNull(target), targetPlan, chosenMode, name)
+                                            }
                                             success=true
                                         }catch(_:Exception) {error=text.t("导入未能保存，已有课表保持不变。请检查目标学期与方案后重试。","The import was not saved. Your existing timetable is unchanged. Check the target and try again.")}
                                         finally {busy=false}
                                     }
-                                },enabled=!busy&&!checking&&preview?.valid==true&&readyResult?.valid==true&&planName.isNotBlank()&&(mode==ImportMode.NEW||selectedPlan!=null),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                                },enabled=!busy&&!checking&&preview?.valid==true&&readyResult?.valid==true&&planName.isNotBlank()&&(mode==ImportMode.NEW||selectedPlan!=null),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("confirm_import")) {
                                     ActionLabel("check",if(mode==ImportMode.REPLACE)text.t("确认替换此方案","Confirm replacement")else text.t("确认导入","Confirm import"))
                                 }
                             }
                         }
                     }
                 ) {padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal=14.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.fillMaxSize().padding(padding).wrapContentWidth().widthIn(max = 720.dp)
+                        .fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         if(success) {
-                            EmptyPanel(text.t("课表已就位","Your timetable is ready"),text.t("打开今天或课表，查看新的安排","Your new classes are ready in Today and Timetable"),text.t("完成","Done"),motion.dismiss,illustration=IllustrationScene.PLANNING)
+                            EmptyPanel(
+                                if (examsOnly) text.t("考试已添加", "Exams added", "考試已新增") else text.t("课表已就位", "Your timetable is ready"),
+                                if (examsOnly) text.t("在课表中点开带有圆点底纹的考试，即可查看考场和座位。", "Open a dotted exam card to see the room and seat.", "在課表中點開帶有圓點底紋的考試，即可查看考場和座位。")
+                                else text.t("打开今天或课表，查看新的安排", "Your new classes are ready in Today and Timetable"),
+                                text.t("完成", "Done"), motion.dismiss, illustration = IllustrationScene.PLANNING,
+                                actionModifier = Modifier.testTag("import_success_done"),
+                            )
                         } else {
                             if(busy) {LinearProgressIndicator(Modifier.fillMaxWidth());Text(busyLabel,style=MaterialTheme.typography.bodyMedium)}
                             error?.let {IssueCard(text.t("还差一步","One more thing"),listOf(it),true,text)}
                             if(result==null) {
                                 AppIllustration(IllustrationScene.IMPORT,Modifier.widthIn(max=360.dp).fillMaxWidth().height(152.dp).align(Alignment.CenterHorizontally))
-                                SectionTitle(text.t("选择导入方式","Choose an import method","選擇匯入方式"),text.t("选择已有课表，或前往教务系统下载","Choose a saved timetable or download one from your campus portal"))
+                                SectionTitle(text.t("选择导入方式","Choose an import method","選擇匯入方式"),text.t("从文件或教务系统添加课程和考试", "Add classes and exams from a file or your campus portal", "從檔案或教務系統新增課程和考試"))
                                 SoftCard(Modifier.fillMaxWidth(), role = AppSurfaceRole.Raised) {
                                     Text(text.t("从本地文件导入","From a local file"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                                    Text(text.t("支持课表表格，以及 Crid Next 导出的数据文件","Choose a timetable spreadsheet or an exported Crid Next data file"),style=MaterialTheme.typography.bodyMedium)
-                                    Button(onClick=hapticClick {chooseFile.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {ActionLabel("folder",text.t("选择文件","Choose file"))}
+                                    Text(text.t("选择课表、考试安排表或 Crid Next 导出的数据文件", "Choose a timetable, exam spreadsheet or Crid Next data file", "選擇課表、考試安排表或 Crid Next 匯出的資料檔"),style=MaterialTheme.typography.bodyMedium)
+                                    AppPrimaryButton(onClick = { chooseFile.launch(arrayOf("*/*")) }, enabled = !busy) {
+                                        ActionLabel("folder", text.t("选择文件","Choose file"))
+                                    }
                                 }
                                 SoftCard(Modifier.fillMaxWidth()) {
                                     Text(text.t("从教务系统导入","From the campus portal"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                                    Text(text.t("登录教务系统并下载课表，下载完成后即可检查课程","Sign in to your campus portal and download your timetable to review the classes here"),style=MaterialTheme.typography.bodyMedium)
+                                    Text(text.t("登录后下载课表，或在「学生应用」中打开「考试安排」。看到考试安排表后，点「读取当前页考试」。",
+                                        "Sign in to download a timetable. For exams, open 学生应用 → 考试安排 and tap Read exams on this page when the table appears.",
+                                        "登入後下載課表，或在「學生應用」中開啟「考試安排」。看到考試安排表後，點「讀取目前頁面的考試」。"),
+                                        style = MaterialTheme.typography.bodyMedium)
                                     FlowRow(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(onClick=hapticClick {beijingOrigin.capture();campusOrigin=beijingOrigin;launchCampus(CampusPortals.BEIJING)},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).modalOrigin(beijingOrigin)){ActionLabel("open",text.t("北京校区","Beijing campus"))}
                                         OutlinedButton(onClick=hapticClick {zhuhaiOrigin.capture();campusOrigin=zhuhaiOrigin;launchCampus(CampusPortals.ZHUHAI)},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).modalOrigin(zhuhaiOrigin)){ActionLabel("open",text.t("珠海校区","Zhuhai campus"))}
+                                    }
+                                }
+                                SoftCard(Modifier.fillMaxWidth()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ExamBadge(text)
+                                        Text(text.t("从剪贴板导入", "Import from clipboard", "從剪貼簿匯入"),
+                                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Text(text.t("复制考试安排表时，请保留课程、考试时间和考试地点等表头。",
+                                        "Copy the exam table with the course, time and room headings.",
+                                        "複製考試安排表時，請保留課程、考試時間和考試地點等表頭。"), style = MaterialTheme.typography.bodyMedium)
+                                    FilledTonalButton(onClick = hapticClick(::pasteExams), enabled = !busy,
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("paste_exams")) {
+                                        Text(text.t("粘贴考试安排", "Paste exam schedule", "貼上考試安排"))
                                     }
                                 }
                             }
@@ -154,7 +228,7 @@ import kotlinx.coroutines.withContext
                                 TextButton(onClick=hapticClick {chooseFile.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)) {ActionLabel("folder",text.t("重新选择文件","Choose another file"))}
                                 if(parsed.errors.isNotEmpty()) IssueCard(text.t("暂时无法完成解析","This file needs another look"),parsed.errors,true,text)
                                 if(parsed.unresolved.isNotEmpty()) {
-                                    IssueCard(text.t("有些课程还没有明确时间","Some classes have no confirmed time"),parsed.unresolved,false,text)
+                                    IssueCard(text.t("有些安排还没有确定时间", "Some times are unconfirmed", "有些安排還沒有確定時間"),parsed.unresolved,false,text)
                                     ImportCheckOption(
                                         label=text.t("仅导入已确定安排","Import confirmed arrangements only"),
                                         body=text.t("缺少时间的项目不会生成课程磁贴","Entries without a confirmed time will not appear on your timetable"),
@@ -170,22 +244,32 @@ import kotlinx.coroutines.withContext
                                             semesterId=it
                                             val firstPlan=state.plans.firstOrNull {p->p.semesterId==it}
                                             planId=firstPlan?.id
-                                            if(mode!=ImportMode.NEW)planName=firstPlan?.name.orEmpty()
+                                            if (firstPlan == null && mode != ImportMode.NEW) mode = ImportMode.NEW
+                                            planName = if (mode == ImportMode.NEW) parsed.name else firstPlan?.name.orEmpty()
                                             acceptSemester=false
                                         }
-                                        ImportChoice(text.t("写入方式","How to import"),listOf(ImportMode.NEW.name to text.t("新建方案","New plan"),ImportMode.MERGE.name to text.t("合并方案","Merge"),ImportMode.REPLACE.name to text.t("替换方案","Replace")),mode.name,!busy) {
+                                        ImportChoice(text.t("写入方式","How to import"),buildList {
+                                            add(ImportMode.NEW.name to text.t("新建方案", "New plan"))
+                                            if (selectedPlan != null) {
+                                                add(ImportMode.MERGE.name to text.t("合并方案", "Merge"))
+                                                if (!examsOnly) add(ImportMode.REPLACE.name to text.t("替换方案", "Replace"))
+                                            }
+                                        },mode.name,!busy) {
                                             mode=ImportMode.valueOf(it)
                                             planName=if(mode==ImportMode.NEW)parsed.name else selectedPlan?.name.orEmpty()
                                         }
                                         if(mode!=ImportMode.NEW)ImportChoice(text.t("目标方案","Plan"),state.plans.filter {it.semesterId==semesterId}.map {it.id to it.name},planId,!busy){id->planId=id;state.plans.find {it.id==id}?.let {planName=it.name}}
-                                        OutlinedTextField(value=planName,onValueChange={planName=it},label={Text(text.t("方案名称","Plan name"))},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
+                                        if (!examsOnly || mode == ImportMode.NEW) OutlinedTextField(value=planName,onValueChange={planName=it},label={Text(text.t("方案名称","Plan name"))},enabled=!busy,singleLine=true,modifier=Modifier.fillMaxWidth())
                                         semester?.let {Text("${it.startDate} — ${it.endDate} · ${it.weeks} "+text.t("周","weeks"),style=MaterialTheme.typography.bodySmall)}
                                         parsed.sourceSemester?.let {source ->
                                             Text(text.t("文件中的学期：","Semester in file: ")+source,style=MaterialTheme.typography.bodySmall)
                                             ImportCheckOption(label=text.t("确认使用所选学期","Use the selected semester"),checked=acceptSemester,enabled=!busy,onCheckedChange={acceptSemester=it})
                                         }
                                         if(mode==ImportMode.REPLACE&&selectedPlan!=null)Text(text.t("将替换「${selectedPlan.name}」中的 ${selectedPlan.courses.size} 门课程、${selectedPlan.courses.sumOf {it.lessons.size}} 条授课安排。其他方案不受影响。","This replaces ${selectedPlan.courses.size} courses and ${selectedPlan.courses.sumOf {it.lessons.size}} arrangements in “${selectedPlan.name}”. Other plans are kept."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
-                                        if(mode==ImportMode.MERGE)Text(text.t("原有课程保留；完全相同的授课安排合并，差异内容分别保留。","Existing courses are kept. Identical arrangements are combined; different arrangements remain separate."),style=MaterialTheme.typography.bodySmall)
+                                        if (mode == ImportMode.MERGE) Text(
+                                            if (examsOnly) text.t("原有课程会保留，考试单独显示。相同的考试安排只添加一次。", "Exams appear separately from existing classes. Identical exams are added only once.", "原有課程會保留，考試單獨顯示。相同的考試安排只新增一次。")
+                                            else text.t("保留原有课程，只添加不同的安排。", "Keep existing classes and add distinct arrangements."),
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                                 if(checking)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -196,7 +280,7 @@ import kotlinx.coroutines.withContext
                                     }
                                     SoftCard(Modifier.fillMaxWidth(), role = AppSurfaceRole.Raised) {
                                         Text(text.t("保存后的课表","Timetable after import"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-                                        Text(text.t("${check.courses.size} 门课程 · ${check.courses.sumOf {it.lessons.size}} 条授课安排","${check.courses.size} courses · ${check.courses.sumOf {it.lessons.size}} arrangements"))
+                                        Text(remember(check.courses, text) { text.planSummary(check.courses, preview = true) })
                                         val unscheduled=check.courses.sumOf {course->course.lessons.count {it.unscheduled}}
                                         if(unscheduled>0)Text(text.t("$unscheduled 条安排待排时间，周次与教师已保留。","$unscheduled arrangements await a class time. Their weeks and teachers are saved."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                         Text(text.t("${check.duplicates} 条重复 · ${check.conflicts} 处时间冲突","${check.duplicates} duplicates · ${check.conflicts} time conflicts"),style=MaterialTheme.typography.bodySmall)
@@ -204,7 +288,10 @@ import kotlinx.coroutines.withContext
                                     if(check.warnings.isNotEmpty())IssueCard(text.t("请核对","Please review"),check.warnings,false,text)
                                     var coursePage by remember(check.courses) {mutableIntStateOf(0)}
                                     if(check.courses.size>20)PageControls(coursePage,check.courses.size,20,text){coursePage=it}
-                                    check.courses.drop(coursePage*20).take(20).forEach {course ->CoursePreview(course,text)}
+                                    val ordered = remember(check.courses, examsOnly) {
+                                        if (examsOnly) check.courses.sortedByDescending { it.isExam } else check.courses
+                                    }
+                                    ordered.subList(coursePage * 20, minOf(ordered.size, coursePage * 20 + 20)).forEach { CoursePreview(it, text) }
                                     if(check.courses.size>20)PageControls(coursePage,check.courses.size,20,text){coursePage=it}
                                 }
                             }
@@ -216,7 +303,10 @@ import kotlinx.coroutines.withContext
         }
     }
     campusUrl?.let { url ->
-        CampusBrowser(initialUrl=url,text=text,onDownloaded={uri->campusUrl=null;load(uri)},onDismiss={campusUrl=null},origin=campusOrigin)
+        CampusBrowser(initialUrl=url,text=text,onDownloaded={uri->campusUrl=null;load(uri)},onDismiss={campusUrl=null},origin=campusOrigin, onExams = { parsed ->
+            campusUrl = null
+            review(examTitle, parsed.copy(name = examTitle))
+        })
     }
 }
 
@@ -238,7 +328,12 @@ import kotlinx.coroutines.withContext
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
         Text(label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
-            OutlinedButton(onClick=hapticClick {open=true},enabled=enabled&&options.isNotEmpty(),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp)){VisualCenterText(options.find {it.first==value}?.second ?: "—",modifier=Modifier.weight(1f).centerVisualText(),textAlign=TextAlign.Start,maxLines=2,overflow=TextOverflow.Ellipsis)}
+            OutlinedButton(onClick = hapticClick { open = true }, enabled = enabled && options.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
+                VisualCenterText(options.find { it.first == value }?.second ?: "—", modifier = Modifier.weight(1f).centerVisualText(),
+                    textAlign = TextAlign.Start, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                AppGlyph(if (open) "collapse" else "expand", tint = LocalContentColor.current)
+            }
             DropdownMenu(expanded=open,onDismissRequest={open=false}) {options.forEach {(id,name)->DropdownMenuItem(text={VisualCenterText(name,modifier=Modifier.centerVisualText())},onClick=hapticClick {onSelect(id);open=false})}}
         }
     }
@@ -246,7 +341,7 @@ import kotlinx.coroutines.withContext
 
 @Composable private fun IssueCard(title:String,items:List<String>,critical:Boolean,text:UiText) {
     var page by remember(items){mutableIntStateOf(0)}
-    Surface(color=if(critical)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(18.dp)) {
+    Surface(color=if(critical)MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,shape=appCardShape()) {
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(title,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleSmall)
             items.drop(page*20).take(20).forEach { item ->
@@ -263,8 +358,13 @@ import kotlinx.coroutines.withContext
 @Composable private fun CoursePreview(course:Course,text:UiText) {
     var expanded by remember(course.id) {mutableStateOf(false)}
     var page by remember(course.id){mutableIntStateOf(0)}
-    SoftCard(Modifier.fillMaxWidth()) {
-        Text(course.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+    val card = if (course.isExam) Modifier.testTag("exam_preview") else Modifier
+    SoftCard(card.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().examPattern(course.isExam).padding(vertical = if (course.isExam) 8.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (course.isExam) ExamBadge(text)
+            Text(course.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        }
         if(course.credits.isNotBlank())Text(text.t("学分：","Credits: ")+course.credits,style=MaterialTheme.typography.bodySmall)
         course.lessons.drop(page*20).take(20).forEachIndexed {index,lesson ->
             if(index>0)HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant.copy(alpha=.5f))
@@ -277,16 +377,18 @@ import kotlinx.coroutines.withContext
                     Text("$day · $timing",style=MaterialTheme.typography.bodyMedium,fontWeight=FontWeight.Medium)
                 }
                 if(lesson.location.isNotBlank())Text(text.t("地点：","Location: ")+lesson.location,style=MaterialTheme.typography.bodyMedium)
-                if(lesson.weeks.isNotEmpty())Text(text.t("第 ${previewWeeks(lesson.weeks)} 周","Weeks ${previewWeeks(lesson.weeks)}"),style=MaterialTheme.typography.bodySmall)
+                if(lesson.weeks.isNotEmpty())Text(text.t("第 ${formatWeekRanges(lesson.weeks)} 周","Weeks ${formatWeekRanges(lesson.weeks)}"),style=MaterialTheme.typography.bodySmall)
                 if(lesson.teacher.isNotBlank())Text(text.t("教师：","Teacher: ")+lesson.teacher,style=MaterialTheme.typography.bodySmall)
                 else if(course.extra.containsKey("教师名单"))Text(text.t("教师待确认","Teacher to be confirmed"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                if(lesson.note.isNotBlank()&&!lesson.unscheduled)Text(lesson.note,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                if (course.isExam) lesson.examSeat()?.let { Text(text.seatLabel(it), style = MaterialTheme.typography.bodyMedium) }
+                val note = if (course.isExam) lesson.examNotes() else lesson.note
+                if (note.isNotBlank() && !lesson.unscheduled) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if(course.lessons.size>20)PageControls(page,course.lessons.size,20,text){page=it}
         if(course.extra.isNotEmpty()) {
             TextButton(onClick=hapticClick {expanded=!expanded},modifier=Modifier.heightIn(min=48.dp)) {VisualCenterText(if(expanded)text.t("收起其他信息","Hide extra information")else text.t("其他信息","More information"),modifier=Modifier.centerVisualText())}
-            if(expanded)course.extra.forEach {(key,value)->Text("$key: $value",style=MaterialTheme.typography.bodySmall)}
+            if(expanded)course.extra.forEach {(key,value)->Text("${if (course.isExam) text.examDetailLabel(key) else key}  $value", style = MaterialTheme.typography.bodySmall)}
         }
     }
 }
@@ -303,17 +405,8 @@ import kotlinx.coroutines.withContext
     }
 }
 
-private fun previewWeeks(weeks:List<Int>):String {
-    val sorted=weeks.distinct().sorted()
-    if(sorted.isEmpty())return ""
-    val ranges=mutableListOf<String>()
-    var start=sorted.first()
-    var end=start
-    fun appendRange() {ranges+=if(start==end)"$start"else "$start–$end"}
-    sorted.drop(1).forEach {week->if(week==end+1)end=week else {appendRange();start=week;end=week}}
-    appendRange()
-    return ranges.joinToString(", ")
-}
+private val ParseResult.onlyExams: Boolean
+    get() = courses.isNotEmpty() && courses.all { it.isExam }
 
 /** Keeps source names verbatim while translating predictable parser diagnostics. */
 private fun diagnostic(value:String,t:UiText):String {
@@ -334,6 +427,18 @@ private fun diagnostic(value:String,t:UiText):String {
     Regex("已列出前 50 处时间重叠，共确认 (\\d+) 处").matchEntire(value)?.let {return "Showing the first 50 overlaps; ${it.groupValues[1]} have been confirmed."}
     Regex("授课安排较密集，冲突数量仅为已确认下限（至少 (\\d+) 处）；请继续按日期核对课表").matchEntire(value)?.let {return "This timetable is dense. At least ${it.groupValues[1]} conflicts were confirmed; review each date for any additional overlaps."}
     val replacements=mapOf(
+        "考试安排表过大，请分次导入。" to "The exam schedule is too large. Import it in smaller sections.",
+        "未找到考试安排，请连同表头一起选择考试表格。" to "Copy the exam table with its column headings first.",
+        "考试安排中缺少课程名称。" to "The exam schedule is missing the course name column.",
+        "考试安排中有重复的表头，请核对各列。" to "The exam schedule has duplicate column headings.",
+        "的考试课程名称或代码无法确认。" to " has a missing or inconsistent course name or code.",
+        "的考试时间尚未确定。" to " has no confirmed exam time.",
+        "考试日期或起止时间无法确认，请核对原表。" to " has an invalid exam date or time. Check the original table.",
+        "未提供考场，请在考前确认。" to " has no room listed. Check the room before the exam.",
+        "考试须指定具体日期和起止时间，不能按周次或节次重复" to "Exams require a date and start and end times.",
+        "已保留不同的考试安排，请核对考试时间、地点和座位号" to "Distinct exams were kept. Check times, rooms and seats.",
+        "部分考试未提供考场" to "Some exams have no room listed",
+        "（考试）" to " (Exam)",
         "一次最多处理 500 门课程，请拆分课表文件" to "Import up to 500 courses at a time. Split this timetable into smaller files.",
         "一个方案最多处理 3000 项授课安排，请拆分课表文件" to "A plan supports up to 3,000 arrangements. Split this timetable into smaller files.",
         "单项授课安排最多包含 366 个周次，请检查课表文件" to "Each arrangement supports up to 366 teaching weeks. Check the source file.",

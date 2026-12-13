@@ -1,6 +1,7 @@
 package cn.crid.next.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 import java.text.Normalizer
@@ -22,7 +23,19 @@ fun courseKey(name: String): String = courseIdentitySpacing(Normalizer.normalize
     /** The source explicitly lists teaching weeks without assigning a weekday or time. */
     val unscheduled: Boolean = false
 )
-@Serializable data class Course(val id: String = newId(), val name: String, val color: Int = 0, val credits: String = "", val extra: Map<String,String> = emptyMap(), val lessons: List<Lesson>)
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable data class Course(
+    val id: String = newId(), val name: String, val color: Int = 0, val credits: String = "",
+    val extra: Map<String, String> = emptyMap(), val lessons: List<Lesson>,
+    // Ordinary version-one plans remain readable by clients that reject unknown fields.
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val isExam: Boolean = false,
+) {
+    // Copies receive a new delegate. The derived title is never part of the saved plan.
+    internal val normalizedName by lazy(LazyThreadSafetyMode.PUBLICATION) { courseKey(name) }
+
+    /** Normalized titles are lowercase, so an uppercase prefix keeps exams in a separate namespace. */
+    fun identityKey(): String = if (isExam) "EXAM:$normalizedName" else normalizedName
+}
 @Serializable data class Plan(val id: String = newId(), val semesterId: String, val name: String, val courses: List<Course>)
 @Serializable enum class ThemeMode {
     SYSTEM, LIGHT, DARK,
@@ -48,6 +61,9 @@ fun courseKey(name: String): String = courseIdentitySpacing(Normalizer.normalize
     val hapticFeedbackEnabled: Boolean = false,
     val liquidGlassEnabled: Boolean = false,
     val liquidGlassTinted: Boolean = false,
+    val liquidGlassTintPercent: Int = 50,
+    val holidayAutoUpdate: Boolean = true,
+    val holidayCalendarFallback: Boolean = false,
 )
 @Serializable data class AppState(val semesters: List<Semester> = emptyList(), val plans: List<Plan> = emptyList(), val selectedSemesterId: String? = null, val selectedPlanId: String? = null, val settings: Settings = Settings()) {
     val semester: Semester? get() = semesters.find { it.id == selectedSemesterId }
@@ -60,7 +76,12 @@ data class Occurrence(val course: Course, val lesson: Lesson, val date: LocalDat
     val isActual: Boolean get() = OccurrenceStatus.OUT_OF_WEEK !in statuses && OccurrenceStatus.HOLIDAY !in statuses
 }
 @Serializable data class HolidayDay(val date: String, val name: String, val statutory: Boolean = false, val extraRest: Boolean = false, val workday: Boolean = false, val teachingDate: String? = null)
-@Serializable data class HolidayCalendar(val year: Int = 2026, val days: List<HolidayDay> = emptyList(), val syncedAt: String? = null, val source: String = "")
+@Serializable data class HolidayCalendar(
+    val year: Int = 2026, val days: List<HolidayDay> = emptyList(), val syncedAt: String? = null, val source: String = "",
+    @kotlinx.serialization.Transient val calendarDates: List<HolidayDay> = emptyList(),
+    @kotlinx.serialization.Transient val checkedAt: Long = 0,
+    @kotlinx.serialization.Transient val receivedYears: List<Int> = emptyList(),
+)
 enum class ImportMode { NEW, MERGE, REPLACE }
 data class ParseResult(val name: String, val courses: List<Course>, val warnings: List<String> = emptyList(), val errors: List<String> = emptyList(), val sourceSemester: String? = null, val unresolved: List<String> = emptyList()) { val valid get() = errors.isEmpty() && unresolved.isEmpty() && courses.isNotEmpty() }
 data class ImportPreview(val courses: List<Course>, val warnings: List<String>, val errors: List<String>, val duplicates: Int, val conflicts: Int) { val valid get() = errors.isEmpty() }

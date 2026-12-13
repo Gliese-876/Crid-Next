@@ -1,6 +1,8 @@
 import Foundation
 import WidgetKit
 
+enum ScheduleWidgetMode: String, Sendable { case week, today, next }
+
 struct WidgetClass: Identifiable {
     struct ID: Hashable {
         let courseIndex: Int
@@ -15,6 +17,8 @@ struct WidgetClass: Identifiable {
     let end: Date
     let startMinute: Int
     let endMinute: Int
+    var isExam = false
+    var isMakeup = false
 
     var timeRange: String {
         "\(ScheduleTime.format(startMinute))–\(ScheduleTime.format(endMinute))"
@@ -33,7 +37,9 @@ extension WidgetClass {
             start: lesson.start,
             end: lesson.end,
             startMinute: lesson.startMinute,
-            endMinute: lesson.endMinute
+            endMinute: lesson.endMinute,
+            isExam: lesson.isExam,
+            isMakeup: !lesson.isExam && lesson.status == .makeup
         )
     }
 }
@@ -41,14 +47,25 @@ extension WidgetClass {
 struct WidgetDay: Identifiable {
     let date: Date
     let classes: [WidgetClass]
-    let classCount: Int
+    var weekNumber: Int?
     var holiday: ChineseHoliday?
 
     var id: Date { date }
+    var classCount: Int { classes.count }
+
+    func activeClass(at now: Date) -> WidgetClass? {
+        let active = classes.lazy.filter { $0.isInClass(at: now) }
+        return active.first(where: \.isExam) ?? active.first
+    }
 
     func visibleClasses(maximum: Int, at now: Date) -> [WidgetClass] {
         guard classes.count > maximum else { return classes }
-        var selected = Set(classes.indices.lazy.filter { classes[$0].isInClass(at: now) }.prefix(maximum))
+        let active = classes.indices.lazy.filter { classes[$0].isInClass(at: now) }
+        var selected = Set(active.filter { classes[$0].isExam }.prefix(maximum))
+        for index in active {
+            if selected.count == maximum { break }
+            selected.insert(index)
+        }
         for index in classes.indices {
             if selected.count == maximum { break }
             selected.insert(index)
@@ -150,8 +167,10 @@ struct WidgetSchedule {
     func snapshot(for mode: ScheduleWidgetMode, at now: Date) -> ScheduleWidgetEntry {
         let content: ScheduleWidgetEntry.Content = switch mode {
         case .week: .week(week(starting: engine.weekStart(containing: now)))
-        case .today: .today(day(engine.calendar.startOfDay(for: now)))
-        case .next: .next(nextClass(at: now, among: engine.lessons(on: now)) { engine.nextLesson(after: now) })
+        case .today: .today(day(engine.schedule(on: now)))
+        case .next: .next(nextClass(at: now, among: engine.lessons(on: now)) {
+            addingDays(1, to: now).flatMap(engine.nextLesson(onOrAfterDay:))
+        })
         }
         return ScheduleWidgetEntry(date: now, content: content)
     }
@@ -164,17 +183,16 @@ struct WidgetSchedule {
         }
     }
 
-    private func day(_ date: Date) -> WidgetDay {
-        let all = engine.lessons(on: date)
-        return WidgetDay(date: date, classes: all.map(WidgetClass.init), classCount: all.count,
-                         holiday: engine.dayStatus(on: date).holiday)
+    private func day(_ schedule: ScheduleDay) -> WidgetDay {
+        WidgetDay(date: schedule.date, classes: schedule.lessons.map(WidgetClass.init),
+                  weekNumber: schedule.week, holiday: schedule.status.holiday)
     }
 
-    private func week(starting start: Date) -> WidgetWeek {
-        let days = (0..<7).compactMap { addingDays($0, to: start) }
-        let number = days.lazy.compactMap { engine.weekNumber(on: $0) }.first
-        // Keep every lightweight weekly record so a running lesson can take a visible slot on a packed day.
-        return WidgetWeek(name: name, number: number, days: days.map(day))
+    private func week(starting start: Date, knownDays: [Date: ScheduleDay] = [:]) -> WidgetWeek {
+        let days = (0..<7).compactMap { addingDays($0, to: start) }.map { date in
+            day(knownDays[date] ?? engine.schedule(on: date))
+        }
+        return WidgetWeek(name: name, number: days.lazy.compactMap(\.weekNumber).first, days: days)
     }
 
     private func weekTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {
@@ -184,7 +202,7 @@ struct WidgetSchedule {
         var weeks: [Date: WidgetWeek] = [:]
         let entries = window.entryDates.map { date in
             let start = engine.weekStart(containing: date)
-            let schedule = weeks[start] ?? week(starting: start)
+            let schedule = weeks[start] ?? week(starting: start, knownDays: window.days)
             weeks[start] = schedule
             return ScheduleWidgetEntry(date: date, content: .week(schedule))
         }
@@ -198,7 +216,7 @@ struct WidgetSchedule {
         var days: [Date: WidgetDay] = [:]
         let entries = window.entryDates.map { date in
             let start = engine.calendar.startOfDay(for: date)
-            let schedule = days[start] ?? day(start)
+            let schedule = days[start] ?? day(window.days[start] ?? engine.schedule(on: start))
             days[start] = schedule
             return ScheduleWidgetEntry(date: date, content: .today(schedule))
         }
@@ -210,9 +228,10 @@ struct WidgetSchedule {
             return Timeline(entries: [snapshot(for: .next, at: now)], policy: .never)
         }
         // Resolve the first later lesson once, including one starting exactly at the rollover.
-        let following = engine.nextLesson(after: window.rollover.addingTimeInterval(-1))
+        let following = engine.nextLesson(onOrAfterDay: window.rollover)
+        let lessons = window.days.values.sorted { $0.date < $1.date }.flatMap(\.lessons)
         let entries = window.entryDates.map { date in
-            let state = nextClass(at: date, among: window.lessons) { following }
+            let state = nextClass(at: date, among: lessons) { following }
             return ScheduleWidgetEntry(date: date, content: .next(state))
         }
         let finished = !window.isTruncated && following == nil
@@ -221,7 +240,8 @@ struct WidgetSchedule {
 
     private func nextClass(at date: Date, among lessons: [ScheduledLesson],
                            fallback: () -> ScheduledLesson?) -> NextClassState {
-        if let current = lessons.first(where: { $0.start <= date && date < $0.end }) {
+        let active = lessons.lazy.filter { $0.start <= date && date < $0.end }
+        if let current = active.first(where: \.isExam) ?? active.first {
             return .inClass(WidgetClass(current))
         }
         guard let next = lessons.first(where: { $0.start > date }) ?? fallback() else { return .empty }
@@ -230,7 +250,7 @@ struct WidgetSchedule {
     }
 
     private struct BoundaryWindow {
-        let lessons: [ScheduledLesson]
+        let days: [Date: ScheduleDay]
         let entryDates: [Date]
         let rollover: Date
         let reload: Date
@@ -240,9 +260,9 @@ struct WidgetSchedule {
     private func boundaryWindow(at now: Date) -> BoundaryWindow? {
         let today = engine.calendar.startOfDay(for: now)
         guard let tomorrow = addingDays(1, to: today), let rollover = addingDays(2, to: today) else { return nil }
-        let lessons = engine.lessons(on: today) + engine.lessons(on: tomorrow)
+        let days = [today: engine.schedule(on: today), tomorrow: engine.schedule(on: tomorrow)]
         var dates: Set<Date> = [tomorrow, rollover]
-        for lesson in lessons {
+        for lesson in days.values.lazy.flatMap(\.lessons) {
             if lesson.start > now { dates.insert(lesson.start) }
             if lesson.end > now { dates.insert(lesson.end) }
         }
@@ -251,7 +271,7 @@ struct WidgetSchedule {
         let entryDates = [now] + dates.sorted().prefix(capacity)
         let isTruncated = dates.count > capacity
         let reload = isTruncated ? (entryDates.last ?? rollover) : rollover
-        return BoundaryWindow(lessons: lessons, entryDates: entryDates, rollover: rollover,
+        return BoundaryWindow(days: days, entryDates: entryDates, rollover: rollover,
                               reload: reload, isTruncated: isTruncated)
     }
 
@@ -290,13 +310,13 @@ extension ScheduleWidgetEntry {
             let days = slots.enumerated().compactMap { index, subjects -> WidgetDay? in
                 guard let day = calendar.date(byAdding: .day, value: index, to: weekStart) else { return nil }
                 let classes = subjects.enumerated().map { sampleClass($1, minute: 480 + 135 * $0, date: day) }
-                return WidgetDay(date: day, classes: classes, classCount: classes.count)
+                return WidgetDay(date: day, classes: classes)
             }
             content = .week(WidgetWeek(name: String(localized: "Sample Timetable"), number: 5, days: days))
         case .today:
             let classes = [sampleClass(0, minute: 480, date: today), sampleClass(1, minute: 615, date: today),
                            sampleClass(2, minute: 810, date: today), sampleClass(5, minute: 925, date: today)]
-            content = .today(WidgetDay(date: today, classes: classes, classCount: classes.count))
+            content = .today(WidgetDay(date: today, classes: classes))
         case .next:
             let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
             content = .next(.upcoming(sampleClass(2, minute: 600, date: tomorrow)))

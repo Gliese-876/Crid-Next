@@ -41,6 +41,21 @@ class ReminderSnapshotTest {
         assertTrue(ReminderSnapshot.create(state, holiday, now, zone).notices.none { it.startLocal.startsWith("2026-10-12") })
     }
 
+    @Test fun simultaneousExamAndClassKeepDistinctNoticesAfterRestart() {
+        val regular = plan.courses.single()
+        val exam = regular.copy(id = "exam", isExam = true)
+        val together = state.copy(plans = listOf(plan.copy(courses = listOf(regular, exam))))
+        val snapshot = ReminderSnapshot.create(together, HolidayCalendar(), now, zone)
+        val restored = Json.decodeFromString<ReminderSnapshot>(Json.encodeToString(snapshot))
+        val notices = restored.notices.filter { it.due(zone) == restored.notices.first().due(zone) }
+        assertEquals(2, notices.size)
+        assertEquals(2, notices.map { it.id }.distinct().size)
+        assertEquals(setOf(false, true), notices.map { it.isExam }.toSet())
+        val legacy = """{"id":"old","advanceMinutes":0,"startLocal":"2026-09-01T08:00","endLocal":"2026-09-01T09:00","title":"Class","details":"A"}"""
+        assertFalse(Json.decodeFromString<ReminderNotice>(legacy).isExam)
+        assertFalse(Json.decodeFromString<ReminderNotice>(legacy).isMakeup)
+    }
+
     @Test fun finalAlarmRetainsEverySimultaneousClassWithoutIncludingTheNextTime() {
         val firstTime = LocalTime.of(8, 0)
         val times = (0..64).map { minute ->

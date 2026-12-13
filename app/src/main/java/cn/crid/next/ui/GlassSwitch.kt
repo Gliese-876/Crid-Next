@@ -3,6 +3,7 @@ package cn.crid.next.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.InteractionSource
@@ -55,7 +56,8 @@ internal fun GlassSwitch(
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val animated = LocalGlassMotion.current.motionEnabled
-    val touch = rememberGlassTouch()
+    val contrast = LocalGlassContrast.current >= .5f
+    val touch = if (enabled && animated && !contrast) rememberGlassTouch() else null
     val rowPressed by interaction.collectIsPressedAsState()
     var touching by remember(enabled) { mutableStateOf(false) }
     var drag by remember(enabled) { mutableFloatStateOf(Float.NaN) }
@@ -65,14 +67,15 @@ internal fun GlassSwitch(
         if (drag.isFinite()) drag else if (checked) 1f else 0f,
         if (drag.isFinite() || !animated) snap() else spring(.82f, 640f), label = "switch position",
     )
-    val clear = animateFloatAsState(if (enabled && (touching || rowPressed)) 1f else 0f,
-        if (animated) spring(.85f, 650f) else snap(), label = "switch glass")
+    val clear = animateFloatAsState(if (touch != null && (touching || rowPressed)) 1f else 0f,
+        if (touch != null) spring(.85f, 650f) else snap(), label = "switch glass")
     val lensVisible by remember { derivedStateOf { clear.value > .008f } }
-    val track = if (lensVisible) rememberGlassBackdrop() else null
+    val track = if (touch != null && lensVisible) rememberGlassBackdrop(crossWindow = false) else null
     val scheme = MaterialTheme.colorScheme
     val off = scheme.onSurface.copy(alpha = if (dark) .32f else .19f).compositeOver(scheme.surface)
     val on = if (dark) Color(0xFF30D158) else Color(0xFF34C759)
-    val gesture = if (enabled) Modifier.glassTouch(touch, deform = false).pointerInput(rtl) {
+    val response = if (touch == null) Modifier else Modifier.glassTouch(touch, deform = false)
+    val gesture = if (enabled) response.pointerInput(rtl) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             touching = true
@@ -107,13 +110,18 @@ internal fun GlassSwitch(
     } else Modifier
     val opacity = if (enabled) Modifier else Modifier.alpha(.38f)
     Box(modifier.size(trackWidth, trackHeight).testTag("glass_switch_track").then(gesture).then(opacity)) {
-        val trackFrame = Modifier.matchParentSize()
+        val trackFrame = Modifier.matchParentSize().then(
+            if (contrast) Modifier.border(1.5.dp, scheme.onSurface, CircleShape) else Modifier)
         Box((track?.capture(trackFrame) ?: trackFrame).drawBehind {
             drawRoundRect(lerp(off, on, travel.value.coerceIn(0f, 1f)), cornerRadius = CornerRadius(size.height / 2))
         })
-        val surface = if (track != null) Modifier.liquidGlassSurface(track, CircleShape, dark,
-            material = GlassMaterial.Clear, touch = touch, observeTouch = false) else Modifier.shadow(2.dp, CircleShape)
-        val expansion = if (animated && lensVisible) Modifier.graphicsLayer {
+        val surface = when {
+            contrast -> Modifier.border(1.5.dp, Color.Black, CircleShape)
+            track != null && touch != null -> Modifier.liquidGlassSurface(track, CircleShape, dark,
+                material = GlassMaterial.Clear, touch = touch, observeTouch = false)
+            else -> Modifier.shadow(2.dp, CircleShape)
+        }
+        val expansion = if (track != null) Modifier.graphicsLayer {
             val lift = clear.value
             scaleX = 1f + .14f * lift
             scaleY = 1f + .19f * lift
@@ -123,7 +131,7 @@ internal fun GlassSwitch(
             IntOffset((thumbInset.toPx() + thumbTravel.toPx() * p).roundToInt(), 0)
         }.size(thumbWidth, thumbHeight).then(expansion).then(surface).drawBehind {
             drawRoundRect(Color.White, cornerRadius = CornerRadius(size.height / 2),
-                alpha = (1f - clear.value * .97f).coerceIn(0f, 1f))
+                alpha = if (track == null) 1f else (1f - clear.value * .97f).coerceIn(0f, 1f))
         })
     }
 }

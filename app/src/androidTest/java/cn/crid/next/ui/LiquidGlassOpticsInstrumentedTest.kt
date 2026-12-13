@@ -126,13 +126,13 @@ class LiquidGlassOpticsInstrumentedTest {
     @Test fun clearToolbarAndMenuTransmitThePageColorWhileTintedAndHighContrastKeepMoreBacking() {
         var material by mutableStateOf(GlassMaterial.Regular)
         var dark by mutableStateOf(false)
-        var tinted by mutableStateOf(false)
+        var tint by mutableFloatStateOf(0f)
         var contrast by mutableFloatStateOf(0f)
         compose.runOnUiThread {
             compose.activity.setContent {
                 val field = if (dark) Color(0xff482e70) else Color(0xff87c0e0)
                 val source = remember(field) { SolidColorBackdrop(field) }
-                CompositionLocalProvider(LocalGlassTinted provides tinted, LocalGlassContrast provides contrast) {
+                CompositionLocalProvider(LocalGlassTintAmount provides tint, LocalGlassContrast provides contrast) {
                     Box(Modifier.size(180.dp, 60.dp).liquidGlassSurface(source, RoundedCornerShape(25.dp), dark, material)
                         .testTag("transmission"))
                 }
@@ -144,13 +144,16 @@ class LiquidGlassOpticsInstrumentedTest {
             return center.blue - center.red
         }
         for (night in listOf(false, true)) for (style in listOf(GlassMaterial.Regular, GlassMaterial.Menu)) {
-            compose.runOnIdle { dark = night; material = style; tinted = false; contrast = 0f }
+            compose.runOnIdle { dark = night; material = style; tint = 0f; contrast = 0f }
             val clear = chroma()
             val pageChroma = if (night) (0x70 - 0x48) / 255f else (0xe0 - 0x87) / 255f
             assertTrue("Clear $style should preserve page colour ($night, $clear)", clear > .53f * pageChroma)
-            compose.runOnIdle { tinted = true }
-            assertTrue("Tinted adds a visible backing", chroma() < clear * .82f)
-            compose.runOnIdle { tinted = false; contrast = 1f }
+            compose.runOnIdle { tint = .5f }
+            val tinted = chroma()
+            assertTrue("Tinted adds a visible backing", tinted < clear * .82f)
+            compose.runOnIdle { tint = 1f }
+            assertTrue("Full tint transmits less detail than the midpoint", chroma() < tinted * .8f)
+            compose.runOnIdle { tint = 0f; contrast = 1f }
             assertTrue("High contrast takes precedence over clear", chroma() < clear * .45f)
         }
     }
@@ -178,9 +181,12 @@ class LiquidGlassOpticsInstrumentedTest {
         var dark by mutableStateOf(false)
         var visible by mutableStateOf(true)
         var compact by mutableStateOf(false)
+        var adaptive by mutableStateOf(false)
+        lateinit var appearance: GlassAppearance
         compose.runOnUiThread {
             compose.activity.setContent {
                 val source = rememberGlassBackdrop()
+                appearance = rememberGlassAppearance(source, dark, allowPolarityChange = false)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(260.dp, 160.dp), contentAlignment = Alignment.Center) {
                         Box(source.capture(Modifier.matchParentSize()).drawBehind {
@@ -194,7 +200,7 @@ class LiquidGlassOpticsInstrumentedTest {
                         })
                         Box(Modifier.size(224.dp, 108.dp).testTag("material_samples")) {
                             if (visible) Box(Modifier.matchParentSize().liquidGlassSurface(source, RoundedCornerShape(24.dp),
-                                dark, material, aperture = if (!compact) null else { size, _ ->
+                                dark, material, appearance = appearance.takeIf { adaptive }, aperture = if (!compact) null else { size, _ ->
                                     Rect(size.width * .60f, size.height * .24f, size.width * .98f, size.height * .80f)
                                 }))
                         }
@@ -223,7 +229,19 @@ class LiquidGlassOpticsInstrumentedTest {
             assertTrue("Contrast with dark=$night: clear=$clear regular=$regular menu=$menu",
                 clear > .075f && regular < clear * .8f && menu < regular * .85f)
         }
-        compose.runOnIdle { visible = false }
+        val fixed = detail(GlassMaterial.Regular)
+        compose.runOnIdle { adaptive = true }
+        var lastTarget = -1f
+        compose.waitUntil(8_000) {
+            if (lastTarget != appearance.targetDetail) {
+                lastTarget = appearance.targetDetail
+                android.util.Log.i("GlassOptics", "Stripe detail target=$lastTarget, current=${appearance.detail}")
+            }
+            appearance.diffusionLevel == 2
+        }
+        val softened = detail(GlassMaterial.Regular)
+        assertTrue("Repeated stripes should receive stronger diffusion ($fixed to $softened)", softened < fixed * .95f)
+        compose.runOnIdle { adaptive = false; visible = false }
         val bare = samples()
         compose.runOnIdle { visible = true; compact = true }
         val masked = samples()

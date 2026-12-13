@@ -6,6 +6,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GlassAppearanceTest {
+    @Test fun highContrastBackingSwitchesWithTheInkOnBrightAndDarkPages() {
+        val appearance = GlassAppearance(initialDark = false)
+        for (light in listOf(0f, 1f)) {
+            appearance.update(light, 0f)
+            for (step in 0..10) {
+                appearance.darkness = step / 10f
+                assertEquals(appearance.darkness, appearance.surfaceDarkness(0f), 0f)
+                assertEquals(if (appearance.dark) 1f else 0f, appearance.surfaceDarkness(.5f), 0f)
+            }
+        }
+    }
+
+    @Test fun onlyRepeatedEdgesNeedExtraScatteringAndItSubsidesOnBlankPaper() {
+        val appearance = GlassAppearance(initialDark = false)
+        for ((detail, level) in listOf(0f to 0, .5f to 0, .75f to 1, 1f to 2, 0f to 0)) {
+            appearance.detail = detail
+            assertEquals(level, appearance.diffusionLevel)
+        }
+    }
+
     @Test fun midtonesRetainTheLastDarkOrLightAppearance() {
         val appearance = GlassAppearance(initialDark = false)
         appearance.update(.30f, 0f)

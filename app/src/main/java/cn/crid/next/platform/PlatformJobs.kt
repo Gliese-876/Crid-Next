@@ -69,7 +69,10 @@ class PlatformJobService : JobService() {
         work = { id, network ->
             withContext(Dispatchers.IO) {
                 when (id) {
-                    PlatformJobs.MAINTENANCE -> PlatformCoordinator.refreshNow(applicationContext)
+                    PlatformJobs.MAINTENANCE -> {
+                        PlatformCoordinator.refreshNow(applicationContext)
+                        AppRepository.get(applicationContext).refreshHolidays(offlineOnly = true)
+                    }
                     PlatformJobs.HOLIDAY_SYNC -> AppRepository.get(applicationContext)
                         .refreshHolidays(requireNotNull(network))
                 }

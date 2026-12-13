@@ -37,6 +37,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CridNextAppGroup</key>
 	<string>$(CRID_APP_GROUP)</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>When holiday notices are unavailable, Crid Next reads all-day events on this Mac to find days off and make-up classes. It does not upload or edit events.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 </dict>

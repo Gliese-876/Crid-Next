@@ -20,6 +20,17 @@ class AppStateTransactionsTest {
     private val plan = Plan("plan", semester.id, "我的课表", listOf(math, physics))
     private val initial = AppState(listOf(semester), listOf(plan), semester.id, plan.id)
 
+    @Test fun localAppearanceCannotMaskWidgetOrAlarmUpdates() {
+        val local = initial.copy(settings = initial.settings.copy(liquidGlassEnabled = true,
+            liquidGlassTinted = true, liquidGlassTintPercent = 74, hapticFeedbackEnabled = true))
+        assertEquals(Refresh.NONE, refreshForChange(initial, initial.copy(settings = initial.settings.copy(hapticFeedbackEnabled = true))))
+        assertEquals(Refresh.WIDGETS, refreshForChange(initial, local))
+        assertEquals(Refresh.WIDGETS, refreshForChange(initial, local.copy(settings = local.settings.copy(theme = ThemeMode.DARK))))
+        assertEquals(Refresh.SCHEDULE, refreshForChange(initial, local.copy(settings = local.settings.copy(weekStartsSunday = true))))
+        assertEquals(Refresh.SCHEDULE, refreshForChange(initial, local.copy(settings = local.settings.copy(reminderMinutes = 30))))
+        assertEquals(Refresh.SCHEDULE, refreshForChange(initial, local.copy(plans = listOf(plan.copy(courses = listOf(math))))))
+    }
+
     @Test fun unchangedStateDoesNotWriteOrPublishButSubsequentEditsStillCommit() = runBlocking {
         var writes = 0
         var publications = 0

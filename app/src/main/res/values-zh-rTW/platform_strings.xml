@@ -1,4 +1,7 @@
 <resources>
+    <string name="platform_widget_makeup">補課</string>
+    <string name="platform_widget_exam">考試</string>
+    <string name="platform_widget_exam_now">考試中</string>
     <string name="platform_today">今天</string>
     <string name="platform_week">本週課表</string>
     <string name="platform_import">匯入課表</string>

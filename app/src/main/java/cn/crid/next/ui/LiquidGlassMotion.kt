@@ -173,14 +173,20 @@ private val pressureSpring = spring<Float>(dampingRatio = .64f, stiffness = 680f
 private val pullSpring = spring(dampingRatio = .66f, stiffness = 390f, visibilityThreshold = Offset(.001f, .001f))
 private val lightSpring = spring<Float>(dampingRatio = 1f, stiffness = 24f, visibilityThreshold = .01f)
 
+private class TouchSprings {
+    val compression = Animatable(0f)
+    val extension = Animatable(Offset.Zero, Offset.VectorConverter)
+    val spill = Animatable(0f)
+}
+
 @Stable
 internal class GlassTouch(
     internal val motion: GlassMotion, internal val window: View, private val scope: CoroutineScope,
 ) {
     val motionEnabled: Boolean get() = motion.motionEnabled
-    private val compression = Animatable(0f)
-    private val extension = Animatable(Offset.Zero, Offset.VectorConverter)
-    private val spill = Animatable(0f)
+    // Many controls are never pressed, and some surfaces only display light.
+    // Allocate their animation state on first contact and reuse it across gestures.
+    private var springs by mutableStateOf<TouchSprings?>(null)
     private var pressed by mutableStateOf(false)
     var position by mutableStateOf(Offset(.5f, .5f))
         private set
@@ -192,7 +198,9 @@ internal class GlassTouch(
         private set
     // Some light follows contact immediately. The diffuse contribution grows and
     // recedes more slowly, as in the Play capsule in WWDC25 session 219 at 731s.
-    val lightStrength: Float get() = (.30f * compression.value + .70f * spill.value).coerceIn(0f, 1f)
+    val lightStrength: Float get() = springs?.let {
+        (.30f * it.compression.value + .70f * it.spill.value).coerceIn(0f, 1f)
+    } ?: 0f
 
     internal fun placeInput(coordinates: LayoutCoordinates) {
         inputCoordinates = coordinates
@@ -210,7 +218,7 @@ internal class GlassTouch(
         lightPosition = if (bounds.contains(point)) point else Offset.Unspecified
         if (acquire && bounds.contains(point)) {
             motion.lightSource = this
-            scope.launch { spill.animateTo(1f, lightSpring) }
+            springs?.let { scope.launch { it.spill.animateTo(1f, lightSpring) } }
         }
     }
 
@@ -219,17 +227,20 @@ internal class GlassTouch(
     }
 
     val pressure: Float get() = when {
-        motionEnabled -> compression.value
+        motionEnabled -> springs?.compression?.value ?: 0f
         pressed -> .55f
         else -> 0f
     }
-    val pull: Offset get() = extension.value
+    val pull: Offset get() = springs?.extension?.value ?: Offset.Zero
 
     internal fun down(point: Offset) {
         origin = point
         position = point
         pressed = true
-        if (motionEnabled) scope.launch { compression.animateTo(1f, pressureSpring) }
+        if (motionEnabled) {
+            val active = springs ?: TouchSprings().also { springs = it }
+            scope.launch { active.compression.animateTo(1f, pressureSpring) }
+        }
     }
 
     internal fun move(point: Offset) {
@@ -237,18 +248,18 @@ internal class GlassTouch(
         position = point
         val target = point - origin
         // A new target interrupts the running spring with its current velocity intact.
-        if (motionEnabled) scope.launch { extension.animateTo(target, pullSpring) }
+        springs?.let { scope.launch { it.extension.animateTo(target, pullSpring) } }
     }
 
     internal fun release() {
         pressed = false
-        if (!motionEnabled) return
-        scope.launch { compression.animateTo(0f, pressureSpring) }
-        if (spill.value != 0f || motion.lightSource === this) scope.launch {
-            spill.animateTo(0f, lightSpring)
+        val active = springs ?: return
+        scope.launch { active.compression.animateTo(0f, pressureSpring) }
+        if (active.spill.value != 0f || motion.lightSource === this) scope.launch {
+            active.spill.animateTo(0f, lightSpring)
             if (!pressed) clearLight()
         }
-        scope.launch { extension.animateTo(Offset.Zero, pullSpring) }
+        scope.launch { active.extension.animateTo(Offset.Zero, pullSpring) }
     }
 }
 

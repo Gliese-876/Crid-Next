@@ -40,7 +40,7 @@ import cn.crid.next.R
 @Composable
 internal fun AboutSettingsEntry(text: UiText, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = hapticClick(onClick), modifier = modifier.fillMaxWidth().testTag("about_entry"),
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Raised),
+        shape = appCardShape(featured = true), color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Raised),
         contentColor = MaterialTheme.colorScheme.appOnSurface(AppSurfaceRole.Raised)) {
         Row(Modifier.padding(20.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -180,9 +180,9 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
 private fun AboutSection(title: String, modifier: Modifier = Modifier, role: AppSurfaceRole = AppSurfaceRole.Raised,
     content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 20.dp).semantics { heading() })
-        Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.appSurface(role),
+        Surface(shape = appCardShape(featured = role == AppSurfaceRole.Raised), color = MaterialTheme.colorScheme.appSurface(role),
             contentColor = MaterialTheme.colorScheme.appOnSurface(role)) {
             Column(Modifier.fillMaxWidth(), content = content)
         }

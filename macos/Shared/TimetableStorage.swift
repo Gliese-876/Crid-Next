@@ -119,7 +119,7 @@ struct TimetableStorage {
                 details.note = ""
                 return details
             }
-            return Course(id: String(index), name: course.name, color: course.color, lessons: lessons)
+            return Course(id: String(index), name: course.name, color: course.color, lessons: lessons, isExam: course.isExam)
         }
         let plan = PlanPackage(name: timetable.plan.name, courses: courses)
         return SavedTimetable(id: timetable.id, plan: plan, term: timetable.term)
@@ -178,9 +178,10 @@ struct TimetableStorage {
     }
 
     func saveHolidays(_ settings: HolidaySettings) throws -> TimetableSelection {
-        try settings.validate()
-        return try withWriteLock {
+        try withWriteLock {
             var index = try loadIndex()
+            // A revised national notice can retire a date. Preserve the earlier edit but never apply it on a day off.
+            try settings.validate(preserving: index.holidays.makeupDays)
             index.holidaySettings = settings
             let updated = try selection(in: index)
             try writeIndex(index)

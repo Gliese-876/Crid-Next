@@ -17,12 +17,17 @@ struct WorksheetPicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Worksheet", selection: $selected) {
-                ForEach(names, id: \.self) { name in Text(verbatim: name).tag(name) }
+            HStack {
+                Picker("Worksheet", selection: $selected) {
+                    ForEach(names, id: \.self) { name in Text(verbatim: name).tag(name) }
+                }
+                .controlSize(.large)
+                if importing { ProgressView().controlSize(.small) }
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
             EditorFooter(issue: issue, actionTitle: "Import") { dismiss() } commit: {
+                issue = nil
                 importing = true
             }
         }
@@ -42,8 +47,12 @@ struct CampusImportSheet: View {
     @Environment(\.openURL) private var openURL
     @State private var choosingFile = false
     @State private var issue: String?
+    @State private var portal: ExamPortal?
+    @State private var importing = false
 
-    let importFile: (URL) -> Void
+    @State var exams: Bool
+    let importFile: (URL, Bool) -> Void
+    let importTable: (String) async throws -> Void
     let showError: (String) -> Void
 
     // Open the HTTPS form of the CAS link supplied by the Beijing portal.
@@ -51,34 +60,72 @@ struct CampusImportSheet: View {
     private let zhuhai = URL(string: "https://jwxt.bnuzh.edu.cn/caslogin")!
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Label("Get BNU Timetable", systemImage: "building.columns")
-                .font(.title2.weight(.semibold))
-            Text("Sign in to your campus portal in the browser. Export the student timetable as a list or weekly grid.")
+        if let portal {
+            ExamPortalView(portal: portal, close: { self.portal = nil }, read: importTable)
+        } else {
+            options
+        }
+    }
+
+    private var options: some View {
+        VStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 16) {
+                Label("Import from Campus", systemImage: "building.columns")
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Picker("Import", selection: $exams) {
+                    Text("Timetable").tag(false)
+                    Text("Exam Schedule").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Group {
+                    if exams {
+                        Text("Choose your campus and open the exam schedule. You can also copy the table with its header row and paste it here.")
+                    } else {
+                        Text("Sign in to your campus portal in the browser. Export the student timetable as a list or weekly grid.")
+                    }
+                }
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button("Beijing Campus") { openPortal(beijing) }
-                Button("Zhuhai Campus") { openPortal(zhuhai) }
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 10) {
+                        Button("Beijing Campus", systemImage: "arrow.up.right") { openPortal(beijing) }
+                        Button("Zhuhai Campus", systemImage: "arrow.up.right") { openPortal(zhuhai) }
+                    }
+                    .buttonStyle(.glass)
+                }
+                if exams {
+                    Button("Paste Exam Table", systemImage: "doc.on.clipboard") {
+                        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
+                            issue = EditorError.missingExams.localizedDescription
+                            return
+                        }
+                        importing = true
+                        Task {
+                            defer { importing = false }
+                            do { try await importTable(text) }
+                            catch { issue = error.localizedDescription }
+                        }
+                    }
+                }
+                if let issue { EditorIssue(message: issue) }
             }
-            .buttonStyle(.glass)
-            if let issue {
-                Text(issue).foregroundStyle(.red).font(.callout)
-            }
-            Divider()
-            HStack {
-                Button("Cancel", action: dismiss.callAsFunction).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Import Downloaded Timetable…") { choosingFile = true }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut(.defaultAction)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            EditorFooter(issue: nil, actionTitle: exams ? "Import Exam File…" : "Import Downloaded Timetable…") {
+                dismiss()
+            } commit: {
+                choosingFile = true
             }
         }
-        .padding(24)
         .frame(width: 465)
+        .disabled(importing)
+        .onChange(of: exams) { issue = nil }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: TimetableFile.importTypes) { result in
             switch result {
-            case .success(let file): importFile(file)
+            case .success(let file): importFile(file, exams)
             case .failure(let error):
                 dismiss()
                 showError(error.localizedDescription)
@@ -88,8 +135,79 @@ struct CampusImportSheet: View {
     }
 
     private func openPortal(_ url: URL) {
+        if exams {
+            portal = ExamPortal(url: url)
+            return
+        }
         openURL(url) { accepted in
             issue = accepted ? nil : String(localized: "The campus portal could not be opened in your browser.")
         }
+    }
+}
+
+struct ExamReviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var issue: String?
+    let timetable: SavedTimetable
+    let addition: Result<ExamImport, Error>?
+    let warnings: [String]
+    let create: () -> Void
+    let add: (ExamImport) throws -> Void
+
+    private var target: ExamImport? { try? addition?.get() }
+
+    var body: some View {
+        Form {
+            Section("Exam Schedule") {
+                if let target {
+                    if target.additions == 0 {
+                        Text("These exams are already on “\(target.timetable.plan.name)”.")
+                    } else {
+                        Text("Add \(target.additions) exams to “\(target.timetable.plan.name)”. Existing classes will stay in place.")
+                    }
+                    Button("Save as a New Timetable…", action: create)
+                } else if case .failure(let error) = addition {
+                    EditorIssue(message: error.localizedDescription)
+                    Text("You can save these exams in a separate timetable.").foregroundStyle(.secondary)
+                }
+                let notes = warnings + (target?.warnings ?? [])
+                ForEach(notes.indices, id: \.self) { index in
+                    Label(notes[index], systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                }
+            }
+            ForEach(timetable.plan.courses.indices, id: \.self) { index in
+                let course = timetable.plan.courses[index]
+                Section {
+                    ForEach(course.lessons.indices, id: \.self) { position in
+                        let exam = course.lessons[position]
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("\(exam.date ?? "")   \(exam.startTime ?? "")–\(exam.endTime ?? "")").monospacedDigit()
+                            if !exam.location.isEmpty { Text(exam.location) }
+                            if !exam.note.isEmpty { Text(exam.note).foregroundStyle(.secondary) }
+                        }
+                    }
+                } header: {
+                    HStack { ExamBadge(); Text(course.name) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
+            EditorFooter(issue: issue, actionTitle: actionTitle) {
+                dismiss()
+            } commit: {
+                guard let target else { create(); return }
+                do {
+                    try add(target)
+                    dismiss()
+                } catch { issue = error.localizedDescription }
+            }
+        }
+        .frame(width: 525, height: 500)
+    }
+
+    private var actionTitle: LocalizedStringKey {
+        guard let target else { return "New Timetable…" }
+        return target.additions == 0 ? "Show Exams" : "Import"
     }
 }

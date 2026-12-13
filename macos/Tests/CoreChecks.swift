@@ -11,14 +11,20 @@ struct CoreChecks {
             ("BNU exports match the six upstream fixtures", checkCampusExports),
             ("Compressed XLSX, shared strings and formula rejection", checkCampusXlsx),
             ("Chinese HTML encodings and empty grid fields", checkCampusHTML),
+            ("Exams stay distinct across import, holidays and Android exchange", checkExams),
+            ("Zhuhai exam rounds, repeated headers and seats", checkZhuhaiExamTable),
             ("Unrecognized campus exports are rejected", checkCampusRejections),
             ("Invalid JSON, version and private fields", checkRejections),
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
+            ("Ordering of fixed exams, dated classes and regular classes", checkMergedDays),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
             ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
             ("Next lesson, including gaps between teaching days", checkNext),
+            ("Verified holiday notices and amendments", checkHolidayUpdates),
+            ("On-device fallback and confirmed make-up dates", checkCalendarFallback),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
+            ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
             ("Local wall-clock time across daylight saving", checkDaylightSaving)
         ]
         #if os(macOS)
@@ -176,6 +182,10 @@ struct CoreChecks {
         try expectRejected { try PlanCodec.validate(plan(with: lesson), term: term) }
         try expect(ScheduleTime.minutes("23:59:00.000000000") == 1_439, "Accept zero seconds and nanoseconds")
         try expect(ScheduleTime.minutes("23:59:01") == nil && ScheduleTime.minutes("24:00") == nil, "Reject invalid clock times")
+        for minute in 0...1_440 {
+            let expected = String(format: "%02ld:%02ld", minute / 60, minute % 60)
+            try expect(ScheduleTime.format(minute) == expected, "Keep both digits for the full-day time axis")
+        }
         try expect(ScheduleDate.isValid("2028-02-29") && !ScheduleDate.isValid("1900-02-29"), "Use Gregorian leap dates")
     }
 
@@ -210,6 +220,37 @@ struct CoreChecks {
         try expect(sundayStart.lessons(on: day("2026-09-06")).map(\.courseName) == ["Sunday"], "ISO weekdays are independent of week start")
     }
 
+
+    private static func checkMergedDays() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-27")
+        let weekly = Lesson(weeks: [2, 1, 2], weekday: 1, startTime: "09:00", endTime: "09:45")
+        let fixed = Lesson(date: "2026-09-07", startTime: "09:00", endTime: "09:45")
+        let exam = Lesson(date: "2026-09-07", startTime: "09:00", endTime: "11:00")
+        let early = Lesson(date: "2026-09-07", startTime: "08:00", endTime: "08:30")
+        let late = Lesson(weeks: [1], weekday: 1, startTime: "13:00", endTime: "14:00")
+        let midnight = Lesson(date: "2026-09-09", startTime: "00:00", endTime: "00:30")
+        let courses = [
+            Course(name: "Ｂ", lessons: [weekly, early]),
+            Course(name: "b", lessons: [fixed]),
+            Course(name: "A", lessons: [weekly, late]),
+            Course(name: "b", lessons: [exam], isExam: true),
+            Course(name: "Midnight", lessons: [midnight])
+        ]
+        var table = SavedTimetable(plan: PlanPackage(name: "Mixed", courses: courses), term: term)
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        table.plan.courses.removeAll()
+        let monday = try day(term.startDate)
+        let scheduled = engine.lessons(on: monday)
+        try expect(scheduled.map(\.courseIndex) == [0, 3, 2, 0, 1, 2],
+                   "Equal starts put exams first, then sort by time, normalized name and source order")
+        try expect(scheduled.map(\.lesson) == [early, exam, weekly, weekly, fixed, late],
+                   "Resolving a saved snapshot keeps the original course and meeting indices")
+        let rollover = try day("2026-09-09")
+        try expect(engine.nextLesson(onOrAfterDay: rollover)?.start == rollover, "Include a midnight start")
+        try expect(engine.nextLesson(after: rollover)?.start == day("2026-09-14").addingTimeInterval(9 * 3_600),
+                   "A query strictly after midnight must skip the meeting at midnight")
+        try expect(engine.nextLesson(onOrAfterDay: day("2026-09-15")) == nil, "Stop at the last scheduled week")
+    }
 
     private static func checkWeekSwipe() throws {
         func event(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat = 0, _ y: CGFloat = 0,
@@ -445,6 +486,136 @@ struct CoreChecks {
         } catch CampusFileError.invalidTimetable {}
     }
 
+    private static func checkZhuhaiExamTable() throws {
+        let header = ["序号", "考试轮次名称", "课程", "学分", "类别", "考核方式", "考试时间", "考试地点", "座位号"]
+        let round = "2026-2027学年秋季学期期末考试（17-18周）轮次"
+        let first = ["1", round, "[ABC12345]测试课程Ⅲ", "3.0", "专业类别", "考试",
+                     "2027-01-04(18周 星期一)10:00-11:40", "示例楼 示例楼A301", "12"]
+        func parse(_ rows: [[String]]) throws -> CampusImport {
+            let html = ([header] + rows).map { row in
+                "<tr>" + row.map { "<td>\($0)</td>" }.joined() + "</tr>"
+            }.joined()
+            return try CampusTimetableParser.parse(Data("<table>\(html)</table>".utf8), filename: "学生个人考试安排")
+        }
+        let imported = try parse([header, first, header])
+        let course = try unwrap(imported.plan.courses.first)
+        let sitting = Lesson(weekday: 1, date: "2027-01-04", startTime: "10:00", endTime: "11:40",
+                             location: "示例楼 示例楼A301", note: "座位号：12")
+        try expect(course.name == "测试课程Ⅲ" && course.credits == "3.0" && course.isExam && course.lessons == [sitting],
+                   "A repeated header must not create an extra appointment or change the course title")
+        try expect(course.extra == ["课程代码": "ABC12345", "考试轮次名称": round, "类别": "专业类别", "考核方式": "考试"],
+                   "Keep the exam round and separate course code")
+        var pending = first
+        pending[7] = ""
+        pending[8] = ""
+        let noRoom = try parse([pending])
+        try expect(noRoom.warnings.count == 1 && noRoom.plan.courses.first?.lessons.first?.note == "",
+                   "An unannounced room or seat does not invent data")
+        pending[6] = ""
+        let mixed = try parse([first, pending])
+        try expect(mixed.warnings.count == 1 && mixed.plan.courses.first?.lessons == [sitting],
+                   "An undated exam alongside a valid one is reported without a made-up appointment")
+        do {
+            _ = try parse([pending])
+            throw CheckFailure("A table without any scheduled exams is not importable")
+        } catch CampusFileError.invalidTimetable {}
+        var textRow = first
+        textRow[7] = ""
+        let copied = [header, header, textRow].map { $0.joined(separator: "\t") }.joined(separator: "\r\n")
+        let pasted = try CampusTimetableParser.parsePastedExams(copied)
+        let appointment = try unwrap(pasted.plan.courses.first?.lessons.first)
+        try expect(appointment.location.isEmpty && appointment.note == "座位号：12" && appointment.date == sitting.date,
+                   "Pasting a tab-separated table preserves empty columns and repeated headers")
+        do {
+            _ = try CampusTimetableParser.parsePastedExams("课程名称\t上课时间地点\n物理\t1周 一[1-2] A")
+            throw CheckFailure("Pasting an ordinary timetable must not create exams")
+        } catch CampusFileError.unsupported {}
+    }
+
+    private static func checkExams() throws {
+        let events = """
+        <table><tr><th>[课程号]课程名</th><th>考试时间</th><th>考试校区</th><th>考场</th>
+          <th>座位号</th><th>备注</th><th>考试方式</th><th>学号</th></tr>
+        <tr><td>[A101]物理</td><td>2027年1月1日（星期五） 8：30—10：30</td><td>北京</td>
+          <td>教室 A</td><td>03</td><td>带计算器</td><td>闭卷</td><td>unused</td></tr>
+        <tr><td>[A101]物理</td><td>2027/01/04 13:00~15:00</td></tr>
+        <tr><td>[A101]物理</td><td>2027/01/04 13:00~15:00</td></tr></table>
+        """
+        let classes = """
+        <table><tr><th>课程名称</th><th>上课时间地点</th></tr>
+        <tr><td>物理</td><td>1周 五[1-2] 教室 B</td></tr></table>
+        """
+        let imported = try CampusTimetableParser.parse(Data((classes + events).utf8), filename: "考试安排")
+        let plan = imported.plan
+        try expect(plan.courses.map(\.name) == ["物理", "物理"] && plan.courses.map(\.isExam) == [false, true],
+                   "An exam cannot merge into a class with the same name")
+        let exam = plan.courses[1]
+        try expect(exam.lessons.count == 2 && exam.lessons[1].date == "2027-01-04",
+                   "Keep separate exam appointments while suppressing repeated rows")
+        let first = Lesson(weekday: 5, date: "2027-01-01", startTime: "08:30", endTime: "10:30",
+                           location: "北京 教室 A", note: "座位号：03\n带计算器")
+        try expect(exam.lessons[0] == first && exam.extra == ["课程代码": "A101", "考试方式": "闭卷"],
+                   "Keep room, seat, notes and approved academic fields without the student identifier")
+        let examOnly = try CampusTimetableParser.parse(Data(events.utf8), filename: "考试安排")
+        try expect(examOnly.warnings.count == 1, "A missing room prompts one warning but does not discard the appointment")
+        let encoded = try PlanCodec.encode(plan)
+        let root = try unwrap(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let rows = try unwrap(root["courses"] as? [[String: Any]])
+        try expect(rows[0]["isExam"] == nil && rows[1]["isExam"] as? Bool == true,
+                   "Keep ordinary exports compatible while marking exams")
+        try expect(PlanCodec.decode(encoded) == plan, "Exchange preserves the exam designation")
+        let term = ScheduleTerm(startDate: "2026-12-28", endDate: "2027-01-10")
+        let current = SavedTimetable(plan: PlanPackage(name: "Autumn", courses: [plan.courses[0]]), term: term)
+        let adding = try ExamImport(examOnly.plan, addingTo: current)
+        let timetable = adding.timetable
+        try expect(adding.additions == 2 && timetable.id == current.id && timetable.plan.courses[0] == current.plan.courses[0],
+                   "Appending exam appointments leaves the current class and timetable identity intact")
+        let repeated = try ExamImport(examOnly.plan, addingTo: timetable)
+        try expect(repeated.additions == 0 && repeated.timetable == timetable, "Reimporting identical exams changes nothing")
+        var revised = examOnly.plan
+        revised.courses[0].lessons[0].location = "教室 C"
+        let changed = try ExamImport(revised, addingTo: timetable)
+        try expect(changed.additions == 1 && !changed.warnings.isEmpty &&
+                   changed.timetable.plan.courses.last?.lessons == exam.lessons + [revised.courses[0].lessons[0]],
+                   "A room change keeps both appointments for review and warns about the conflict")
+        revised.courses[0].lessons[0].date = "2027-02-01"
+        try expectRejected { try ExamImport(revised, addingTo: current) }
+        revised = examOnly.plan
+        revised.courses[0].lessons[0].weeks = [1]
+        try expectRejected { try PlanCodec.validate(revised) }
+        revised = examOnly.plan
+        revised.courses[0].lessons[0].startPeriod = 1
+        revised.courses[0].lessons[0].endPeriod = 2
+        try expectRejected { try PlanCodec.validate(revised) }
+        let engine = ScheduleEngine(timetable: timetable, timeZone: .gmt)
+        let holiday = try day("2027-01-01")
+        try expect(engine.lessons(on: holiday).map(\.lesson) == [first],
+                   "A dated exam remains visible on a holiday when the recurring class is cancelled")
+        let scheduled = try unwrap(engine.nextLesson(after: holiday))
+        try expect(scheduled.isExam && scheduled.status == .regular && scheduled.lesson == first,
+                   "The next appointment includes an exam on a holiday")
+        try withTemporaryStorage { storage in
+            _ = try storage.save(timetable, replacing: nil)
+            try expect(storage.loadSelection().timetable == timetable, "Reload the class and the exam as separate records")
+        }
+        func table(_ date: String, _ clock: String, weekday: String = "五") -> Data {
+            Data("""
+            <table><tr><th>考试科目</th><th>考试日期</th><th>星期</th><th>考试时段</th></tr>
+            <tr><td>物理</td><td>\(date)</td><td>\(weekday)</td><td>\(clock)</td></tr></table>
+            """.utf8)
+        }
+        let separate = try CampusTimetableParser.parse(table("2027.1.1", "08:30:00 至 10:30:00"), filename: "考试")
+        try expect(separate.plan.courses.first?.lessons.first?.startTime == "08:30", "Read separate date and time columns")
+        for invalid in [table("2027-02-29", "08:30-10:30"), table("", "08:30-10:30"), table("2027-01-01", "待定"),
+                        table("2027-01-01", "10:30-08:30"), table("2027-01-01", "08:30-10:30", weekday: "周一"),
+                        table("2027-01-01", "2027-01-02 08:30-10:30"), table("2027-01-01", "08:30-10:30 11:30-12:30")] {
+            do {
+                _ = try CampusTimetableParser.parse(invalid, filename: "考试")
+                throw CheckFailure("Do not guess an exam date or time")
+            } catch CampusFileError.invalidTimetable {}
+        }
+    }
+
     private static func checkCampusXlsx() throws {
         let temp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let files = temp.appending(path: "source")
@@ -470,9 +641,10 @@ struct CoreChecks {
         </sst>
         """.write(to: workbook.appending(path: "sharedStrings.xml"), atomically: true, encoding: .utf8)
 
-        func archive(_ name: String, formula: String = "", historyState: String = "hidden", grid: String? = nil) throws -> Data {
+        func archive(_ name: String, formula: String = "", historyState: String = "hidden",
+                     grid: String? = nil, exam: Bool = false, date1904: Bool = false) throws -> Data {
             try """
-            <workbook xmlns="\(ns)" xmlns:r="\(rel)"><sheets>
+            <workbook xmlns="\(ns)" xmlns:r="\(rel)"><workbookPr date1904="\(date1904 ? 1 : 0)"/><sheets>
               <sheet name="当期" sheetId="2" r:id="main"/>
               <sheet name="历史" sheetId="1" r:id="old" state="\(historyState)"/>
               <sheet name="内部" sheetId="3" r:id="other" state="veryHidden"/>
@@ -487,7 +659,16 @@ struct CoreChecks {
             </worksheet>
             """
             let current: String
-            if let grid {
+            if exam {
+                current = """
+                <worksheet xmlns="\(ns)"><sheetData>
+                  <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>考试日期</t></is></c>
+                    <c r="C1" t="inlineStr"><is><t>开考时间</t></is></c><c r="D1" t="inlineStr"><is><t>结束时间</t></is></c></row>
+                  <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>\(date1904 ? 44929 : 46391)</v></c>
+                    <c r="C2"><v>0.375</v></c><c r="D2"><v>0.4583333333333333</v></c></row>
+                </sheetData></worksheet>
+                """
+            } else if let grid {
                 let headings = zip("ABCDEFG", "一二三四五六日").map { "<c r=\"\($0)1\" t=\"inlineStr\"><is><t>星期\($1)</t></is></c>" }.joined()
                 current = """
                 <worksheet xmlns="\(ns)"><sheetData><row r="1">\(headings)</row>
@@ -516,6 +697,12 @@ struct CoreChecks {
         try expect(imported.plan.courses.first?.name == "示例课程", "Read Excel shared strings and rich text runs")
         try expect(imported.plan.courses.first?.lessons.first?.weeks == [1, 3, 5], "Parse alternating weeks from an XLSX inline string")
         try expect(imported.plan.courses.first?.lessons.map(\.location) == ["示例教室"], "Ignore hidden, very hidden and undeclared sheets")
+        let exams = try CampusTimetableParser.parse(archive("Exams", exam: true), filename: "Exams")
+        let sitting = Lesson(weekday: 1, date: "2027-01-04", startTime: "09:00", endTime: "11:00")
+        try expect(exams.plan.courses.first?.isExam == true && exams.plan.courses.first?.lessons == [sitting],
+                   "Read Excel's numeric date and minute-precision clock cells")
+        let macExams = try CampusTimetableParser.parse(archive("MacExams", exam: true, date1904: true), filename: "Exams")
+        try expect(macExams.plan.courses.first?.lessons == [sitting], "The 1904 Excel calendar yields the same exam date")
         let multiple = try archive("Multiple", historyState: "visible")
         do {
             _ = try CampusTimetableParser.parse(multiple, filename: "Example")
@@ -543,6 +730,103 @@ struct CoreChecks {
             _ = try CampusTimetableParser.parse(archive("Formula", formula: "<f>1+1</f>"), filename: "Formula")
             throw CheckFailure("XLSX formulas should be rejected.")
         } catch CampusFileError.formula {}
+    }
+
+    private static func checkHolidayUpdates() throws {
+        let notice = """
+        国务院办公厅关于2027年部分节假日安排的通知 国办发明电〔2026〕10号
+        一、元旦：1月1日至3日放假，共3天。
+        二、春节：2月5日至13日放假调休，共9天。1月31日、2月14日上班。
+        三、清明节：4月3日至5日放假，共3天。
+        四、劳动节：5月1日至5日放假调休，共5天。5月8日上班。
+        五、端午节：6月9日（周三）放假，共1天。
+        六、中秋节：9月15日放假，共1天。
+        七、国庆节：10月1日至7日放假调休，共7天。9月26日、10月9日上班。
+        国务院办公厅 2026年11月5日
+        """
+        let entries = try unwrap(HolidayNotice.parse(notice, year: 2027))
+        try expect(entries == TeachingHolidays.notices[2027], "Parse single days as well as holiday ranges")
+        try expect(entries.filter { $0.kind == .statutory }.count == 13, "Keep statutory days separate")
+        try expect(HolidayNotice.parse(notice, year: 2026) == nil, "Reject a mismatched year")
+        for (original, changed) in [("周三", "周四"), ("共9天", "共8天"), ("1月31日", "2月5日"),
+                                    ("10号", "9号"), ("9月15日", "9月16日")] {
+            try expect(HolidayNotice.parse(notice.replacingOccurrences(of: original, with: changed), year: 2027) == nil,
+                       "Incomplete or inconsistent notices must not replace the cache")
+        }
+        try expect(HolidayNotice.parse("<script>" + notice + "</script>", year: 2027) == nil, "Ignore script contents")
+        let paper = "https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm"
+        let listing = "<a href='\(paper)' target='_blank'>国务院办公厅关于2027年部分节假日安排的通知</a>"
+        try expect(HolidayNotice.governmentListing(listing, year: 2027) == paper, "Use a matching government listing")
+        try expect(HolidayNotice.governmentListing(listing, year: 2028) == nil, "Do not reuse a different year's paper")
+        let wrongHost = listing.replacingOccurrences(of: "gov.cn", with: "gov.cn.example")
+        try expect(HolidayNotice.governmentListing(wrongHost, year: 2027) == nil, "Reject links outside the official directory")
+        let index = try JSONSerialization.data(withJSONObject: ["year": 2027, "papers": [
+            paper, paper, "https://www.gov.cn.example/x", paper + "?query=1", "http://www.gov.cn/page"
+        ]])
+        try expect(HolidayNotice.papers(index, year: 2027) == [paper], "Only a pinned government host can supply a notice")
+        try expect(HolidayNotice.papers(index, year: 2028).isEmpty, "The annual locator must match the requested year")
+        let combined = """
+        国务院办公厅关于2025年部分节假日安排的通知 国办发明电〔2024〕12号
+        一、元旦：1月1日放假1天，不调休。
+        二、春节：1月28日至2月4日放假调休，共8天。1月26日、2月8日上班。
+        三、清明节：4月4日至6日放假，共3天。
+        四、劳动节：5月1日至5日放假调休，共5天。4月27日上班。
+        五、端午节：5月31日至6月2日放假，共3天。
+        六、国庆节、中秋节：10月1日至8日放假调休，共8天。9月28日、10月11日上班。
+        国务院办公厅 2024年11月12日
+        """
+        let previousYear = try unwrap(HolidayNotice.parse(combined, year: 2025))
+        try expect(previousYear.count == 33 && previousYear.filter { $0.kind == .statutory }.count == 13,
+                   "Accept the alternative single-day format, cross-month breaks and a combined National Day notice")
+        try expect(previousYear.first { $0.date == "2025-10-06" }?.holiday == .midAutumn,
+                   "Keep the Mid-Autumn date when a notice combines the two holidays")
+        let amended = try unwrap(HolidayNotice.parse(notice.replacingOccurrences(of: "10月9日", with: "10月10日"), year: 2027))
+        var archive = HolidayArchive()
+        archive.apply(year: 2027, notice: amended, fallback: nil)
+        let saved = archive.schedule(useCalendar: true)
+        try expect(saved.days["2027-10-09"] == nil && saved.days["2027-10-10"]?.kind == .workday,
+                   "Replace only the affected year on amendment")
+        try expect(saved.days["2026-10-01"]?.kind == .statutory, "Retain the previous term")
+        let previous = try JSONDecoder().decode(HolidaySettings.self,
+            from: Data(#"{"enabled":true,"mode":"daysOff","makeupDays":[]}"#.utf8))
+        try expect(previous.automatic && !previous.useCalendar, "Upgrade without requesting private calendar access")
+    }
+
+    private static func checkCalendarFallback() throws {
+        var input = HolidayInference(year: 2026)
+        input.add(title: "春節（放假）", start: "2026-02-15", endExclusive: "2026-02-24")
+        input.add(title: "【班】国庆节", start: "2026-10-10", endExclusive: "2026-10-11")
+        input.add(title: "补10月6日（星期二）的课", start: "2026-10-10", endExclusive: "2026-10-11")
+        input.add(title: "班", start: "2026-01-04", endExclusive: "2026-01-05", calendarName: "中国大陆节假日")
+        input.add(title: "申请调休", start: "2026-09-11", endExclusive: "2026-09-12")
+        input.add(title: "休", start: "2026-10-07", endExclusive: "2026-10-08", calendarName: "Personal")
+        input.add(title: "国庆节聚餐", start: "2026-10-03", endExclusive: "2026-10-04")
+        input.add(title: "按10月5日课表上课", start: "2026-09-20", endExclusive: "2026-09-21")
+        input.add(title: "补10月6日的课", start: "2026-09-20", endExclusive: "2026-09-21")
+        input.add(title: "劳动节补班", start: "2026-05-09", endExclusive: "2026-05-10")
+        input.add(title: "劳动节假期", start: "2026-05-09", endExclusive: "2026-05-10")
+        try expect(input.days.count == 11 && input.days.last?.follows == "2026-10-06", "Ignore personal and conflicting titles")
+        try expect(input.days.filter { $0.kind == .statutory }.count == 4, "Expand an exclusive all-day range")
+        var archive = HolidayArchive()
+        archive.apply(year: 2026, notice: nil, fallback: input.days)
+        archive.apply(year: 2026, notice: nil, fallback: nil)
+        try expect(archive.schedule(useCalendar: true).inferred.count == 1, "Calendar hints only fill missing information")
+        try expect(archive.schedule(useCalendar: false).inferred.count == 0, "Respect removal of calendar access")
+        let term = ScheduleTerm(startDate: "2026-10-05", endDate: "2026-10-11")
+        let weekly = Lesson(weeks: [1], weekday: 2, startTime: "09:00", endTime: "09:45")
+        let table = SavedTimetable(plan: plan(with: weekly), term: term)
+        var settings = HolidaySettings(mode: .withMakeup, calendarFallback: true, archive: archive)
+        let saturday = try day("2026-10-10")
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings)
+        try expect(engine.lessons(on: saturday).first?.status == .makeup, "Show a dated make-up class after a fallback")
+        settings.makeupDays = [MakeupDay(date: "2026-10-10", follows: "2026-10-05")]
+        try expect(ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings).lessons(on: saturday).isEmpty,
+                   "A confirmed make-up mapping overrides calendar inference")
+        let saved = try JSONEncoder().encode(settings)
+        try expect(!String(decoding: saved, as: UTF8.self).contains("星期二"), "Never store a calendar title")
+        try expect(JSONDecoder().decode(HolidaySettings.self, from: saved) == settings, "Widget snapshot round-trip")
+        archive.apply(year: 2026, notice: TeachingHolidays.notices[2026], fallback: nil)
+        try expect(archive.inferred.isEmpty, "A fresh notice retires the same year's fallback")
     }
 
     private static func checkHolidays() throws {
@@ -574,8 +858,63 @@ struct CoreChecks {
         let meetings = confirmed.lessons(on: workday)
         try expect(meetings.map(\.lesson) == [thursday, fixed], "A confirmed make-up date uses the source weekday and week number")
         try expect(meetings.map(\.status) == [.makeup, .regular], "Keep fixed-date classes on the date specified in JSON")
+        let view = confirmed.schedule(on: workday.addingTimeInterval(38_400), includingCancelled: true)
+        try expect(view.date == workday && view.week == 5 && view.status == .makeup && view.lessons == meetings,
+                   "A make-up day keeps the displayed date and week, even when classes are from an earlier week")
+        let cancelled = confirmed.schedule(on: publicHoliday)
+        try expect(cancelled.week == 4 && cancelled.status == .holiday(.nationalDay) && cancelled.lessons.isEmpty,
+                   "A day with no classes still has its holiday and teaching week")
         try expect(confirmed.nextLesson(after: publicHoliday)?.lesson == thursday, "Next class finds the confirmed make-up")
         try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
+    }
+
+    private static func checkWidgetTimelines() throws {
+        let semester = ScheduleTerm(startDate: "2026-10-05", endDate: "2026-10-18")
+        let course = Lesson(weeks: [1], weekday: 2, startTime: "08:00", endTime: "10:00")
+        let exam = Lesson(weekday: 6, date: "2026-10-10", startTime: "08:30", endTime: "09:00")
+        let midnight = Lesson(weekday: 7, date: "2026-10-11", startTime: "00:00", endTime: "00:30")
+        let plan = PlanPackage(name: "Week", courses: [
+            Course(name: "Math", lessons: [course]), Course(name: "Math", lessons: [exam], isExam: true),
+            Course(name: "Sunday", lessons: [midnight])
+        ])
+        let table = SavedTimetable(plan: plan, term: semester)
+        let calendar = HolidayArchive(inferred: [
+            HolidayEntry(date: "2026-10-10", holiday: .adjustment, kind: .workday, follows: "2026-10-06")
+        ])
+        let settings = HolidaySettings(mode: .withMakeup, calendarFallback: true, archive: calendar)
+        let widget = WidgetSchedule(timetable: table, timeZone: .gmt, holidays: settings)
+        let saturday = try day("2026-10-10")
+        let sunday = try day("2026-10-11")
+        let saturdayExam = saturday.addingTimeInterval(8.5 * 3_600)
+        let now = saturday.addingTimeInterval(-60)
+        for mode in [ScheduleWidgetMode.week, .today, .next] {
+            let entries = widget.timeline(for: mode, at: now).entries
+            let dates = entries.map(\.date)
+            try expect(dates.first == now && dates.last == sunday && dates.contains(saturdayExam),
+                       "Include the initial state, exam boundary and the two-day rollover")
+            try expect(dates == Set(dates).sorted(), "One widget entry per unique time")
+            for entry in entries {
+                let date = entry.date
+                switch (entry.content, widget.snapshot(for: mode, at: date).content) {
+                case (.week(let week), .week(let snapshot)):
+                    try expect(week.days.map(\.classCount) == snapshot.days.map(\.classCount), "Week projection agrees")
+                    try expect(week.days[1].classes.isEmpty && week.days[5].classCount == 2, "Move only the regular class")
+                    try expect(week.days[5].classes.map(\.isMakeup) == [true, false], "Keep class and exam labels separate")
+                case (.today(let today), .today(let snapshot)):
+                    try expect(today.date == snapshot.date && today.classes.map(\.id) == snapshot.classes.map(\.id),
+                               "Today reflects the actual date")
+                    if date == saturdayExam {
+                        try expect(today.visibleClasses(maximum: 1, at: date).first?.isExam == true, "A running exam wins the compact slot")
+                    }
+                case (.next(let next), .next(let snapshot)):
+                    try expect(next.lesson?.id == snapshot.lesson?.id && next.isInClass == snapshot.isInClass,
+                               "A cached timeline entry matches an independent lookup")
+                    if date == saturdayExam { try expect(next.lesson?.isExam == true && next.isInClass, "Show the exam in progress") }
+                    if date == sunday { try expect(next.lesson?.name == "Sunday" && next.isInClass, "Include midnight in the next day") }
+                default: throw CheckFailure("Unexpected widget state")
+                }
+            }
+        }
     }
 
     private static func checkDaylightSaving() throws {
@@ -590,6 +929,16 @@ struct CoreChecks {
         try expect(occurrence.lesson == monday, "Skip a nonexistent local time range and continue looking")
         try expect(engine.calendar.component(.hour, from: occurrence.start) == 8, "Keep wall-clock time across DST")
         try expect(engine.weekNumber(on: occurrence.date) == 2, "Keep week numbering across DST")
+
+        let fall = ScheduleTerm(startDate: "2026-10-26", endDate: "2026-11-08")
+        let repeated = Lesson(weeks: [1, 2], weekday: 7, startTime: "01:30", endTime: "02:30")
+        let autumn = ScheduleEngine(timetable: SavedTimetable(plan: Self.plan(with: repeated), term: fall), timeZone: zone)
+        let longDay = try unwrap(try autumn.lessons(on: day("2026-11-01", timeZone: zone)).first)
+        let regular = try unwrap(try autumn.lessons(on: day("2026-11-08", timeZone: zone)).first)
+        try expect(longDay.end.timeIntervalSince(longDay.start) == 7_200,
+                   "A class from the first repeated hour to the next hour spans two elapsed hours")
+        try expect(regular.end.timeIntervalSince(regular.start) == 3_600,
+                   "The same wall-clock interval on an ordinary day lasts one hour")
     }
 
     #if os(macOS)

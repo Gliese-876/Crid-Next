@@ -1,11 +1,33 @@
 package cn.crid.next.ui
 
+import android.content.Context
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 
-/** Shared SDR base for application windows and native configuration activities. */
+@Composable
+internal fun rememberAppColorScheme(dark: Boolean, liquidGlass: Boolean): ColorScheme {
+    val context = LocalContext.current
+    return remember(context, LocalConfiguration.current, dark, liquidGlass) {
+        appColorScheme(context, dark, liquidGlass)
+    }
+}
+
+/** Android supplies the user's palette independently of the app's light or dark preference. */
+internal fun appColorScheme(context: Context, dark: Boolean, liquidGlass: Boolean): ColorScheme = when {
+    liquidGlass -> cridColorScheme(dark).withLiquidGlassColors(dark)
+    dark -> dynamicDarkColorScheme(context)
+    else -> dynamicLightColorScheme(context)
+}
+
+/** Exports and glass surfaces retain their palette when the system accent changes. */
 fun cridColorScheme(dark: Boolean): ColorScheme = if (dark) {
     darkColorScheme(
         primary = Color(0xFFC8BEFF), onPrimary = Color(0xFF30245E),

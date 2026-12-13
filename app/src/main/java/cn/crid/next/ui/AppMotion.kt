@@ -14,7 +14,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.node.requireView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -23,6 +25,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -48,34 +51,63 @@ private data class ModalSource(val bounds:Rect,val environment:ModalEnvironment)
 
 /** A trigger records a screen-space snapshot when clicked, before the destination changes layout. */
 @Stable
-internal class ModalOrigin internal constructor() {
-    private var latest by mutableStateOf<ModalSource?>(null)
+internal class ModalOrigin {
+    private var anchor: Modifier.Node? = null
     private var captured by mutableStateOf<ModalSource?>(null)
-    fun capture() { captured=latest }
-    fun clear() { captured=null }
-    internal fun update(bounds:Rect,view:View) {
-        latest=if(bounds.width>0f && bounds.height>0f)ModalSource(bounds,modalEnvironment(view))else null
+
+    private fun location(): ModalSource? {
+        val node = anchor?.takeIf { it.isAttached } ?: return null
+        val bounds = node.requireLayoutCoordinates().boundsInWindow()
+        if (bounds.isEmpty) return null
+        val view = node.requireView()
+        return ModalSource(screenRect(bounds, view), modalEnvironment(view))
     }
-    internal fun detach() {latest=null}
-    internal fun snapshot():Rect?=captured?.bounds
-    internal fun isValid(view:View,widthDp:Int,heightDp:Int):Boolean=captured?.let { source ->
-        source.environment==ModalEnvironment(widthDp,heightDp,view.display?.rotation ?: 0) && latest?.environment==source.environment &&
-            latest?.bounds?.overlaps(source.bounds)==true
-    } ?: false
+
+    fun capture() { captured = location() }
+    fun clear() { captured = null }
+    internal fun attach(node: Modifier.Node) { anchor = node }
+    internal fun detach(node: Modifier.Node) {
+        if (anchor !== node) return
+        anchor = null
+        clear()
+    }
+
+    internal fun snapshot(): Rect? = captured?.bounds
+    internal fun isValid(view: View, widthDp: Int, heightDp: Int): Boolean {
+        val source = captured ?: return false
+        if (source.environment != ModalEnvironment(widthDp, heightDp, view.display?.rotation ?: 0)) return false
+        val current = location() ?: return false
+        return current.environment == source.environment && current.bounds.overlaps(source.bounds)
+    }
 }
 
 @Composable
-internal fun rememberModalOrigin():ModalOrigin=remember {ModalOrigin()}
+internal fun rememberModalOrigin(): ModalOrigin = remember { ModalOrigin() }
 
-internal fun Modifier.modalOrigin(origin:ModalOrigin):Modifier=composed {
-    val view=LocalView.current
-    DisposableEffect(origin) {onDispose {origin.detach()}}
-    onGloballyPositioned {coordinates -> origin.update(screenRect(coordinates.boundsInWindow(),view),view)}
+// Only opening and closing a panel need its origin. Listening for global layout
+// on each tile would walk the entire grid on every frame of a scroll.
+internal fun Modifier.modalOrigin(origin: ModalOrigin): Modifier = then(OriginElement(origin))
+
+private data class OriginElement(val origin: ModalOrigin) : ModifierNodeElement<OriginNode>() {
+    override fun create() = OriginNode(origin)
+    override fun update(node: OriginNode) { node.bind(origin) }
+    override fun InspectorInfo.inspectableProperties() { name = "modalOrigin" }
 }
 
-/** Spatial springs are shared by navigation and modal surfaces, without a library upgrade. */
+private class OriginNode(private var origin: ModalOrigin) : Modifier.Node() {
+    override fun onAttach() = origin.attach(this)
+    override fun onDetach() = origin.detach(this)
+    fun bind(next: ModalOrigin) {
+        if (origin === next) return
+        origin.detach(this)
+        origin = next
+        if (isAttached) origin.attach(this)
+    }
+}
+
 internal object AppMotion {
-    fun <T> pageSpring(): SpringSpec<T> = spring(dampingRatio = .9f, stiffness = 380f)
+    fun <T> pageSpring(visibilityThreshold: T? = null): SpringSpec<T> =
+        spring(dampingRatio = .9f, stiffness = 380f, visibilityThreshold = visibilityThreshold)
     // A full-screen surface has no room to overshoot: a bouncy finish clips against the window.
     fun <T> enterSpring(fullScreen: Boolean = false): SpringSpec<T> =
         spring(dampingRatio = if (fullScreen) Spring.DampingRatioNoBouncy else .86f, stiffness = 420f)

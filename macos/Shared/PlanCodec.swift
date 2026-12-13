@@ -105,6 +105,11 @@ enum PlanCodec {
         }
         if !allowRestrictedFields && course.extra.keys.contains(where: isRestricted) { throw PlanCodecError.privateMetadata }
         for (lessonIndex, lesson) in course.lessons.enumerated() {
+            if course.isExam && (lesson.unscheduled || lesson.date == nil || !lesson.weeks.isEmpty ||
+                lesson.startPeriod != nil || lesson.endPeriod != nil || lesson.startTime == nil || lesson.endTime == nil) {
+                throw PlanCodecError.invalidLesson(index + 1, lessonIndex + 1,
+                                                   String(localized: "Each exam needs a date, a start time and an end time."))
+            }
             guard lesson.location.utf16.count <= 1_000, lesson.teacher.utf16.count <= 1_000,
                   lesson.note.utf16.count <= 8_000 else { throw PlanCodecError.textLimit }
             if let failure = lessonFailure(lesson, limits: limits) {

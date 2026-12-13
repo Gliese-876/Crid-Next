@@ -32,6 +32,7 @@ class CourseArrangementPreviewTest {
             first.copy(location = "Room 202"), first.copy(weekday = 2))
         val summaries = courseArrangementPreviews(lessons, semester, text)
         assertEquals(3, summaries.size)
+        assertEquals(summaries.take(2), courseArrangementPreviews(lessons, semester, text, limit = 2))
         assertEquals(listOf("Room 101", "Room 202", "Room 101"), summaries.map { it.location })
         assertEquals(listOf("Mon", "Mon", "Tue"), summaries.map { it.day })
         assertEquals(4, lessons.size)

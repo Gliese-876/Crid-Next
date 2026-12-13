@@ -86,11 +86,23 @@ class ReminderPlannerTest {
         val occurrence = ReminderPlanner.dueOccurrences(state, calendar, due, Instant.ofEpochMilli(due), zone).single()
         val first = occurrence.copy(lesson = occurrence.lesson.copy(location = "励耘楼A203", teacher = "张老师A"))
         val formatted = occurrence.copy(lesson = occurrence.lesson.copy(location = "励耘楼 A203", teacher = "张老师 A"))
+        assertEquals("2026-10-12:34945334055aaa4f72dc714eafd591779c60102b23c40d8ce46bf930226818be",
+            ReminderIdentity.deliveryId(state, first))
         assertEquals(ReminderIdentity.deliveryId(state, first), ReminderIdentity.deliveryId(state, formatted))
         assertNotEquals(ReminderIdentity.deliveryId(state, first),
             ReminderIdentity.deliveryId(state.copy(selectedPlanId = "other"), first))
         assertNotEquals(ReminderIdentity.deliveryId(state, first),
             ReminderIdentity.deliveryId(state, first.copy(lesson = first.lesson.copy(location = "B203"))))
+    }
+
+    @Test fun examIdentitySurvivesReimportAndDoesNotSuppressAClassAtTheSameTime() {
+        val occurrence = ReminderPlanner.dueOccurrences(state, calendar, due, Instant.ofEpochMilli(due), zone).single()
+        val exam = occurrence.copy(course = occurrence.course.copy(isExam = true))
+        val reimport = exam.copy(course = exam.course.copy(id = "new-id"))
+        assertNotEquals(ReminderIdentity.deliveryId(state, occurrence), ReminderIdentity.deliveryId(state, exam))
+        assertEquals(ReminderIdentity.deliveryId(state, exam), ReminderIdentity.deliveryId(state, reimport))
+        assertNotEquals(ReminderIdentity.deliveryId(state, exam), ReminderIdentity.deliveryId(state,
+            exam.copy(date = exam.date.plusDays(1))))
     }
 
     @Test fun deliveredClassIdentityDoesNotChangeWithDeviceTimeZone() {

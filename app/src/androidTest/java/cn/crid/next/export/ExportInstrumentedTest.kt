@@ -79,6 +79,43 @@ class ExportInstrumentedTest {
             context.checkUriPermission(tree, Process.myPid(), Process.myUid(), flags))
     }
 
+    @Test fun overlappingExamAndClassKeepTheirOwnLabelsAndRoomsInSharedExports() = runBlocking<Unit> {
+        val exporter = TimetableExporter(context)
+        val day = LocalDate.parse("2026-09-23")
+        val term = semester.copy(startDate = "2026-09-21", endDate = "2026-09-27", weeks = 1)
+        val lesson = Lesson(date = day.toString(), weekday = 3, startTime = "08:00", endTime = "09:40", location = "A101")
+        val plan = Plan(semesterId = term.id, name = "Midterm", courses = listOf(
+            Course(name = "Topology", lessons = listOf(lesson)),
+            Course(name = "Topology", isExam = true, lessons = listOf(lesson.copy(location = "B202", note = "座位号：999"))),
+        ))
+        val base = ExportRequest(term, plan, Settings(language = Language.EN), calendar, ExportView.WEEK, day, day,
+            ExportFormat.PNG, pngScale = 1)
+        for (view in ExportView.entries) {
+            for ((language, label) in listOf(Language.ZH_CN to "考试", Language.ZH_TW to "考試", Language.EN to "Exam")) {
+                val request = base.copy(view = view, settings = base.settings.copy(language = language))
+                val page = exporter.inspect(request).single()
+                val text = comparableText(page.cardTexts.joinToString(" "))
+                assertEquals(2, page.courseRecords.size)
+                assertEquals(2, Regex("Topology").findAll(text).count())
+                assertEquals(1, Regex(label).findAll(text).count())
+                assertTrue(text.contains("A101") && text.contains("B202"))
+                assertFalse(text.contains("999"))
+                assertTrue(page.cardBounds.all { it.bottom - it.top + .01f >= it.contentHeight })
+            }
+        }
+        for (view in listOf(ExportView.DAY, ExportView.WEEK)) {
+            val readPdf = android.os.Build.VERSION.SDK_INT >= 35
+            val pages = exportAndCompare("exam-${view.name.lowercase()}", base.copy(view = view),
+                File(output, "exam-comparison.tsv"), exporter, collectText = readPdf)
+            if (readPdf) {
+                val text = comparableText(pages.single())
+                assertTrue(text.contains("Exam"))
+                assertTrue(text.contains("A101") && text.contains("B202"))
+                assertFalse(text.contains("999"))
+            }
+        }
+    }
+
     @Test fun allFourViewsMatchPngAndPdfAndRetainLongNamesAndStatuses() = runBlocking<Unit> {
         val plan = fixturePlan()
         val metrics = File(output, "visual-comparison.tsv")

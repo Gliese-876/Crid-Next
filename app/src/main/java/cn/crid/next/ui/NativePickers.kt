@@ -41,14 +41,17 @@ internal fun SelectionField(
     enabled: Boolean = true,
     glyph: String = "calendar",
 ) {
-    OutlinedCard(onClick = hapticClick(onClick), enabled = enabled, modifier = modifier.semantics { role = Role.Button }) {
+    Card(onClick = hapticClick(onClick), enabled = enabled, modifier = modifier.semantics { role = Role.Button },
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(alignByVisualCenter(Modifier.weight(1f)), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 VisualCenterText(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                VisualCenterText(value, style = MaterialTheme.typography.bodyLarge)
+                VisualCenterText(value, style = MaterialTheme.typography.bodyLargeEmphasized)
             }
-            if (glyph.isNotEmpty()) AppGlyph(glyph, modifier = alignByVisualCenter(Modifier.size(20.dp)), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (glyph.isNotEmpty()) AppGlyph(glyph, modifier = alignByVisualCenter(Modifier.size(20.dp)),
+                tint = if (enabled) MaterialTheme.colorScheme.primary else LocalContentColor.current)
         }
     }
 }
@@ -262,7 +265,7 @@ private fun <T> PickerDialog(title: String, text: UiText, onDismiss: () -> Unit,
                         content()
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                             TextButton(onClick = hapticClick(motion.dismiss), modifier = alignByVisualCenter(Modifier.testTag("native_picker_cancel"))) { VisualCenterText(text.t("取消", "Cancel")) }
-                            TextButton(onClick = hapticClick {
+                            AppPrimaryButton(onClick = {
                                 // A native wheel can settle or receive an accessibility action while exiting.
                                 // Confirm the value visible at the click, then finish the spatial return.
                                 val snapshot = selection()

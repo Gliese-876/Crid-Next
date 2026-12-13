@@ -6,5 +6,5 @@
         android:scaleType="fitCenter" android:importantForAccessibility="no" />
     <TextView android:id="@+id/widget_empty_caption" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:gravity="center_vertical" android:textSize="16sp" android:fontFamily="sans-serif-medium"
-        android:includeFontPadding="false" android:paddingStart="12dp" />
+        android:includeFontPadding="false" android:paddingEnd="0dp" android:paddingStart="12dp" />
 </LinearLayout>

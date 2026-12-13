@@ -10,7 +10,9 @@ The app supports timetable imports from both campuses' academic portals. Student
 
 **Android 12 or later · 简体中文 / 繁體中文 / English · 2.1.0**
 
-The current development build requires Android 13 or later. Settings → Appearance → Interface theme offers Liquid Glass and Material Design Expressive. Either theme can follow the system or use light or dark mode, and Liquid Glass also offers Clear and Tinted glass.
+The current development build requires Android 13 or later. Under **Settings → Appearance → Interface theme**, choose Material Design Expressive to use your system colors or Liquid Glass to adjust the tint under **Tinted**. Either theme can follow the system or stay in light or dark mode.
+
+While browsing another week, tap the selected **Timetable** tab or sidebar item again to return to this week. If you visit another page first, switching back to **Timetable** keeps the week you were viewing.
 
 [![GitHub Download](https://img.shields.io/badge/GitHub-Download-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/Gliese-876/Crid-Next/releases/latest)
 [![Gitee Download](https://img.shields.io/badge/Gitee-Download-C71D23?style=for-the-badge&logo=gitee&logoColor=white)](https://gitee.com/gliese-876/crid-next/releases)
@@ -26,6 +28,22 @@ See all seven days in a native SwiftUI timetable, click a class to edit it, or a
 Open the Beijing or Zhuhai campus portal from Get BNU Timetable and import the downloaded timetable. The app and widgets follow the same holiday settings. By default, classes are suspended on announced days off.
 
 The macOS project targets macOS 27 for testing and supports macOS 26 and later. [Build, import, and widget setup](macos/README.md)
+
+## Add exams to your timetable
+
+On Android, open **Plans → Import**. On Mac, choose **Import Exams…** from the timetable menu. In the Zhuhai portal, open **学生应用 → 考试安排 → 考试安排表**, search for your semester and read the current page. The Beijing portal lists exams under **学生应用 → 考试安排**. If the portal asks you to sign in again or opens an external browser, you can copy the exam table with its column headings and paste it into the app.
+
+Review the dates, times, rooms and seats before saving. Amber dots identify exams, which keep their announced dates even when regular classes are cancelled for a holiday. Importing the same sitting twice keeps one copy. If a room or seat changes, review the new entry and remove the old one. Timetable data files retain seat numbers and notes, so check the contents before sharing.
+
+To try the import, add the [sample exams](examples/exams.html) to the [sample timetable](examples/timetable.json) covering the first week of January 2027.
+
+## Holiday updates
+
+Under **Settings → Holidays**, Android and Mac check the State Council’s public holiday notices automatically. Starting in September, the app also checks for next year’s notice. Select **Check now** to refresh at any time.
+
+To use all-day events when a notice is unavailable, enable **Use calendar as a fallback** and grant calendar access. The app checks events on your device without uploading or editing them. You can review the dates it found in the same settings panel.
+
+A working weekend alone cannot tell the app which classes to move. To show a make-up class, choose the option that includes make-up classes and use an all-day event that names the original date, such as “补 10 月 6 日的课”. Exams keep their announced dates.
 
 ## Built around campus life
 

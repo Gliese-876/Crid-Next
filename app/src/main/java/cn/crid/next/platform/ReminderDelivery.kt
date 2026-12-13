@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import cn.crid.next.R
@@ -23,9 +22,10 @@ data class ReminderDeliveryState(
     val exactAlarmsAllowed: Boolean,
     val backgroundRestricted: Boolean,
     val batteryOptimizationIgnored: Boolean,
+    val batterySaverEnabled: Boolean = false,
 )
 
-enum class ReminderSettingsTarget { NOTIFICATIONS, CHANNEL, EXACT_ALARMS, BATTERY }
+enum class ReminderSettingsTarget { NOTIFICATIONS, CHANNEL, EXACT_ALARMS, BATTERY, APP_INFO }
 
 /** Public platform controls only: no vendor components or automatic battery exemptions. */
 object ReminderDelivery {
@@ -39,25 +39,33 @@ object ReminderDelivery {
     }
 
     internal fun notificationsAllowed(context: Context): Boolean =
-        (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED &&
             context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
     internal fun canDeliver(context: Context): Boolean = notificationsAllowed(context) &&
         context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
-            ?.importance != NotificationManager.IMPORTANCE_NONE
+            ?.let { it.importance != NotificationManager.IMPORTANCE_NONE } == true
+
+    internal fun exactAlarmsAllowed(context: Context): Boolean = try {
+        context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    } catch (_: RuntimeException) {
+        // An unavailable special-access service must not prevent an inexact reminder.
+        false
+    }
 
     fun read(context: Context): ReminderDeliveryState {
         ensureChannel(context, AppRepository.get(context).state.value.settings.language)
         val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL)
+        val power = context.getSystemService(PowerManager::class.java)
         return ReminderDeliveryState(
             notificationsAllowed = notificationsAllowed(context),
             channelEnabled = channel != null && channel.importance != NotificationManager.IMPORTANCE_NONE,
             channelSilent = channel != null && (channel.importance < NotificationManager.IMPORTANCE_DEFAULT ||
                 (channel.sound == null && !channel.shouldVibrate())),
-            exactAlarmsAllowed = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
+            exactAlarmsAllowed = exactAlarmsAllowed(context),
             backgroundRestricted = context.getSystemService(ActivityManager::class.java).isBackgroundRestricted,
-            batteryOptimizationIgnored = context.getSystemService(PowerManager::class.java)
-                .isIgnoringBatteryOptimizations(context.packageName),
+            batteryOptimizationIgnored = power.isIgnoringBatteryOptimizations(context.packageName),
+            batterySaverEnabled = power.isPowerSaveMode,
         )
     }
 
@@ -72,6 +80,7 @@ object ReminderDelivery {
             ReminderSettingsTarget.EXACT_ALARMS -> Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                 Uri.parse("package:${context.packageName}"))
             ReminderSettingsTarget.BATTERY -> Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            ReminderSettingsTarget.APP_INFO -> return listOf(details)
         }
         return listOf(requested, details)
     }

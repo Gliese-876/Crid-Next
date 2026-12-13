@@ -1,4 +1,7 @@
 <resources>
+    <string name="platform_widget_makeup">Make-up</string>
+    <string name="platform_widget_exam">Exam</string>
+    <string name="platform_widget_exam_now">Ongoing</string>
     <string name="platform_today">Today</string>
     <string name="platform_week">This week</string>
     <string name="platform_import">Import timetable</string>

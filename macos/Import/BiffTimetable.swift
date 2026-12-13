@@ -121,6 +121,7 @@ enum BiffTimetable {
         var position = 0
         var sheets: [(name: String, offset: Int)] = []
         var strings: [String] = []
+        var uses1904Dates = false
         var hasEnd = false
         while position < book.count {
             let record = try next(book, position: &position)
@@ -145,6 +146,10 @@ enum BiffTimetable {
                 let count = Int(try cursor.uint32())
                 guard count <= CampusSpreadsheet.maxCells else { throw CampusFileError.oversized }
                 strings = try (0..<count).map { _ in try cursor.readString() }
+            case 0x0022: // DATEMODE
+                let mode = try record.bytes.uint16(0)
+                guard mode <= 1 else { throw CampusFileError.damaged }
+                uses1904Dates = mode == 1
             case 0x002F: // FILEPASS (encrypted workbook)
                 throw CampusFileError.unsupported
             case 0x000A:
@@ -158,7 +163,10 @@ enum BiffTimetable {
             throw CampusFileError.damaged
         }
         let index = try CampusSpreadsheet.worksheetIndex(named: worksheet, in: sheets.map(\.name))
-        return [try sheet(in: book, at: sheets[index].offset, strings: strings)]
+        var table = try sheet(in: book, at: sheets[index].offset, strings: strings)
+        table.uses1904Dates = uses1904Dates
+        table.worksheetName = sheets[index].name
+        return [table]
     }
 
     private static func sheet(in book: SpreadsheetBytes, at offset: Int, strings: [String]) throws -> CampusTable {

@@ -18,12 +18,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
@@ -57,6 +59,10 @@ internal class GlassAppearance(
         internal set
     private var inkCrossover by mutableFloatStateOf(.5f)
     val dark by derivedStateOf { darkness >= inkCrossover }
+    // High-contrast ink switches directly, so its backing must switch on the
+    // same frame instead of pausing at a midtone.
+    fun surfaceDarkness(contrast: Float): Float = if (contrast < .5f) darkness else if (dark) 1f else 0f
+
     val inkProgress: Float
         get() = if (darkness <= inkCrossover) {
             .5f * darkness / inkCrossover
@@ -67,6 +73,15 @@ internal class GlassAppearance(
         internal set
     var targetDetail by mutableFloatStateOf(0f)
         private set
+    // A single dividing line can occupy one half of the sample grid. Reserve
+    // stronger diffusion for repeated edges, such as rows of text or a timetable.
+    val diffusionLevel by derivedStateOf(structuralEqualityPolicy()) {
+        when {
+            detail >= .85f -> 2
+            detail >= .60f -> 1
+            else -> 0
+        }
+    }
 
     internal fun update(brightness: Float, variation: Float) {
         // Mixed midtones keep the current appearance while a boundary passes
@@ -150,7 +165,7 @@ internal fun Modifier.observeGlassScene(
         val observer = view.viewTreeObserver
         val draws = Channel<Unit>(Channel.CONFLATED)
         val listener = ViewTreeObserver.OnDrawListener { draws.trySend(Unit) }
-        val layer = context.createGraphicsLayer()
+        var layer: GraphicsLayer? = null
         var buffer: GlassSampleBuffer? = null
         val luminances = FloatArray(Grid.width * Grid.height)
         observer.addOnDrawListener(listener)
@@ -169,24 +184,31 @@ internal fun Modifier.observeGlassScene(
                     val extent = currentAperture?.invoke(density, size, layoutDirection) ?: Rect(Offset.Zero, size)
                     val window = coords.boundsInWindow()
                     if (window.isEmpty || extent.isEmpty) continue
-                    val corners = arrayOf(window.topLeft, window.topRight, window.bottomLeft, window.bottomRight)
-                        .map(coords::windowToLocal)
-                    val visible = Rect(corners.minOf { it.x }, corners.minOf { it.y },
-                        corners.maxOf { it.x }, corners.maxOf { it.y })
+                    // Keep all four corners for rotated controls, without boxing
+                    // the points in a collection for each readback.
+                    val a = coords.windowToLocal(window.topLeft)
+                    val b = coords.windowToLocal(window.topRight)
+                    val c = coords.windowToLocal(window.bottomLeft)
+                    val d = coords.windowToLocal(window.bottomRight)
+                    val visible = Rect(
+                        minOf(minOf(a.x, b.x), minOf(c.x, d.x)), minOf(minOf(a.y, b.y), minOf(c.y, d.y)),
+                        maxOf(maxOf(a.x, b.x), maxOf(c.x, d.x)), maxOf(maxOf(a.y, b.y), maxOf(c.y, d.y)),
+                    )
                     val area = extent.intersect(visible)
                     if (area.isEmpty) continue
                     val outline = currentShape.createOutline(extent.size, layoutDirection, density)
                     val rounded = (outline as? Outline.Rounded)?.roundRect
-                    layer.record(density, layoutDirection, Grid) {
+                    // Offscreen pager neighbours need neither a display list nor a readback surface.
+                    val sampleLayer = layer ?: context.createGraphicsLayer().also { layer = it }
+                    sampleLayer.record(density, layoutDirection, Grid) {
                         withTransform({
                             scale(Grid.width / area.width, Grid.height / area.height, Offset.Zero)
                             translate(-area.left, -area.top)
                         }) { with(backdrop) { drawBackdrop(density, coords, null) } }
                     }
                     val samples = withContext(Dispatchers.Default) {
-                        // Offscreen pager neighbours don't need a hardware readback surface.
                         val targetBuffer = buffer ?: GlassSampleBuffer(Grid).also { buffer = it }
-                        targetBuffer.read(layer)
+                        targetBuffer.read(sampleLayer)
                     }
                     if (samples != null) {
                         for (i in samples.indices) {
@@ -203,7 +225,7 @@ internal fun Modifier.observeGlassScene(
             if (observer.isAlive) observer.removeOnDrawListener(listener)
             draws.close()
             buffer?.close()
-            context.releaseGraphicsLayer(layer)
+            layer?.let(context::releaseGraphicsLayer)
         }
     }
     return onGloballyPositioned { target = it }
@@ -212,7 +234,8 @@ internal fun Modifier.observeGlassScene(
 private fun updateGlassAppearance(appearance: GlassAppearance, pixels: IntArray, luma: FloatArray) {
     var total = 0f
     var count = 0
-    var differences = 0f
+    var horizontal = 0f
+    var vertical = 0f
     var pairs = 0
     for (i in pixels.indices) {
         if ((pixels[i] ushr 24) < 128) continue
@@ -221,15 +244,20 @@ private fun updateGlassAppearance(appearance: GlassAppearance, pixels: IntArray,
         total += value
         count++
         if (i % Grid.width > 0 && (pixels[i - 1] ushr 24) >= 128) {
-            differences += abs(value - luma[i - 1])
+            horizontal += abs(value - luma[i - 1])
             pairs++
         }
         if (i >= Grid.width && (pixels[i - Grid.width] ushr 24) >= 128) {
-            differences += abs(value - luma[i - Grid.width])
+            vertical += abs(value - luma[i - Grid.width])
             pairs++
         }
     }
     if (count >= Grid.width && pairs > 0) {
-        appearance.update(total / count, differences / pairs * 6f)
+        val contrast = (horizontal + vertical) / pairs * 6f
+        // Rows of type and column rules can vary along just one axis. Averaging
+        // across both axes dilutes those edges. Ignore the first full light-to-dark
+        // transition per scanline so a single boundary retains its original blur.
+        val transitions = maxOf(horizontal / Grid.height, vertical / Grid.width)
+        appearance.update(total / count, maxOf(contrast, transitions - 1f))
     }
 }

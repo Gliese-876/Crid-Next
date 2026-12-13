@@ -37,6 +37,7 @@ class GlassSegmentedControlInstrumentedTest {
     private val calls = mutableListOf<Int>()
     private var contrast by mutableFloatStateOf(0f)
     private var reduced by mutableStateOf(false)
+    private var enabled by mutableStateOf(true)
 
     private fun install(rtl: Boolean = false, width: Int = 300, fontScale: Float = 1f,
                         choices: List<GlassSegment<Int>> = options) {
@@ -52,7 +53,7 @@ class GlassSegmentedControlInstrumentedTest {
                     LocalDensity provides Density(density.density, fontScale)) {
                     Box(Modifier.fillMaxSize().background(colors.surfaceContainer), contentAlignment = Alignment.Center) {
                         Box(Modifier.width(width.dp)) {
-                            GlassSegmentedControl(choices, value, { calls += it; value = it }, AppSurfaceRole.Raised)
+                            GlassSegmentedControl(choices, value, { calls += it; value = it }, AppSurfaceRole.Raised, enabled)
                         }
                     }
                 }
@@ -135,6 +136,21 @@ class GlassSegmentedControlInstrumentedTest {
             track().performTouchInput { up() }
             compose.onNodeWithTag("music").assertIsSelected()
         }
+    }
+
+    @Test fun disabledChoicesIgnoreTapsAndSwipesUntilTheSaveFinishes() {
+        install()
+        compose.runOnIdle { enabled = false }
+        compose.onNodeWithTag("music").assertIsNotEnabled().performTouchInput { click() }
+        track().performTouchInput { swipeRight() }
+        compose.onNodeWithTag("home").assertIsSelected()
+        lens().assertDoesNotExist()
+        compose.runOnIdle {
+            assertTrue(calls.isEmpty())
+            enabled = true
+        }
+        compose.onNodeWithTag("music").assertIsEnabled().performClick().assertIsSelected()
+        compose.runOnIdle { assertEquals(listOf(1), calls) }
     }
 
     @Test fun longLabelsWrapAtLargeFontSizesAndRetainTheExistingChipActions() {

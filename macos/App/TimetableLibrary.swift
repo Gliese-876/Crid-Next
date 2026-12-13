@@ -24,6 +24,10 @@ final class TimetableLibrary {
     var exportDocument: TimetableFile?
     var readingImport = false
     private var storage: TimetableStorage?
+    @ObservationIgnored private var holidayTask: Task<Void, Never>?
+    private(set) var holidayReport = HolidayUpdate.Report.previous
+    private(set) var checkingHolidays = false
+    private(set) var holidayUpdateFailed = false
 
     init() { load() }
 
@@ -41,6 +45,7 @@ final class TimetableLibrary {
     }
 
     func refreshDay() {
+        checkHolidays()
         let now = Date()
         let calendar = engine?.calendar ?? Calendar(identifier: .gregorian)
         let wasViewingToday = ScheduleDate.weekStart(containing: viewingDate, calendar: calendar)
@@ -81,9 +86,9 @@ final class TimetableLibrary {
                        isNew: true, fromImport: false)
     }
 
-    func importTimetable(from url: URL) {
+    func importTimetable(from url: URL, examsOnly: Bool = false) {
         guard !readingImport else { return }
-        if case .campus = sheet { sheet = nil }
+        sheet = nil
         readingImport = true
         Task {
             defer { readingImport = false }
@@ -91,9 +96,9 @@ final class TimetableLibrary {
                 let imported = try await Task.detached(priority: .userInitiated) { try TimetableFile.read(from: url) }.value
                 switch imported {
                 case .timetable(let plan, let term, let warnings):
-                    presentImported(plan, term: term, warnings: warnings)
+                    try presentImported(plan, term: term, warnings: warnings, examsOnly: examsOnly)
                 case .worksheets(let data, let filename, let names):
-                    sheet = .worksheets(data, filename: filename, names: names)
+                    sheet = .worksheets(data, filename: filename, names: names, examsOnly: examsOnly)
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -101,17 +106,49 @@ final class TimetableLibrary {
         }
     }
 
-    func importWorksheet(_ name: String, from data: Data, filename: String) async throws {
+    func importWorksheet(_ name: String, from data: Data, filename: String, examsOnly: Bool) async throws {
         let imported = try await Task.detached(priority: .userInitiated) {
             try CampusTimetableParser.parse(data, filename: filename, worksheet: name)
         }.value
         try Task.checkCancellation()
-        presentImported(imported.plan, term: imported.suggestedTerm, warnings: imported.warnings)
+        try presentImported(imported.plan, term: imported.suggestedTerm, warnings: imported.warnings, examsOnly: examsOnly)
     }
 
-    private func presentImported(_ plan: PlanPackage, term: ScheduleTerm?, warnings: [String]) {
-        let term = term ?? active?.term.ifCompatible(with: plan) ?? suggestedTerm(for: plan)
-        sheet = .setup(SavedTimetable(plan: plan, term: term), isNew: true, fromImport: true, warnings: warnings)
+    func importExamTable(_ text: String) async throws {
+        let imported = try await Task.detached(priority: .userInitiated) {
+            try CampusTimetableParser.parsePastedExams(text)
+        }.value
+        try Task.checkCancellation()
+        guard case .campus = sheet else { return }
+        try presentImported(imported.plan, term: imported.suggestedTerm, warnings: imported.warnings, examsOnly: true)
+    }
+
+    private func presentImported(_ plan: PlanPackage, term: ScheduleTerm?, warnings: [String], examsOnly: Bool) throws {
+        let exams = plan.courses.allSatisfy(\.isExam)
+        if examsOnly, !exams { throw EditorError.missingExams }
+        let preferred = exams ? term?.ifCompatible(with: plan) : term
+        let new = SavedTimetable(plan: plan, term: preferred ?? active?.term.ifCompatible(with: plan) ?? suggestedTerm(for: plan))
+        if exams {
+            let addition = active.map { current in Result { try ExamImport(plan, addingTo: current) } }
+            sheet = .exams(new, addition, warnings)
+        } else {
+            sheet = .setup(new, isNew: true, fromImport: true, warnings: warnings)
+        }
+    }
+
+    func saveExams(_ addition: ExamImport, from plan: PlanPackage) throws {
+        if addition.additions > 0 { try save(addition.timetable, isNew: false) }
+        showNextExam(in: plan)
+    }
+
+    private func showNextExam(in plan: PlanPackage) {
+        if let engine {
+            let dates = plan.courses.lazy.flatMap(\.lessons).compactMap { lesson in
+                lesson.date.flatMap { ScheduleDate.parse($0, calendar: engine.calendar) }
+            }
+            let today = engine.calendar.startOfDay(for: Date())
+            if let target = dates.filter({ $0 >= today }).min() ?? dates.min() { navigate(to: target) }
+        }
     }
 
     func exportTimetable() {
@@ -123,7 +160,10 @@ final class TimetableLibrary {
     }
 
     func select(_ id: UUID) {
-        guard id != index.activeID else { return }
+        if id == index.activeID {
+            showToday()
+            return
+        }
         perform {
             let storage = try openStorage()
             apply(try storage.select(id))
@@ -150,6 +190,9 @@ final class TimetableLibrary {
         let storage = try openStorage()
         let updated = try storage.save(timetable, replacing: isNew ? nil : index.active)
         apply(updated)
+        if isNew, !timetable.plan.courses.isEmpty, timetable.plan.courses.allSatisfy(\.isExam) {
+            showNextExam(in: timetable.plan)
+        }
         updateWidgets(using: storage)
     }
 
@@ -166,9 +209,62 @@ final class TimetableLibrary {
     }
 
     func saveHolidays(_ settings: HolidaySettings) throws {
+        let previous = index.holidays
+        var updated = settings
+        // A settings window can stay open during a refresh. A newer downloaded year must survive the edit.
+        updated.archive = previous.archive
+        if !updated.useCalendar { updated.archive?.inferred = [] }
+        try storeHolidays(updated)
+        if previous.enabled != updated.enabled || previous.automatic != updated.automatic || previous.useCalendar != updated.useCalendar {
+            holidayTask?.cancel()
+            holidayTask = nil
+            checkingHolidays = false
+            checkHolidays(ignoreAge: updated.useCalendar && !previous.useCalendar)
+        }
+    }
+
+    private func storeHolidays(_ settings: HolidaySettings) throws {
         let storage = try openStorage()
         apply(try storage.saveHolidays(settings))
         updateWidgets(using: storage)
+    }
+
+    func checkHolidays(manual: Bool = false, ignoreAge: Bool = false) {
+        guard storageIssue == nil, storage != nil else { return }
+        var settings = index.holidays
+        let allowed = settings.useCalendar && HolidayUpdate.authorized
+        if !allowed, settings.archive?.inferred.isEmpty == false {
+            settings.archive?.inferred = []
+            do { try storeHolidays(settings) }
+            catch { holidayUpdateFailed = true; return }
+        }
+        let now = Date()
+        let years = HolidayUpdate.targetYears(at: now)
+        guard settings.enabled, !checkingHolidays,
+              manual || (settings.automatic && (ignoreAge || holidayReport?.isFresh(for: years, at: now) != true)) else { return }
+        checkingHolidays = true
+        holidayUpdateFailed = false
+        let archive = settings.archive ?? HolidayArchive()
+        holidayTask = Task { [weak self] in
+            do {
+                var (updated, report) = try await HolidayUpdate.refresh(archive, years: years, useCalendar: allowed)
+                try Task.checkCancellation()
+                guard let self else { return }
+                var current = self.index.holidays
+                if !current.useCalendar || !HolidayUpdate.authorized { updated.inferred.removeAll() }
+                if updated != (current.archive ?? HolidayArchive()) {
+                    current.archive = updated
+                    try self.storeHolidays(current)
+                }
+                self.holidayReport = report
+                report.save()
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.holidayUpdateFailed = true
+            }
+            self?.checkingHolidays = false
+            self?.holidayTask = nil
+        }
     }
 
     private func apply(_ selection: TimetableSelection) {
@@ -229,8 +325,9 @@ final class TimetableLibrary {
 
 enum EditorSheet: Identifiable {
     case setup(SavedTimetable, isNew: Bool, fromImport: Bool, warnings: [String] = [])
-    case campus
-    case worksheets(Data, filename: String, names: [String])
+    case campus(exams: Bool)
+    case exams(SavedTimetable, Result<ExamImport, Error>?, [String])
+    case worksheets(Data, filename: String, names: [String], examsOnly: Bool)
     case course(Int?)
     case allCourses
 
@@ -238,6 +335,7 @@ enum EditorSheet: Identifiable {
         switch self {
         case .setup: "term"
         case .campus: "campus"
+        case .exams: "exams"
         case .worksheets: "worksheets"
         case .course(let position): "course-\(position ?? -1)"
         case .allCourses: "courses"
@@ -246,7 +344,7 @@ enum EditorSheet: Identifiable {
 }
 
 enum EditorError: LocalizedError {
-    case missingName, missingWeekday, invalidWeeks, invalidTime, invalidPeriods, oversizedFile
+    case missingName, missingWeekday, invalidWeeks, invalidTime, invalidPeriods, oversizedFile, missingExams
 
     var errorDescription: String? {
         switch self {
@@ -256,6 +354,7 @@ enum EditorError: LocalizedError {
         case .invalidTime: String(localized: "Enter a valid time range in 24-hour format, such as 08:00–09:40.")
         case .invalidPeriods: String(localized: "The last period must be the same as or later than the first period.")
         case .oversizedFile: String(localized: "The timetable file is too large.")
+        case .missingExams: String(localized: "Choose an exam schedule with course names, dates and times.")
         }
     }
 }

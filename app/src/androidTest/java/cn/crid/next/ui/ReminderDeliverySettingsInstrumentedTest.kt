@@ -89,6 +89,16 @@ class ReminderDeliverySettingsInstrumentedTest {
         compose.runOnIdle { assertTrue(fixture.opened.isEmpty()) }
     }
 
+    @Test fun batterySaverAndAppInfoCanBeCheckedWithoutChangingPreferences() {
+        val fixture = install(Fixture(ready.copy(batterySaverEnabled = true)))
+        compose.onNodeWithTag("reminder_battery").performScrollTo().assertTextContains("Battery Saver is on")
+        compose.onNodeWithTag("reminder_app_info").performScrollTo().assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(ReminderSettingsTarget.APP_INFO), fixture.opened)
+            assertEquals(0, fixture.dismissals)
+        }
+    }
+
     @Test fun replacingTheSnapshotRefreshesEveryRowAndSummaryWithoutReopeningTheDialog() {
         val fixture = install(Fixture(blocked))
         compose.onNodeWithTag("delivery_summary").assertTextEquals("Notifications not allowed")

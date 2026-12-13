@@ -4,16 +4,20 @@ import cn.crid.next.core.AppState
 import cn.crid.next.core.HolidayCalendar
 import cn.crid.next.core.Language
 import cn.crid.next.core.Occurrence
+import cn.crid.next.core.OccurrenceStatus
 import cn.crid.next.core.courseLocationSpacing
 import cn.crid.next.core.courseNameSpacing
 import cn.crid.next.core.courseTextSpacing
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
 /** The only course data needed before the first unlock. Local times survive time-zone changes. */
 @Serializable
+@OptIn(ExperimentalSerializationApi::class)
 internal data class ReminderNotice(
     val id: String,
     val advanceMinutes: Int,
@@ -21,6 +25,8 @@ internal data class ReminderNotice(
     val endLocal: String,
     val title: String,
     val details: String,
+    val isExam: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val isMakeup: Boolean = false,
 ) {
     fun due(zone: ZoneId): Long = start(zone).minusSeconds(advanceMinutes.coerceIn(0, 1440) * 60L).toEpochMilli()
     fun start(zone: ZoneId): Instant = instant(startLocal, zone)
@@ -39,6 +45,8 @@ internal data class ReminderNotice(
             title = courseNameSpacing(occurrence.course.name),
             details = listOf("${occurrence.start}–${occurrence.end}", courseLocationSpacing(occurrence.lesson.location),
                 courseTextSpacing(occurrence.lesson.teacher)).filter(String::isNotBlank).joinToString(" · "),
+            isExam = occurrence.course.isExam,
+            isMakeup = !occurrence.course.isExam && OccurrenceStatus.MAKEUP in occurrence.statuses,
         )
     }
 }

@@ -23,7 +23,7 @@ class ReminderManufacturerHelpTest {
     }
 
     @Test fun unrelatedManufacturersAndBrandSubstringsDoNotReceiveUnverifiedInstructions() {
-        listOf("", "Google", "Samsung", "OPPO", "OnePlus", "realme", "unknown", "not-vivo",
+        listOf("", "Google", "Samsung", "OPPO clone", "OnePlus demo", "not-realme", "unknown", "not-vivo",
             "Xiaomi emulator", "Huawei Technologies test", "honorable").forEach { manufacturer ->
             assertNull(manufacturer, reminderManufacturerGuide(manufacturer, UiText(Language.EN)))
         }
@@ -43,20 +43,21 @@ class ReminderManufacturerHelpTest {
 
     @Test fun helpLinksUseVerifiedOfficialHttpsHostsWithoutEmbeddedCredentials() {
         val officialHosts = mapOf("Xiaomi" to "www.mi.com", "Huawei" to "consumer.huawei.com",
-            "Honor" to "www.honor.com", "vivo" to "kefu.vivo.com.cn")
+            "Honor" to "www.honor.com", "vivo" to "kefu.vivo.com.cn", "OPPO" to "support.oppo.com",
+            "OnePlus" to "service.oneplus.com", "realme" to "www.realme.com", "POCO" to "www.mi.com")
         officialHosts.forEach { (manufacturer, officialHost) ->
             val url = URI(requireNotNull(reminderManufacturerGuide(manufacturer, UiText(Language.EN))).officialHelpUrl)
             assertEquals(manufacturer, "https", url.scheme)
             assertEquals(manufacturer, officialHost, url.host)
             assertEquals(manufacturer, -1, url.port)
             assertNull(manufacturer, url.userInfo)
-            assertNull(manufacturer, url.query)
+            assertEquals(manufacturer, if (manufacturer == "OPPO") "aid=SI2105920" else null, url.query)
             assertTrue(manufacturer, url.path.length > 1)
         }
     }
 
     @Test fun allSupportedLanguagesHaveActionableCopyAndExplicitExternalNavigation() {
-        listOf("Xiaomi", "Huawei", "Honor", "vivo").forEach { manufacturer ->
+        listOf("Xiaomi", "Huawei", "Honor", "vivo", "OPPO", "OnePlus", "realme").forEach { manufacturer ->
             val guides = listOf(Language.ZH_CN, Language.ZH_TW, Language.EN).map { language ->
                 requireNotNull(reminderManufacturerGuide(manufacturer, UiText(language)))
             }

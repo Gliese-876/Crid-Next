@@ -27,67 +27,75 @@ struct TermEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    TextField("Name", text: $timetable.plan.name)
-                    if fromImport {
-                        let courses = timetable.plan.courses
-                        let count = courses.reduce(0) { $0 + $1.lessons.count }
+        Form {
+            Section {
+                TextField("Name", text: $timetable.plan.name)
+                if fromImport {
+                    let courses = timetable.plan.courses
+                    let count = courses.reduce(0) { $0 + $1.lessons.count }
+                    if examsOnly {
+                        Text("\(count) exams").foregroundStyle(.secondary)
+                    } else {
                         Text("\(courses.count) courses · \(count) meetings")
                             .foregroundStyle(.secondary)
                         Text("Match the term dates and period times to the timetable’s source.")
                             .font(.callout)
                             .foregroundStyle(.secondary)
-                        if !importWarnings.isEmpty {
-                            DisclosureGroup("Import Notes") {
-                                ForEach(importWarnings, id: \.self) { Text($0).foregroundStyle(.secondary) }
+                    }
+                    if !importWarnings.isEmpty {
+                        DisclosureGroup("Import Notes") {
+                            ForEach(importWarnings.indices, id: \.self) { index in
+                                Text(importWarnings[index]).foregroundStyle(.secondary)
                             }
                         }
                     }
-                } header: {
-                    Text(title)
                 }
-                Section("Teaching Term") {
-                    DatePicker("First Teaching Day", selection: $start, displayedComponents: .date)
-                    DatePicker("Last Teaching Day", selection: $end, displayedComponents: .date)
-                    Picker("Week Starts On", selection: $timetable.term.weekStartsSunday) {
-                        Text("Monday").tag(false)
-                        Text("Sunday").tag(true)
+            } header: {
+                Text(title)
+            }
+            Section("Teaching Term") {
+                DatePicker("First Teaching Day", selection: $start, displayedComponents: .date)
+                DatePicker("Last Teaching Day", selection: $end, displayedComponents: .date)
+                Picker("Week Starts On", selection: $timetable.term.weekStartsSunday) {
+                    Text("Monday").tag(false)
+                    Text("Sunday").tag(true)
+                }
+                .pickerStyle(.segmented)
+            }
+            Section {
+                DisclosureGroup("Period Times", isExpanded: $showPeriods) {
+                    ForEach($timetable.term.periods, id: \.number) { $period in
+                        LabeledContent("Period \(period.number)") {
+                            TextField("Start", text: $period.start)
+                                .labelsHidden()
+                                .monospacedDigit()
+                                .frame(width: 72)
+                                .accessibilityLabel("Period \(period.number) start time")
+                            Text("–").foregroundStyle(.secondary)
+                            TextField("End", text: $period.end)
+                                .labelsHidden()
+                                .monospacedDigit()
+                                .frame(width: 72)
+                                .accessibilityLabel("Period \(period.number) end time")
+                        }
                     }
-                    .pickerStyle(.segmented)
-                }
-                Section {
-                    DisclosureGroup("Period Times", isExpanded: $showPeriods) {
-                        ForEach($timetable.term.periods, id: \.number) { $period in
-                            LabeledContent("Period \(period.number)") {
-                                TextField("Start", text: $period.start)
-                                    .labelsHidden()
-                                    .frame(width: 72)
-                                    .accessibilityLabel("Period \(period.number) start time")
-                                Text("–").foregroundStyle(.secondary)
-                                TextField("End", text: $period.end)
-                                    .labelsHidden()
-                                    .frame(width: 72)
-                                    .accessibilityLabel("Period \(period.number) end time")
-                            }
-                        }
-                        HStack {
-                            Button("Add Period", action: addPeriod).disabled(!canAppendPeriod)
-                            Button("Remove Last Period") { timetable.term.periods.removeLast() }
-                                .disabled(timetable.term.periods.count < 2)
-                        }
+                    HStack {
+                        Button("Add Period", systemImage: "plus", action: addPeriod).disabled(!canAppendPeriod)
+                        Button("Remove Last Period", systemImage: "minus") { timetable.term.periods.removeLast() }
+                            .disabled(timetable.term.periods.count < 2)
                     }
                 }
             }
-            .formStyle(.grouped)
+        }
+        .formStyle(.grouped)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             EditorFooter(issue: issue, actionTitle: fromImport ? "Import" : "Save") {
                 dismiss()
             } commit: {
                 submit(acceptUnmatched: false)
             }
         }
-        .frame(width: 558, height: showPeriods ? 570 : 408)
+        .frame(width: 558, height: showPeriods ? 570 : fromImport ? 478 : 408)
         .confirmationDialog("Some meetings do not fit this term", isPresented: Binding(
             get: { unmatched != nil }, set: { if !$0 { unmatched = nil } }), titleVisibility: .visible) {
             Button("Save Anyway") { submit(acceptUnmatched: true) }
@@ -98,9 +106,12 @@ struct TermEditor: View {
     }
 
     private var title: LocalizedStringKey {
+        if examsOnly { return "Exam Schedule" }
         if fromImport { return "Import Timetable" }
         return isNew ? "New Timetable" : "Timetable Settings"
     }
+
+    private var examsOnly: Bool { fromImport && timetable.plan.courses.allSatisfy(\.isExam) }
 
     private var canAppendPeriod: Bool {
         guard let last = timetable.term.periods.last, let minute = ScheduleTime.minutes(last.end) else { return false }
@@ -127,6 +138,7 @@ struct TermEditor: View {
                 do {
                     try PlanCodec.validate(timetable.plan, term: timetable.term)
                 } catch {
+                    if examsOnly { throw error }
                     unmatched = error.localizedDescription
                     return
                 }
@@ -146,21 +158,35 @@ struct EditorFooter: View {
     let commit: () -> Void
 
     var body: some View {
-        Divider()
-        HStack(spacing: 10) {
-            if let issue {
-                Text(issue)
-                    .font(.callout)
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 12) {
+            if let issue { EditorIssue(message: issue) }
+            Spacer(minLength: 0)
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 10) {
+                    Button("Cancel", role: .cancel, action: cancel)
+                        .buttonStyle(.glass)
+                        .keyboardShortcut(.cancelAction)
+                    Button(actionTitle, action: commit)
+                        .buttonStyle(.glassProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
+                .controlSize(.large)
+                .fixedSize()
             }
-            Spacer(minLength: 4)
-            Button("Cancel", role: .cancel, action: cancel)
-                .keyboardShortcut(.cancelAction)
-            Button(actionTitle, action: commit)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
         }
-        .padding(14)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+}
+
+struct EditorIssue: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout)
+            .foregroundStyle(.red)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isStaticText)
     }
 }

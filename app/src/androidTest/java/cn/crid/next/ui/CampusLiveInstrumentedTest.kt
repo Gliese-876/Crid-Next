@@ -24,6 +24,7 @@ import android.webkit.JsResult
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.crid.next.MainActivity
@@ -116,12 +117,29 @@ class CampusLiveInstrumentedTest {
                 SystemClock.sleep(100)
             }
             checkSafe(state.optBoolean("listTablePresent") && state.optInt("documentCount") == 2, "fixture_not_ready")
+            // The iframe DOM can be queryable before the scaled page has been presented.
+            val drawn = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                active.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        active.doOnPreDraw { active.post { drawn.countDown() } }
+                        active.postInvalidateOnAnimation()
+                    }
+                })
+            }
+            checkSafe(drawn.await(5, TimeUnit.SECONDS), "fixture_draw_timeout")
             val target = evaluate(active, "($PAGE_STEP)(true,true)").optJSONObject("nativeTap")
                 ?: throw SafeStop("export_target_invalid")
             performNativeExportTap(active, target)
-            SystemClock.sleep(200)
-            val hit = evaluate(active, "JSON.stringify({count:window.frames[0].tapCount||0,trusted:window.frames[0].tapTrusted===true})")
-            checkSafe(hit.getInt("count") == 1 && hit.getBoolean("trusted"), "native_tap_not_trusted")
+            val limit = SystemClock.elapsedRealtime() + 3_000
+            var hit: JSONObject
+            do {
+                hit = evaluate(active, "JSON.stringify({count:window.frames[0].tapCount||0,trusted:window.frames[0].tapTrusted===true})")
+                if (hit.getInt("count") > 0) break
+                SystemClock.sleep(50)
+            } while (SystemClock.elapsedRealtime() < limit)
+            checkSafe(hit.getInt("count") == 1, "unexpected_native_tap_count")
+            checkSafe(hit.getBoolean("trusted"), "native_tap_not_trusted")
             report.put("nativeTapTrusted", true).put("nativeTapCount", 1).put("iframeVerified", true)
                 .put("scaledViewport", kotlin.math.abs(target.getDouble("viewportWidth") - active.width) > 1)
             succeeded = true; reason = "verified"

@@ -3,6 +3,7 @@ package cn.crid.next.ui
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +31,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import kotlin.math.ceil
+
+private val SidebarCorner = 24.dp
+internal val GlassSidebarShape = RoundedCornerShape(topEnd = SidebarCorner, bottomEnd = SidebarCorner)
 
 @Composable
 internal fun rememberSidebarLight(page: GlassBackdrop, base: SolidColorBackdrop): SidebarLight {
@@ -70,7 +74,7 @@ internal class SidebarLight(
         shader.setFloatUniform("grid", columns.toFloat(), rows.toFloat())
         shader.setFloatUniform("inward", reach / span)
         shader.setFloatUniform("rtl", if (ltr) 0f else 1f)
-        shader.setFloatUniform("corner", minOf(32.dp.toPx(), size.width / 2f, height / 2f))
+        shader.setFloatUniform("corner", minOf(SidebarCorner.toPx(), size.width / 2f, height / 2f))
         shader.setFloatUniform("span", span)
         shader.setFloatUniform("height", height)
         // Blur BEFORE expanding the strip. The shader reads only blended colours at each

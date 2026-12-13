@@ -22,6 +22,21 @@ class TimetableLayoutTest {
         Period(11, "20:50", "21:35"), Period(12, "21:45", "22:30"),
     )
 
+    @Test fun weekAxisReuseDependsOnOccupiedTimesAndLayoutPreferences() {
+        val first = MinuteSpan(480, 580)
+        val second = MinuteSpan(840, 885)
+        val cache = WeekAxisCache(periods, TimetableBreakDisplay.NONE, 1f, 2f)
+        val axis = cache.resolve(setOf(first, second))
+        assertSame(axis, cache.resolve(setOf(second, first)))
+        assertEquals(axis.y(480) to axis.y(525), axis.periodPositions.first())
+        val changed = cache.resolve(setOf(first, second, MinuteSpan(450, 472)))
+        assertNotSame(axis, changed)
+        assertEquals(450, changed.startMinute)
+        val enlarged = WeekAxisCache(periods, TimetableBreakDisplay.BOTH, 2f, 3f)
+        assertEquals(2, enlarged.breaks.size)
+        assertTrue(enlarged.resolve(setOf(first, second)).height > axis.height)
+    }
+
     @Test fun allSevenColumnsStayInsideNormalViewportAtEveryFontScale() {
         listOf(300f, 360f, 600f, 900f).forEach { viewport ->
             listOf(1f, 1.5f, 2f).forEach { fontScale ->

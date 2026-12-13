@@ -18,15 +18,17 @@ struct CridNextApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Timetable…", action: library.createTimetable)
                     .keyboardShortcut("n")
-                    .disabled(library.storageIssue != nil)
-                Button("Get BNU Timetable…") { library.sheet = .campus }
+                    .disabled(library.storageIssue != nil || library.readingImport)
+                Button("Get BNU Timetable…") { library.sheet = .campus(exams: false) }
+                    .disabled(library.storageIssue != nil || library.readingImport)
+                Button("Import Exams…") { library.sheet = .campus(exams: true) }
                     .disabled(library.storageIssue != nil || library.readingImport)
                 Button("Import Timetable…") { library.showingImporter = true }
                     .keyboardShortcut("o")
                     .disabled(library.storageIssue != nil || library.readingImport)
                 Button("Export Timetable…", action: library.exportTimetable)
                     .keyboardShortcut("e")
-                    .disabled(library.active?.plan.courses.isEmpty != false)
+                    .disabled(library.active?.plan.courses.isEmpty != false || library.readingImport)
             }
             CommandMenu("Timetable") {
                 Button("Today", action: library.showToday)
@@ -38,8 +40,7 @@ struct CridNextApp: App {
             }
         }
         Settings {
-            AppSettingsEditor(settings: library.index.holidays,
-                              canEditHolidays: library.storageIssue == nil, save: library.saveHolidays)
+            AppSettingsEditor(library: library)
         }
     }
 }
@@ -132,39 +133,43 @@ private struct TimetableWindow: View {
                     Button("Try Again", action: library.load)
                 }
             } else if let timetable = library.active, let engine = library.engine {
-                WeekBoard(timetable: timetable, engine: engine, viewingDate: library.viewingDate,
-                          today: library.today, navigationRequest: library.weekNavigationRequest,
-                          previous: { library.moveWeek(by: -1) },
-                          goToToday: library.showToday, next: { library.moveWeek(by: 1) },
-                          viewScrolledWeek: library.viewScrolledWeek,
-                          editCourse: { library.sheet = .course($0) })
+                WeekBoard(library: library, timetableID: timetable.id, engine: engine)
             } else {
                 welcomeView
+            }
+        }
+        .disabled(library.readingImport)
+        .overlay {
+            if library.readingImport {
+                ProgressView("Importing Timetable…")
+                    .padding(20)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 18))
             }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 timetableMenu
             }
-            .sharedBackgroundVisibility(.hidden)
-            ToolbarItemGroup(placement: .primaryAction) {
-                if library.active != nil {
+            if library.active != nil {
+                ToolbarItemGroup(placement: .primaryAction) {
                     Button {
                         library.sheet = .allCourses
                     } label: {
                         Label("Courses", systemImage: "list.bullet")
                     }
                     .help("Manage Courses")
+                    .disabled(library.readingImport)
                     Button {
                         library.sheet = .course(nil)
                     } label: {
                         Label("Add Course", systemImage: "plus")
                     }
                     .help("Add Course")
+                    .disabled(library.readingImport)
                 }
+                ToolbarSpacer(.fixed, placement: .primaryAction)
             }
             ToolbarItem(placement: .primaryAction) { actionsMenu }
-                .sharedBackgroundVisibility(.hidden)
         }
         .fileImporter(isPresented: $library.showingImporter, allowedContentTypes: TimetableFile.importTypes) { result in
             switch result {
@@ -182,15 +187,22 @@ private struct TimetableWindow: View {
             case .setup(let timetable, let isNew, let fromImport, let warnings):
                 TermEditor(timetable: timetable, isNew: isNew, fromImport: fromImport,
                            importWarnings: warnings, save: library.save)
-            case .campus:
-                CampusImportSheet(importFile: library.importTimetable, showError: { library.error = $0 })
-            case .worksheets(let data, let filename, let names):
+            case .campus(let exams):
+                CampusImportSheet(exams: exams, importFile: library.importTimetable,
+                                  importTable: library.importExamTable, showError: { library.error = $0 })
+            case .exams(let new, let addition, let warnings):
+                ExamReviewSheet(timetable: new, addition: addition, warnings: warnings) {
+                    library.sheet = .setup(new, isNew: true, fromImport: true, warnings: warnings)
+                } add: { result in
+                    try library.saveExams(result, from: new.plan)
+                }
+            case .worksheets(let data, let filename, let names, let examsOnly):
                 WorksheetPicker(names: names) { name in
-                    try await library.importWorksheet(name, from: data, filename: filename)
+                    try await library.importWorksheet(name, from: data, filename: filename, examsOnly: examsOnly)
                 }
             case .course(let position):
                 if let timetable = library.active {
-                    courseEditor(in: timetable, at: position)
+                    CourseEditor(in: timetable, at: position, save: library.saveCourse, remove: library.removeCourse)
                 }
             case .allCourses:
                 CourseList(library: library)
@@ -210,6 +222,7 @@ private struct TimetableWindow: View {
                 Text("“\(name)” and its courses will be removed from this Mac.")
             }
         }
+        .task { library.checkHolidays() }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in library.refreshDay() }
         .onChange(of: phase) {
@@ -221,7 +234,7 @@ private struct TimetableWindow: View {
     }
 
     private var timetableMenu: some View {
-        GlassToolbarMenu {
+        Menu {
             ForEach(library.index.timetables) { reference in
                 Button {
                     library.select(reference.id)
@@ -231,11 +244,10 @@ private struct TimetableWindow: View {
                 }
             }
             if !library.index.timetables.isEmpty { Divider() }
-            Button("New Timetable…", action: library.createTimetable)
-            Button("Get BNU Timetable…") { library.sheet = .campus }
-                .disabled(library.readingImport)
-            Button("Import Timetable…") { library.showingImporter = true }
-                .disabled(library.readingImport)
+            Button("New Timetable…", systemImage: "calendar.badge.plus", action: library.createTimetable)
+            Button("Get BNU Timetable…", systemImage: "building.columns") { library.sheet = .campus(exams: false) }
+            Button("Import Timetable…", systemImage: "square.and.arrow.down") { library.showingImporter = true }
+            Button("Import Exams…", systemImage: "checklist") { library.sheet = .campus(exams: true) }
         } label: {
             HStack(spacing: 7) {
                 Image(systemName: "calendar").accessibilityHidden(true)
@@ -247,32 +259,39 @@ private struct TimetableWindow: View {
                 .frame(maxWidth: 190, alignment: .leading)
             }
         }
+        .menuStyle(.borderlessButton)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 5)
         .help("Switch Timetable")
-        .disabled(library.storageIssue != nil)
+        .disabled(library.storageIssue != nil || library.readingImport)
     }
 
     private var actionsMenu: some View {
-        GlassToolbarMenu {
+        Menu {
             if library.storageIssue == nil {
-                Button("Import Timetable…") { library.showingImporter = true }
-                    .disabled(library.readingImport)
-                Button("Export Timetable…", action: library.exportTimetable)
+                Button("Import Timetable…", systemImage: "square.and.arrow.down") { library.showingImporter = true }
+                Button("Import Exams…", systemImage: "checklist") { library.sheet = .campus(exams: true) }
+                Button("Export Timetable…", systemImage: "square.and.arrow.up", action: library.exportTimetable)
                     .disabled(library.active?.plan.courses.isEmpty != false)
                 if let timetable = library.active {
                     Divider()
-                    Button("Timetable Settings…") {
+                    Button("Timetable Settings…", systemImage: "slider.horizontal.3") {
                         library.sheet = .setup(timetable, isNew: false, fromImport: false)
                     }
-                    Button("Delete Timetable…", role: .destructive) { confirmDelete = true }
+                    Button("Delete Timetable…", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 }
                 Divider()
             }
-            SettingsLink { Text("App Settings…") }
+            SettingsLink { Label("App Settings…", systemImage: "gearshape") }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Label("Timetable Actions", systemImage: "ellipsis")
         }
-        .accessibilityLabel("Timetable Actions")
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 5)
         .help("Timetable Actions")
+        .disabled(library.readingImport)
     }
 
     private var welcomeView: some View {
@@ -281,15 +300,16 @@ private struct TimetableWindow: View {
         } description: {
             Text("Import a timetable or create one to get started.")
         } actions: {
-            HStack(spacing: 10) {
-                Button("New Timetable…", action: library.createTimetable)
-                    .buttonStyle(.glass)
-                Button("Import Timetable…") { library.showingImporter = true }
-                    .buttonStyle(.glass)
-                    .disabled(library.readingImport)
-                Button("Get BNU Timetable…") { library.sheet = .campus }
-                    .buttonStyle(.glassProminent)
-                    .disabled(library.readingImport)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 10) {
+                    Button("New Timetable…", action: library.createTimetable)
+                    Button("Import Timetable…") { library.showingImporter = true }
+                    Button("Import from Campus…") { library.sheet = .campus(exams: false) }
+                        .buttonStyle(.glassProminent)
+                        .help("Get BNU Timetable…")
+                }
+                .buttonStyle(.glass)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
@@ -297,26 +317,5 @@ private struct TimetableWindow: View {
     private var exportFilename: String {
         let name = library.active?.plan.name ?? "Crid Next"
         return String(name.replacingOccurrences(of: "/", with: "-").prefix(80))
-    }
-
-    private func courseEditor(in timetable: SavedTimetable, at position: Int?) -> some View {
-        let course = position.flatMap { timetable.plan.courses.indices.contains($0) ? timetable.plan.courses[$0] : nil }
-        return CourseEditor(course: course, position: position, term: timetable.term, save: library.saveCourse,
-                            remove: library.removeCourse)
-    }
-}
-
-private struct GlassToolbarMenu<Content: View, Label: View>: View {
-    @ViewBuilder let content: () -> Content
-    @ViewBuilder let label: () -> Label
-
-    var body: some View {
-        Menu(content: content, label: label)
-            .menuStyle(.borderlessButton)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .glassEffect(.regular, in: .capsule)
-            .padding(.horizontal, 4)
     }
 }

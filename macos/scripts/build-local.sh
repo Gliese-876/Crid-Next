@@ -42,6 +42,19 @@ compile_target() {
     local directories=("$source_directory" "$project_dir/Shared")
     if [[ "$source_directory" == "$project_dir/App" ]]; then
         directories+=("$project_dir/Import" "$project_dir/Paging")
+        # Some standalone toolchains ship the 27 SDK without SwiftUIMacros.
+        # Use SwiftUI's State property wrapper only for that local build.
+        local probe="$staging/StateProbe.swift"
+        printf '%s\n' 'import SwiftUI' 'struct Probe { @State var value = false }' > "$probe"
+        if ! xcrun --sdk macosx swiftc "${swift_options[@]}" -typecheck "$probe" 2>"$staging/probe.log" &&
+           grep -q "plugin for module 'SwiftUIMacros' not found" "$staging/probe.log"; then
+            mkdir "$staging/App"
+            printf '%s\n' 'import SwiftUI' 'typealias LocalState<Value> = SwiftUI.State<Value>' > "$staging/App/LocalState.swift"
+            for source in "$source_directory"/*.swift; do
+                sed 's/@State /@LocalState /g' "$source" > "$staging/App/${source##*/}"
+            done
+            directories[0]="$staging/App"
+        fi
     fi
     while IFS= read -r -d '' source; do
         sources+=("$source")

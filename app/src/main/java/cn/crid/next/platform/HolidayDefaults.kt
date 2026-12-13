@@ -4,51 +4,81 @@ import cn.crid.next.core.HolidayCalendar
 import cn.crid.next.core.HolidayDay
 import java.time.LocalDate
 
-/**
- * Reviewed 2026 dates, kept available without a network connection.
- *
- * The State Council notice supplies the complete rest periods and working days:
- * https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm
- * The statutory dates follow the amended holiday regulation, cross-checked with
- * BNU's dated 2026 statutory-holiday list:
- * https://jwb.bnuzh.edu.cn/docs/2025-12/b6185fa96f524b8896dcac37c0b8cb79.pdf
- *
- * extraRest denotes other dates in the announced rest period, including weekends;
- * it does not claim that every such date was exchanged for a working day.
- * A national working day does not identify which university classes to teach.
- */
+/** Reviewed notices remain usable without connectivity or calendar access. */
 object HolidayDefaults {
     const val SOURCE = "https://www.gov.cn/zhengce/zhengceku/202511/content_7047091.htm"
+    const val SOURCE_2027 = "https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm"
 
-    fun calendar(): HolidayCalendar {
-        val statutory = setOf(
-            "2026-01-01",
-            "2026-02-16", "2026-02-17", "2026-02-18", "2026-02-19",
-            "2026-04-05", "2026-05-01", "2026-05-02", "2026-06-19",
-            "2026-09-25", "2026-10-01", "2026-10-02", "2026-10-03",
+    internal val names = listOf("元旦", "春节", "清明节", "劳动节", "端午节", "中秋节", "国庆节")
+
+    // Lunar New Year's Eve, Qingming, Dragon Boat and Mid-Autumn in the Gregorian calendar.
+    // https://www.hko.gov.hk/tc/gts/time/conversion1_text.htm
+    // State Council Order 795 defines the statutory subset. These anchors alone never predict a break or a workday.
+    private val festivals = mapOf(
+        2025 to "01-28 04-04 05-31 10-06",
+        2026 to "02-16 04-05 06-19 09-25",
+        2027 to "02-05 04-05 06-09 09-15",
+        2028 to "01-25 04-04 05-28 10-03",
+        2029 to "02-12 04-04 06-16 09-22",
+        2030 to "02-02 04-05 06-05 09-12",
+        2031 to "01-22 04-05 06-24 10-01",
+        2032 to "02-10 04-04 06-12 09-19",
+        2033 to "01-30 04-04 06-01 09-08",
+        2034 to "02-18 04-05 06-20 09-27",
+        2035 to "02-07 04-05 06-10 09-16",
+        2036 to "01-27 04-04 05-30 10-04",
+    )
+
+    internal fun statutory(year: Int): Map<String, Set<LocalDate>> {
+        val dates = festivals[year]?.split(" ") ?: return emptyMap()
+        fun day(value: String) = LocalDate.parse("$year-$value")
+        val eve = day(dates[0])
+        return mapOf(
+            "元旦" to setOf(day("01-01")),
+            "春节" to (0L..3L).mapTo(mutableSetOf(), eve::plusDays),
+            "清明节" to setOf(day(dates[1])),
+            "劳动节" to setOf(day("05-01"), day("05-02")),
+            "端午节" to setOf(day(dates[2])),
+            "中秋节" to setOf(day(dates[3])),
+            "国庆节" to setOf(day("10-01"), day("10-02"), day("10-03")),
         )
-        val days = buildList {
-            fun rest(name: String, start: String, end: String) {
-                var date = LocalDate.parse(start)
-                val last = LocalDate.parse(end)
-                while (!date.isAfter(last)) {
-                    val value = date.toString()
-                    add(HolidayDay(value, name, statutory = value in statutory, extraRest = value !in statutory))
-                    date = date.plusDays(1)
-                }
+    }
+
+    internal val bundled by lazy { listOf(calendar(2026), calendar(2027)) }
+
+    fun calendar(year: Int = 2026): HolidayCalendar {
+        val statutory = statutory(year)
+        val days = mutableListOf<HolidayDay>()
+        fun add(name: String, start: String, count: Int, vararg workdays: String) {
+            val first = LocalDate.parse("$year-$start")
+            repeat(count) { offset ->
+                val date = first.plusDays(offset.toLong())
+                val legal = date in statutory.getValue(name)
+                days += HolidayDay(date.toString(), name, statutory = legal, extraRest = !legal)
             }
-            rest("元旦", "2026-01-01", "2026-01-03")
-            rest("春节", "2026-02-15", "2026-02-23")
-            rest("清明节", "2026-04-04", "2026-04-06")
-            rest("劳动节", "2026-05-01", "2026-05-05")
-            rest("端午节", "2026-06-19", "2026-06-21")
-            rest("中秋节", "2026-09-25", "2026-09-27")
-            rest("国庆节", "2026-10-01", "2026-10-07")
-            listOf(
-                "2026-01-04" to "元旦", "2026-02-14" to "春节", "2026-02-28" to "春节",
-                "2026-05-09" to "劳动节", "2026-09-20" to "国庆节", "2026-10-10" to "国庆节",
-            ).forEach { (date, name) -> add(HolidayDay(date, name, workday = true)) }
+            workdays.forEach { days += HolidayDay("$year-$it", name, workday = true) }
         }
-        return HolidayCalendar(year = 2026, days = days.sortedBy { it.date }, source = SOURCE)
+        when (year) {
+            2026 -> {
+                add("元旦", "01-01", 3, "01-04")
+                add("春节", "02-15", 9, "02-14", "02-28")
+                add("清明节", "04-04", 3)
+                add("劳动节", "05-01", 5, "05-09")
+                add("端午节", "06-19", 3)
+                add("中秋节", "09-25", 3)
+                add("国庆节", "10-01", 7, "09-20", "10-10")
+            }
+            2027 -> {
+                add("元旦", "01-01", 3)
+                add("春节", "02-05", 9, "01-31", "02-14")
+                add("清明节", "04-03", 3)
+                add("劳动节", "05-01", 5, "05-08")
+                add("端午节", "06-09", 1)
+                add("中秋节", "09-15", 1)
+                add("国庆节", "10-01", 7, "09-26", "10-09")
+            }
+            else -> return HolidayCalendar(year = year)
+        }
+        return HolidayCalendar(year, days.sortedBy { it.date }, source = if (year == 2026) SOURCE else SOURCE_2027)
     }
 }

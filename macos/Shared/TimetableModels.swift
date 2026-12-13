@@ -41,9 +41,10 @@ struct Course: Codable, Equatable, Sendable {
     var credits = ""
     var extra: [String: String] = [:]
     var lessons: [Lesson]
+    var isExam = false
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, color, credits, extra, lessons
+        case id, name, color, credits, extra, lessons, isExam
     }
 }
 
@@ -56,10 +57,22 @@ extension Course {
         credits = try values.decode(String.self, forKey: .credits, default: "")
         extra = try values.decode([String: String].self, forKey: .extra, default: [:])
         lessons = try values.decode([Lesson].self, forKey: .lessons)
+        isExam = try values.decode(Bool.self, forKey: .isExam, default: false)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(color, forKey: .color)
+        try values.encode(credits, forKey: .credits)
+        try values.encode(extra, forKey: .extra)
+        try values.encode(lessons, forKey: .lessons)
+        if isExam { try values.encode(true, forKey: .isExam) }
     }
 }
 
-struct Lesson: Codable, Equatable, Sendable {
+struct Lesson: Codable, Hashable, Sendable {
     var weeks: [Int] = []
     var weekday = 1
     var startPeriod: Int?

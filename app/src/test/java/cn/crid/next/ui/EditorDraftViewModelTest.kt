@@ -18,6 +18,27 @@ class EditorDraftViewModelTest {
     private val target = CourseEditTarget("plan", semester.id, listOf(course))
     private val text = UiText(Language.EN)
 
+    @Test fun examDraftKeepsAClockDateAndSeatSeparateFromEditableNotes() {
+        val lesson = newEditorLesson(semester, LocalDate.of(2026, 9, 16), isExam = true)
+            .copy(note = "座位号：007\nBring ID\nUse the north entrance")
+        assertEquals("2026-09-16", lesson.date)
+        assertEquals(3, lesson.weekday)
+        assertTrue(lesson.weeks.isEmpty())
+        assertNull(lesson.startPeriod)
+        assertEquals("007", lesson.examSeat())
+        assertEquals("Bring ID\nUse the north entrance", lesson.withExamDetails(seat = "").note)
+        assertEquals("座位号：007\nBring a pencil", lesson.withExamDetails(notes = "Bring a pencil").note)
+
+        val exam = course.copy(isExam = true, lessons = listOf(lesson))
+        val draft = EditorDraft.from(exam)
+        assertEquals(exam, draft.course())
+        assertNull(editorValidationError(draft, semester, text))
+        for (invalid in listOf(lessons.first(), lesson.copy(weeks = listOf(2)), lesson.copy(date = null),
+            lesson.copy(unscheduled = true), lesson.copy(startPeriod = 1, endPeriod = 1))) {
+            assertNotNull(editorValidationError(draft.copy(lessons = listOf(EditorLesson(invalid))), semester, text))
+        }
+    }
+
     @Test fun openingAndEditingMetadataKeepsEveryTeachingRecordIntact() {
         val draft = EditorDraft.from(course)
         assertEquals(course, draft.course())
@@ -34,13 +55,32 @@ class EditorDraftViewModelTest {
         first.prepare("session", target, semester, null)
         first.edit { it.copy(name = "My draft", lessons = it.lessons + EditorLesson(
             Lesson(weeks = listOf(1, 4), weekday = 0, unscheduled = true, teacher = "Sofia"))) }
-        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to handle.get<String>("course_editor_session"))))
+        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to first.checkpoint())))
         val changedTarget = target.copy(expectedCourses = listOf(course.copy(name = "Concurrent change")))
         restored.prepare("session", changedTarget, semester, null)
         assertEquals(target, restored.target)
         assertEquals(first.draft, restored.draft)
         assertEquals(listOf(1, 4), restored.draft!!.lessons.last().lesson.weeks)
         assertTrue(restored.dirty)
+    }
+
+    @Test fun largeDraftSerializesOnlyWhenCheckpointedAndRetainsTheFinalKeystroke() {
+        val handle = SavedStateHandle()
+        val first = EditorDraftViewModel(handle)
+        first.prepare("large", target, semester, null)
+        first.edit { draft -> draft.copy(lessons = List(200) { index ->
+            EditorLesson(lessons[index % lessons.size].copy(note = "Lab assignment $index"))
+        }) }
+        repeat(100) { index -> first.edit { it.copy(name = "Applied mathematics $index") } }
+        assertNull(handle.get<Any>("course_editor_session"))
+        val snapshot = first.checkpoint()
+        assertTrue(snapshot is ByteArray)
+        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to snapshot)))
+        assertEquals(first.draft, restored.draft)
+        assertEquals("Applied mathematics 99", restored.draft?.name)
+        assertEquals(200, restored.draft?.lessons?.size)
+        first.clear()
+        assertNull(first.checkpoint())
     }
 
     @Test fun cancelledSessionDoesNotLeakIntoNextCourse() {
@@ -117,7 +157,7 @@ class EditorDraftViewModelTest {
         first.prepare("legacy", legacyTarget, semester, null)
         val rowId = first.draft!!.lessons.single().rowId
         first.editLesson(rowId) { it.copy(weeks = listOf(1, 3)) }
-        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to handle.get<String>("course_editor_session"))))
+        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to first.checkpoint())))
         val restoredEntry = restored.draft!!.lessons.single()
         assertEquals(listOf(1, 2, 3, 4, 5), editorWeekChoices(semester, restoredEntry))
         restored.editLesson(rowId) { it.copy(weeks = it.weeks + 5) }

@@ -50,12 +50,15 @@ internal fun Modifier.liquidGlassSurface(
 ): Modifier {
     val motion = LocalGlassMotion.current
     val contrast = LocalGlassContrast.current.coerceIn(0f, 1f)
-    val tinted = LocalGlassTinted.current
+    // A lifted selection magnifies the label already painted on the tray.
+    // Tinting that second pass would wash the label out during a drag.
+    val carriesText = material == GlassMaterial.Regular || material == GlassMaterial.Menu
+    val tint = if (carriesText) LocalGlassTintAmount.current.coerceIn(0f, 1f) else 0f
     val tabLens = material == GlassMaterial.Selection || material == GlassMaterial.InteractiveSelection
     // Blurring a uniform page color gives the identical color at every sample.
     val scatter = if (backdrop is SolidColorBackdrop) null else remember { GlassBlur() }
     val solidPaper = (backdrop as? SolidColorBackdrop)?.takeIf { it.color.alpha == 1f }?.argb
-    val tracked = if (appearance != null && (material == GlassMaterial.Regular || material == GlassMaterial.Menu)) {
+    val tracked = if (appearance != null && carriesText) {
         observeGlassScene(appearance.source ?: backdrop, appearance, shape, aperture)
     } else this
     val receiver = if (material == GlassMaterial.Regular || material == GlassMaterial.Clear) rememberGlassLightReceiver(touch) else null
@@ -72,17 +75,19 @@ internal fun Modifier.liquidGlassSurface(
             val pull = touch.pull
             val pressure = touch.pressure
             val growth = reveal().coerceIn(0f, 1f)
-            val darkness = appearance?.darkness ?: if (dark) 1f else 0f
+            val darkness = appearance?.surfaceDarkness(contrast) ?: if (dark) 1f else 0f
             val restTone = material.lightTint + (material.darkTint - material.lightTint) * darkness
-            val tone = if (tinted) restTone + (1f - restTone) * .36f else restTone
+            // The midpoint retains the former Tinted appearance.
+            val tone = restTone + (1f - restTone) * .72f * tint
+            val diffusion = if (carriesText) appearance?.diffusionLevel ?: 0 else 0
             val contact = if (tabLens && !observeTouch) Offset(.5f, .5f) else touch.position
             // Observe aperture motion on attachment as well. Layout may be unchanged
             // while the visible edge of a dragged native sheet moves.
             val bounds = aperture?.invoke(this, if (measured) size else Size.Zero, layoutDirection)
             val neighbour = receiver?.sample(bounds ?: if (measured) Rect(Offset.Zero, size) else Rect.Zero, this.density)
             if (measured) {
-                traceGlass(shape, scatter, solidPaper, darkness, material, contrast, tone, tilt, contact, pressure, pull, growth,
-                    bounds, neighbour)
+                traceGlass(shape, scatter, solidPaper, darkness, material, contrast, tone, diffusion, tilt, contact,
+                    pressure, pull, growth, bounds, neighbour)
             }
         },
         highlight = null,
@@ -90,18 +95,19 @@ internal fun Modifier.liquidGlassSurface(
     )
 }
 
-/** Native effects capture their parameters. Reuse the kernel across motion and lighting updates. */
-internal class GlassBlur {
-    private var lastRadius = -1f
-    private var cached: RenderEffect? = null
+/** Keep the three kernel sizes for this surface across scroll and lighting updates. */
+private class GlassBlur {
+    private var baseRadius = -1f
+    private val kernels = arrayOfNulls<RenderEffect>(3)
 
-    fun at(radius: Float): RenderEffect {
-        val current = cached
-        if (current != null && radius == lastRadius) return current
-        return RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP).also {
-            cached = it
-            lastRadius = radius
+    fun at(radius: Float, level: Int): RenderEffect {
+        if (baseRadius != radius) {
+            kernels.fill(null)
+            baseRadius = radius
         }
+        kernels[level]?.let { return it }
+        val spread = radius * (1f + level * .18f)
+        return RenderEffect.createBlurEffect(spread, spread, Shader.TileMode.CLAMP).also { kernels[level] = it }
     }
 }
 
@@ -113,6 +119,7 @@ private fun BackdropEffectScope.traceGlass(
     material: GlassMaterial,
     contrast: Float,
     tone: Float,
+    diffusion: Int,
     tilt: Offset,
     contact: Offset,
     pressure: Float,
@@ -132,12 +139,14 @@ private fun BackdropEffectScope.traceGlass(
     } else bevel
     // Transmitted rays bend inward. Only reflection can reach 2.5 bevel widths outside.
     // Keep the backing texture dimensions fixed while the aperture changes in screen space.
-    val sampleMargin = if (aperture == null) bevel else material.bevelDp.dp.toPx()
+    val sampleMargin = if (aperture == null) bevel else minOf(size.minDimension * .22f, material.bevelDp.dp.toPx())
     // An aperture animates inside a fixed-size backing. Its full measured bounds
     // keep the blur kernel and its sample margin stable until the layout settles.
     val maxRadius = material.scatteringDp.dp.toPx()
     val radius = if (material == GlassMaterial.Regular) minOf(maxRadius, size.minDimension * .058f) else maxRadius
-    val scatter = blur?.at(radius)
+    val scatter = blur?.at(radius, diffusion)
+    // Keep the texture dimensions stable as the kernel changes. Three base
+    // radii cover the widest kernel's visible falloff beyond the reflected rays.
     val blurMargin = if (scatter == null) 0f else 3f * radius
     // A toolbar over bare paper has the same colour at every ray endpoint. It
     // needs its real contour and highlights, but no padded offscreen texture.
@@ -190,10 +199,19 @@ uniform float4 radii;
 uniform float4 nearLight;
 uniform float pad, bevel, axialDepth, pixel, pressure, dark, selected, tone, contrast, growth, focus, maskAperture, adaptation, regular, menu;
 
-float3 backdrop(float2 p) {
+float3 backdrop(float2 p, float2 anchor) {
     if (solidPaper.a > .5) return solidPaper.rgb;
-    half4 sampleColor = scene.eval(p);
-    // Parts of a padded sample can fall outside the window at a display edge.
+    float4 sampleColor = scene.eval(p);
+    // A reflected ray can leave the part of the padded layer that Android
+    // rasterized. Extend the local colour into that gap without applying a
+    // second coat of colour to an already translucent source.
+    if (sampleColor.a < 1.0) {
+        float4 localColor = scene.eval(anchor);
+        if (localColor.a > sampleColor.a) {
+            sampleColor.rgb += localColor.rgb * (1.0 - sampleColor.a / localColor.a);
+            sampleColor.a = localColor.a;
+        }
+    }
     float3 base = float3(mix(.96, .086, dark));
     return sampleColor.rgb + base * (1.0 - sampleColor.a);
 }
@@ -255,12 +273,12 @@ half4 main(float2 p) {
     // center. Let that magnification meet the curved side continuously.
     float2 samplePoint = p - (.123 * focus * (1.0 - shoulder)) * center;
     float3 green = traceRay(n, 1.50, height, gap);
-    float3 transmitted = backdrop(samplePoint + green.xy);
+    float3 transmitted = backdrop(samplePoint + green.xy, p);
     if (shoulder > .04 && solidPaper.a < .5) {
         float3 red = traceRay(n, 1.485, height, gap);
         float3 blue = traceRay(n, 1.517, height, gap);
-        transmitted.r = backdrop(samplePoint + red.xy).r;
-        transmitted.b = backdrop(samplePoint + blue.xy).b;
+        transmitted.r = backdrop(samplePoint + red.xy, p).r;
+        transmitted.b = backdrop(samplePoint + blue.xy, p).b;
     }
     // Adapt the body to the sampled luminance so foreground glyphs retain contrast.
     float luminance = dot(transmitted, float3(.2126, .7152, .0722));
@@ -296,7 +314,7 @@ half4 main(float2 p) {
     float3 environment = mix(sky, transmitted, .52) + (.32 * keyLight + .29 * fillLight);
     if (reflected.z < 0.0) {
         float2 planeHit = reflected.xy * min(bevel * mix(2.5, 1.5, regular), (height + gap) / max(.08, -reflected.z));
-        environment = mix(environment, backdrop(p + planeHit), min(-reflected.z, .80));
+        environment = mix(environment, backdrop(p + planeHit, p), min(-reflected.z, .80));
     }
     float fresnel = .04 + .96 * pow(1.0 - n.z, 5.0);
     float reflection = fresnel + (1.0 - fresnel) * green.z;
@@ -307,12 +325,17 @@ half4 main(float2 p) {
     float keyFacing = dot(outward, axis);
     float fillFacing = dot(outward, -axis + .065 * float2(-axis.y, axis.x));
     float edgeLight = 1.12 * pow(max(keyFacing, 0.0), 7.5) + .99 * pow(max(fillFacing, 0.0), 20.0);
-    result *= 1.0 - .20 * rim * (1.0 - edgeLight) * mix(1.0, .25, regular);
+    // A narrow dark return just inside the highlight keeps the contour
+    // distinct even on white paper. Leave clear magnifying lenses unchanged.
+    float chrome = regular + menu;
+    float innerEdge = 4.0 * rim * (1.0 - rim);
+    result *= 1.0 - .20 * rim * (1.0 - edgeLight) * mix(1.0, .44, regular)
+        - .085 * chrome * innerEdge;
     float halo = .32 * growth * exp(-max(depth, 0.0) / (2.0 * pixel));
     float3 glint = float3(mix(.98, .88, max(-keyFacing, 0.0)));
-    float specular = min(1.0, rim * mix(1.0, .26, regular) + halo * mix(1.0, .10, regular)) * edgeLight;
+    float specular = min(1.0, rim * mix(1.0, .57, regular) + halo * mix(1.0, .20, regular)) * edgeLight;
     float scatteredLight = .13 * regular * rim * mix(1.0, luminance, dark);
-    result += (glint - result) * (specular + scatteredLight);
+    result += (glint - result) * min(1.0, specular + scatteredLight + .13 * menu * halo * edgeLight);
     // A face-up surface still catches the fixed environment light. The first
     // pose reading steers and strengthens that reflection on the same shoulder.
     float shoulderLight = regular * mix(.25, 1.0, min(length(tilt), 1.0)) * smoothstep(-.25, .75, keyFacing);

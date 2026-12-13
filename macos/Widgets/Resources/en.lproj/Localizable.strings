@@ -1,6 +1,11 @@
 "Week Timetable" = "Week Timetable";
 "Today's Classes" = "Today's Classes";
 "Next Class" = "Next Class";
+"Exam" = "Exam";
+"EX" = "EX";
+"In Progress" = "In Progress";
+"In Progress, %@" = "In Progress, %@";
+"Up Next" = "Up Next";
 "In Class" = "In Class";
 "In Class, %@" = "In Class, %@";
 "See all seven days of your active timetable." = "See all seven days of your active timetable.";
@@ -22,3 +27,5 @@
 "Computer Science" = "Computer Science";
 "Reading Seminar" = "Reading Seminar";
 "History" = "History";
+"Make-up" = "Make-up";
+"↪" = "↪";

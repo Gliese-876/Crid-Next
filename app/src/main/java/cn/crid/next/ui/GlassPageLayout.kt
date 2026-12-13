@@ -71,14 +71,14 @@ internal fun PageChrome(
         return
     }
     val listState = if (scrollingColumn == null) rememberLazyListState() else null
-    val list = if (background != null) rememberGlassBackdrop() else null
+    val list = if (background != null) rememberGlassBackdrop(crossWindow = false) else null
     val scene = if (background != null && list != null) rememberCombinedBackdrop(background, list) else null
     // At the start of the list its top padding leaves the header looking at the
     // plain page. Attach the effect only after content actually moves beneath it.
     val underHeader by remember(listState, scrollingColumn) {
         derivedStateOf { scrollingColumn?.canScrollBackward ?: (listState?.canScrollBackward == true) }
     }
-    val softened = if (underHeader && scene != null) rememberGlassBackdrop() else null
+    val softened = if (underHeader && scene != null) rememberGlassBackdrop(crossWindow = false) else null
     val opticalScene = if (softened != null && scene != null) rememberCombinedBackdrop(scene, softened) else background
     val windowDark = LocalLiquidGlassDark.current ?: false
     // A dark photo must be able to reverse the header's lighting even while the

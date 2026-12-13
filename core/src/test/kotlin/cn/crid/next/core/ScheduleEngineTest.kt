@@ -227,6 +227,38 @@ class ScheduleEngineTest {
         assertEquals(LocalTime.of(8, 45), occurrence.end)
     }
 
+    @Test fun `header and lesson holiday flags follow the same calendar and rest day policy`() {
+        val first = date("2026-09-07")
+        val outside = date("2026-09-01")
+        val calendar = HolidayCalendar(days = listOf(
+            HolidayDay(first.toString(), "Extra rest day", extraRest = true),
+            HolidayDay(first.toString(), "Duplicate", statutory = true),
+            HolidayDay(outside.toString(), "Holiday", statutory = true),
+        ))
+        for (enabled in listOf(false, true)) for (mode in MakeupMode.entries) {
+            val settings = Settings(holidaysEnabled = enabled, makeupMode = mode)
+            val schedule = ScheduleEngine.prepare(semester, plan(lesson()), settings, calendar)
+            assertEquals(enabled && mode != MakeupMode.OFF, schedule.isHoliday(first))
+            assertEquals(schedule.isHoliday(first), OccurrenceStatus.HOLIDAY in schedule.occurrences(first).single().statuses)
+            assertEquals(enabled, schedule.isHoliday(outside))
+            assertTrue(schedule.occurrences(outside).isEmpty())
+            assertFalse(schedule.isHoliday(first.plusDays(1)))
+        }
+    }
+
+    @Test fun `prepared weeks support unsorted sparse numbers beyond a machine word without mutating the lesson`() {
+        val first = date("2026-09-07")
+        val longTerm = semester.copy(startDate = first.toString(), endDate = first.plusWeeks(130).minusDays(1).toString(), weeks = 130)
+        val weeks = mutableListOf(130, 64, 1, 130, 3)
+        val source = plan(lesson(weeks))
+        val schedule = ScheduleEngine.prepare(longTerm, source, Settings(), HolidayCalendar())
+        for (week in 1..130) {
+            val day = first.plusWeeks(week - 1L)
+            assertEquals(week in weeks, schedule.occurrences(day).single().isActual)
+        }
+        assertEquals(listOf(130, 64, 1, 130, 3), weeks)
+    }
+
     @Test fun `prepared schedule skips invalid times and keeps period fallback`() {
         val fallback = lesson().copy(startTime = "invalid", endTime = "08:45:30")
         val invalid = Lesson(weeks = listOf(2), weekday = 1, startTime = "invalid", endTime = "09:30")

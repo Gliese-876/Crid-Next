@@ -1,5 +1,6 @@
 package cn.crid.next.core
 
+import cn.crid.next.core.importer.TimetableParser
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -20,6 +21,23 @@ class ExampleTimetableTest {
             Period(3, "10:00", "10:45"), Period(4, "10:55", "11:40"),
         ),
     )
+
+    @Test fun `the public exam example adds two dated exams without changing same named classes`() {
+        val file = sequenceOf(File(".."), File(".")).map { File(it, "examples/exams.html") }.first { it.isFile }
+        val exams = TimetableParser.parse(file.readBytes(), file.name)
+        assertTrue(exams.errors.joinToString(), exams.valid)
+        assertEquals(2, exams.courses.size)
+        val term = semester.copy(weeks = 18, endDate = "2027-01-10")
+        val original = ImportEngine.apply(AppState(semesters = listOf(term)), PlanCodec.decode(example),
+            term.id, null, ImportMode.NEW, "示例课表")
+        fun addExams(current: AppState) = ImportEngine.apply(current, exams, term.id, current.selectedPlanId,
+            ImportMode.MERGE, "示例课表")
+        val merged = addExams(original)
+        assertEquals(merged, addExams(merged))
+        val courses = requireNotNull(merged.plan).courses
+        assertEquals(original.plan!!.courses, courses.filterNot { it.isExam })
+        assertEquals(setOf("座位号：007", "座位号：016"), courses.filter { it.isExam }.map { it.lessons.single().note }.toSet())
+    }
 
     @Test fun `public example imports into a semester and exports without losing teaching details`() {
         val parsed = PlanCodec.decode(example)

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -52,6 +53,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
@@ -68,6 +70,39 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToInt
+
+@Composable
+internal fun MaterialSideNavigation(
+    destinations: List<Pair<String, String>>,
+    selectedRoute: String,
+    expanded: Boolean,
+    modifier: Modifier,
+    onNavigate: (String) -> Unit,
+) {
+    // A landscape window can be much shorter than the rail, especially with large text.
+    Column(
+        modifier.background(MaterialTheme.colorScheme.surfaceContainer)
+            .testTag("side_navigation")
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))
+            .selectableGroup()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = if (expanded) 12.dp else 4.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        destinations.forEach { (route, label) ->
+            val selected = selectedRoute == route
+            WideNavigationRailItem(
+                selected = selected,
+                railExpanded = expanded,
+                onClick = hapticClick { onNavigate(route) },
+                modifier = Modifier.fillMaxWidth().testTag("nav_$route"),
+                icon = { AppGlyph(route, LocalContentColor.current, filled = selected) },
+                label = { Text(label, maxLines = 2, textAlign = if (expanded) TextAlign.Start else TextAlign.Center) },
+            )
+        }
+    }
+}
 
 @Composable
 internal fun CridBottomNavigation(
@@ -87,27 +122,30 @@ internal fun CridBottomNavigation(
     var origin by remember { mutableStateOf(Offset.Zero) }
     val scheme = MaterialTheme.colorScheme
     if (backdrop == null) {
-        Box(modifier.fillMaxWidth().background(scheme.surface).testTag("bottom_navigation")
+        Box(modifier.fillMaxWidth().background(scheme.surfaceContainer).testTag("bottom_navigation")
             .onGloballyPositioned { origin = it.positionInRoot() }) {
+            // The single indicator follows a partially dragged page even before selection changes.
             if (routes.isNotEmpty() && routes.all { it in anchors }) {
                 Box(Modifier.align(AbsoluteAlignment.TopLeft).tabIndicatorOffset(64.dp, 32.dp) {
                     pagerCenter(routes, anchors, selectedRoute, pagePosition()) - origin
-                }.requiredSize(64.dp, 32.dp).background(scheme.primaryContainer, CircleShape).indicatorTag())
+                }.requiredSize(64.dp, 32.dp).background(scheme.secondaryContainer, CircleShape).indicatorTag())
             }
-            NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
+            ShortNavigationBar(containerColor = Color.Transparent) {
+                val colors = ShortNavigationBarItemDefaults.colors(selectedIndicatorColor = Color.Transparent)
                 destinations.forEach { (route, label) ->
-                    NavigationBarItem(
-                        selected = selectedRoute == route,
+                    val selected = selectedRoute == route
+                    ShortNavigationBarItem(
+                        selected = selected,
                         onClick = hapticClick { onNavigate(route) },
                         modifier = Modifier.testTag("nav_$route"),
                         icon = {
                             Box(Modifier.testTag("nav_icon_$route").tabAnchor(anchors, route)) {
-                                NavGlyph(route, LocalContentColor.current)
+                                AppGlyph(route, LocalContentColor.current, filled = selected)
                             }
                         },
-                        label = { Text(label, maxLines = 2, textAlign = TextAlign.Center) },
-                        colors = NavigationBarItemDefaults.colors(selectedIconColor = scheme.primary,
-                            unselectedIconColor = scheme.onSurfaceVariant, indicatorColor = Color.Transparent),
+                        label = { Text(label, maxLines = 2, textAlign = TextAlign.Center,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
+                        colors = colors,
                     )
                 }
             }
@@ -134,9 +172,15 @@ internal fun CridBottomNavigation(
     // A short split-screen window needs more room for the timetable itself.
     val shortWindow = configuration.screenHeightDp in 1 until 480
     val bottomGap = if (shortWindow) 10.dp else 16.dp
-    val verticalInset = if (shortWindow) 4.dp else 6.dp
     val itemHeight = if (shortWindow) 52.dp else 56.dp
-    val compactDiameter = if (shortWindow) 52.dp else 56.dp
+    val compactDiameter = itemHeight
+    // Split a single rounded pixel budget. Rounding each edge separately makes a 60 dp
+    // tray two pixels taller on some displays and shifts the content as it collapses.
+    val verticalSpace = with(LocalDensity.current) {
+        (if (shortWindow) 60.dp else 68.dp).roundToPx() - itemHeight.roundToPx()
+    }
+    val topInset = with(LocalDensity.current) { (verticalSpace / 2).toDp() }
+    val bottomInset = with(LocalDensity.current) { (verticalSpace - verticalSpace / 2).toDp() }
     // Give wrapped labels more room at accessibility text sizes.
     val sideInset = (windowWidth * (.06f / LocalDensity.current.fontScale.coerceAtLeast(1f))).coerceIn(8.dp, 26.dp)
     var expandedByTap by remember(minimized) { mutableStateOf(false) }
@@ -192,13 +236,13 @@ internal fun CridBottomNavigation(
     val needsLens by remember(lift, travelling, allowLift) { derivedStateOf { (allowLift && travelling) || lift() > .003f } }
     // Resting selection is ink on the tray. Only a lifted optic needs the actual page
     // beyond the rim and a recording of the tray underneath it.
-    val tray = if (needsLens && lensVisible) rememberGlassBackdrop() else null
+    val tray = if (needsLens && lensVisible) rememberGlassBackdrop(crossWindow = false) else null
     val underLens = if (tray != null) rememberCombinedBackdrop(backdrop, tray) else null
     // Once a moving lens carries ink, leave it on the same side of the row until its
     // entire optical pass has faded out. A second touch can interrupt that landing.
     var hasCarriedInk by remember(tray) { mutableStateOf(false) }
     SideEffect { if (tray != null && travelling) hasCarriedInk = true }
-    val glyphs = if (underLens != null && (travelling || hasCarriedInk)) rememberGlassBackdrop() else null
+    val glyphs = if (underLens != null && (travelling || hasCarriedInk)) rememberGlassBackdrop(crossWindow = false) else null
     val lensScene = if (underLens != null && glyphs != null) rememberCombinedBackdrop(underLens, glyphs) else underLens
 
     // A page drag owns its displacement immediately. Decay any remaining lead of an
@@ -230,7 +274,8 @@ internal fun CridBottomNavigation(
         .scrubTabs(routes, anchors, { origin }, scrub, { latestPage() }, motionEnabled,
             onPickup, tick, { route -> selectTab(route, true) }) { route, position, velocity ->
             scrub.settle(route, position, routes.indexOf(route), velocity, motionEnabled)
-            navigate(route)
+            // Dragging the lens back to its source is not a second tap.
+            if (route != currentSelection) navigate(route)
         })
     ) {
         // A stationary press keeps the ink above the lens; a pan refracts it from
@@ -255,7 +300,7 @@ internal fun CridBottomNavigation(
             val rowFrame = Modifier.fillMaxWidth().onSizeChanged { expandedHeight = it.height }.then(fade)
             Row((glyphs?.capture(rowFrame) ?: rowFrame)
                 .then(if (compact) Modifier.clearAndSetSemantics {} else Modifier.selectableGroup())
-                .padding(horizontal = 4.dp, vertical = verticalInset),
+                .padding(start = 4.dp, end = 4.dp, top = topInset, bottom = bottomInset),
                 verticalAlignment = Alignment.CenterVertically) {
                 destinations.forEach { (route, label) ->
                     val selected = route == selectedRoute
@@ -400,15 +445,16 @@ internal fun GlassSideNavigation(
     val scheme = MaterialTheme.colorScheme
     val tick = rememberGlassSelectionTick()
     val contrast = LocalGlassContrast.current >= .5f
-    val fill = if (dark) Color.White.copy(alpha = if (contrast) .24f else .14f)
-        else Color.Black.copy(alpha = if (contrast) .13f else .075f)
+    val fill = if (contrast) scheme.onSurface.copy(alpha = if (dark) .24f else .13f)
+        else scheme.primary.copy(alpha = if (dark) .19f else .11f)
     val scroll = rememberScrollState()
     var preview by remember(routes) { mutableIntStateOf(-1) }
     val scrub = Modifier.scrubGlassChoices(routes, {
         if (scroll.canScrollForward || scroll.canScrollBackward) emptyList()
         else routes.map { anchors[it]?.translate(-origin) ?: Rect.Zero }
     }, Orientation.Vertical,
-        onDrag = { _, _, index -> preview = index }, onEnd = { preview = -1 }, onCommit = { onNavigate(routes[it]) })
+        onDrag = { _, _, index -> preview = index }, onEnd = { preview = -1 },
+        onCommit = { if (routes[it] != selectedRoute) onNavigate(routes[it]) })
     Box(Modifier.fillMaxSize().verticalScroll(scroll)
         .onGloballyPositioned { origin = it.positionInRoot() }.then(scrub)) {
         val tab = anchors[selectedRoute]
@@ -418,15 +464,17 @@ internal fun GlassSideNavigation(
             Box(Modifier.align(AbsoluteAlignment.TopLeft).tabIndicatorOffset(width, height) {
                 pagerCenter(routes, anchors, selectedRoute, if (preview >= 0) preview.toFloat() else pagePosition()) - origin
             }.requiredSize(width, height).background(fill, CircleShape)
+                .then(if (contrast) Modifier.border(1.5.dp, scheme.onSurface, CircleShape) else Modifier)
                 .semantics { hideFromAccessibility() })
         }
         Column(Modifier.fillMaxWidth().selectableGroup()
-            .padding(horizontal = if (expanded) 12.dp else 4.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Spacer(Modifier.height(12.dp))
+            .padding(horizontal = if (expanded) 12.dp else 6.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
             destinations.forEach { (route, label) ->
                 val selected = route == selectedRoute
-                val color = if (selected) scheme.primary else scheme.onSurface
+                val icon = if (contrast) scheme.onSurface else scheme.primary
+                val color = if (selected) icon else scheme.onSurface
+                val weight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                 val frame = Modifier.fillMaxWidth().heightIn(min = 56.dp).tabAnchor(anchors, route)
                     .testTag("nav_$route").clip(CircleShape)
                     .selectable(selected, role = Role.Tab, onClick = { if (!selected) tick(); onNavigate(route) })
@@ -434,14 +482,14 @@ internal fun GlassSideNavigation(
                 if (expanded) {
                     Row(frame, verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NavGlyph(route, color)
-                        Text(label, color = color, maxLines = 2)
+                        NavGlyph(route, icon)
+                        Text(label, color = color, fontWeight = weight, maxLines = 2)
                     }
                 } else {
                     Column(frame, horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-                        NavGlyph(route, color)
-                        Text(label, color = color, style = MaterialTheme.typography.labelMedium,
+                        NavGlyph(route, icon)
+                        Text(label, color = color, fontWeight = weight, style = MaterialTheme.typography.labelMedium,
                             maxLines = 2, textAlign = TextAlign.Center)
                     }
                 }

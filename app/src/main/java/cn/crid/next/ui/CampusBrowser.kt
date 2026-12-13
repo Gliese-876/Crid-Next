@@ -31,6 +31,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewModelScope
+import cn.crid.next.core.ParseResult
 import cn.crid.next.data.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
@@ -126,7 +127,8 @@ internal class CampusBrowserViewModel : ViewModel() {
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CampusBrowser(initialUrl: String, text: UiText, onDownloaded: (Uri) -> Unit, onDismiss: () -> Unit, origin: ModalOrigin? = null) {
+internal fun CampusBrowser(initialUrl: String, text: UiText, onDownloaded: (Uri) -> Unit, onDismiss: () -> Unit,
+    origin: ModalOrigin? = null, onExams: ((ParseResult) -> Unit)? = null) {
     val context = LocalContext.current
     val downloads: CampusBrowserViewModel = viewModel(key = "campus-browser")
     val page = rememberSaveable(initialUrl, saver = CampusPageState.saver) { CampusPageState() }
@@ -138,6 +140,10 @@ internal fun CampusBrowser(initialUrl: String, text: UiText, onDownloaded: (Uri)
     var pageProgress by remember { mutableIntStateOf(0) }
     var pageFailed by remember { mutableStateOf(false) }
     var unsupportedLink by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
+    var examError by remember { mutableStateOf<String?>(null) }
+    val examScope = rememberCoroutineScope()
+    val previewExams by rememberUpdatedState(onExams)
     val downloadedCallback by rememberUpdatedState(onDownloaded)
     val close: () -> Unit = { downloads.cancel(); onDismiss() }
     DisposableEffect(page) {
@@ -168,6 +174,48 @@ internal fun CampusBrowser(initialUrl: String, text: UiText, onDownloaded: (Uri)
         MatchDialogSystemBars()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Scaffold(
+                bottomBar = {
+                    if (onExams != null && canReadExamPage("https://$host/") && !pageFailed) {
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                examError?.let {
+                                    Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.padding(bottom = 6.dp))
+                                }
+                                AppPrimaryButton(
+                                    modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().testTag("campus_read_exams"),
+                                    enabled = !reading && !downloads.busy && pageProgress == 100,
+                                    onClick = {
+                                        val view = page.view ?: return@AppPrimaryButton
+                                        reading = true
+                                        examError = null
+                                        examScope.launch {
+                                            try {
+                                                val result = readCampusExams(view)
+                                                if (page.view !== view || downloads.busy) return@launch
+                                                if (result == null || (result.courses.isEmpty() && result.unresolved.isEmpty() && result.errors.isEmpty())) {
+                                                    examError = text.t("请打开「考试安排表」，检索后再读取。", "Open the exam schedule and run the search first.", "請開啟「考試安排表」，檢索後再讀取。")
+                                                } else {
+                                                    motion.finish { downloads.cancel(); previewExams?.invoke(result) }
+                                                }
+                                            } catch (cancelled: CancellationException) {
+                                                throw cancelled
+                                            } catch (_: Exception) {
+                                                examError = text.t("读取失败，请重新检索或粘贴考试表。", "Try the search again or paste the exam table.", "讀取失敗，請重新檢索或貼上考試表。")
+                                            } finally {
+                                                reading = false
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    ActionLabel("calendar", if (reading) text.t("正在读取…", "Reading…", "正在讀取…")
+                                        else text.t("读取当前页考试", "Read exams on this page", "讀取目前頁面的考試"))
+                                }
+                            }
+                        }
+                    }
+                },
                 topBar = {
                     TopAppBar(title = {
                         Column {
@@ -255,6 +303,7 @@ internal fun CampusBrowser(initialUrl: String, text: UiText, onDownloaded: (Uri)
                                 }
                                 override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                                     if (url != null) currentPage.set(url)
+                                    examError = null
                                     pageFailed = false
                                     unsupportedLink = false
                                     host = url?.let { Uri.parse(it).host }.orEmpty()

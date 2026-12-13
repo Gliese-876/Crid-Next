@@ -7,6 +7,19 @@ class PlanCodecTest {
     private val course = Course(name = "高等数学", credits = "4", color = CourseColors.colorFor("高等数学"), extra = mapOf("考核" to "考试"), lessons = listOf(Lesson(weeks = listOf(1, 3, 5), weekday = 3, startPeriod = 1, endPeriod = 2, teacher = "陈老师", location = "主楼 101", note = "携带教材")))
     private val plan = Plan(semesterId = "private-semester-id", name = "我的课表", courses = listOf(course))
 
+    @Test fun normalizedTitlesAreRecomputedAfterAnEditAndNotSavedWithTheCourse() {
+        val original = course.copy(name = "  Ｍath  ")
+        val encoded = kotlinx.serialization.json.Json.encodeToString(Course.serializer(), original)
+        assertEquals("math", original.identityKey())
+        assertEquals("calculus", original.copy(name = "Calculus").identityKey())
+        assertEquals("EXAM:math", original.copy(isExam = true).identityKey())
+        assertEquals(encoded, kotlinx.serialization.json.Json.encodeToString(Course.serializer(), original))
+        assertFalse(encoded.contains("normalizedName"))
+        assertEquals("math", kotlinx.serialization.json.Json.decodeFromString(Course.serializer(), encoded).identityKey())
+        assertTrue(DataValidator.validateCourses(listOf(original.copy(isExam = true, name = "　")))
+            .any { it.contains("缺少课程名") })
+    }
+
     @Test fun `version one roundtrip retains all teaching and course information`() {
         val decoded = PlanCodec.decode(PlanCodec.encode(plan))
         assertTrue(decoded.valid)

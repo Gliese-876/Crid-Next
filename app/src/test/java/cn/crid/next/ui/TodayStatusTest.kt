@@ -12,6 +12,35 @@ class TodayStatusTest {
         weeks = 3, periods = emptyList())
     private val english = UiText(Language.EN)
 
+    @Test fun onlyActiveSubstitutionsUseTheMakeupBadgeAndAnExamKeepsItsOwnLabel() {
+        val regular = item("08:00", "09:00")
+        val makeup = regular.copy(statuses = setOf(OccurrenceStatus.MAKEUP))
+        assertNull(regular.badge)
+        assertEquals(EventBadgeKind.MAKEUP, makeup.badge)
+        assertNull(makeup.copy(statuses = makeup.statuses + OccurrenceStatus.OUT_OF_WEEK).badge)
+        assertNull(makeup.copy(statuses = makeup.statuses + OccurrenceStatus.HOLIDAY).badge)
+        assertEquals(EventBadgeKind.EXAM, makeup.copy(course = makeup.course.copy(isExam = true)).badge)
+    }
+
+    @Test fun anExamAndClassWithTheSameNameRemainSeparateAtTheSameTime() {
+        val regular = item("08:00", "10:00", named("Algebra"))
+        val exam = regular.copy(course = regular.course.copy(id = "exam", isExam = true))
+        val events = listOf(regular, exam)
+        val group = timetableGroups(events).single()
+        assertEquals(2, group.conflictCourseCount)
+        assertEquals(exam, group.representative)
+        val before = status(events, "07:59")
+        assertEquals(2, before.total)
+        assertEquals(1, before.examCount)
+        assertEquals(exam, before.next.first())
+        assertEquals("Next exam", before.nextLabel(english))
+        val during = status(events, "08:00")
+        assertEquals(listOf(exam, regular), during.current)
+        assertEquals("Exam in progress", during.title(english))
+        assertEquals("正在考試", during.title(UiText(Language.ZH_TW)))
+        assertEquals(TodayCoursePhase.FINISHED, status(events, "10:00").phase)
+    }
+
     @Test fun minuteAndLessonBoundariesKeepCurrentAndNextSeparate() {
         val classes = listOf(item("08:00", "08:45"), item("09:00", "09:45"))
         val before = status(classes, "07:59:59")
@@ -95,6 +124,22 @@ class TodayStatusTest {
         assertEquals(finished.next, empty.next)
     }
 
+    @Test fun followingDayIsLoadedOnceOnlyWhenTheCurrentDayNeedsIt() {
+        val last = item("09:00", "10:00")
+        val future = last.copy(date = date.plusDays(1))
+        var calls = 0
+        val agenda = DayAgenda(date, listOf(last)) { calls++; listOf(future) }
+        assertEquals(last, agenda.status(date, LocalTime.of(8, 59)).next.single())
+        assertTrue(agenda.status(date.plusDays(1), LocalTime.NOON).next.isEmpty())
+        assertEquals(last, agenda.status(date.minusDays(1), LocalTime.NOON).next.single())
+        assertEquals(0, calls)
+        val during = agenda.status(date, LocalTime.of(9, 0))
+        assertEquals(last, during.current.single())
+        assertEquals(future, during.next.single())
+        assertEquals(future, agenda.status(date, LocalTime.NOON).next.single())
+        assertEquals(1, calls)
+    }
+
     @Test fun followingDayFallbackCannotMaskAnEarlierClassToday() {
         val later = item("11:00", "12:00")
         val tomorrow = item("08:00", "09:00").copy(date = date.plusDays(1))
@@ -105,13 +150,13 @@ class TodayStatusTest {
 
     @Test fun otherDatePreviewsNeverPretendToBeLiveOrUseTodayCountdowns() {
         val classes = listOf(item("08:00", "09:00"), item("10:00", "11:00"))
-        val future = todayCourseStatus(classes, date, date.minusDays(1), LocalTime.of(8, 30))
+        val future = DayAgenda(date, classes).status(date.minusDays(1), LocalTime.of(8, 30))
         assertEquals(TodayCoursePhase.FUTURE_DAY, future.phase)
         assertTrue(future.current.isEmpty())
         assertEquals(classes.first(), future.next.single())
         assertNull(future.minutesToNext)
         assertEquals("First class", future.nextLabel(english))
-        val past = todayCourseStatus(classes, date, date.plusDays(1), LocalTime.of(8, 30))
+        val past = DayAgenda(date, classes).status(date.plusDays(1), LocalTime.of(8, 30))
         assertEquals(TodayCoursePhase.PAST_DAY, past.phase)
         assertTrue(past.current.isEmpty())
         assertTrue(past.next.isEmpty())
@@ -121,7 +166,7 @@ class TodayStatusTest {
             assertEquals(text.t("当天课程安排", "Classes on this day", "當天課程安排"), future.title(text))
             assertEquals(text.t("当天课程已结束", "Classes on this day have ended", "當天課程已結束"), past.title(text))
             listOf(date.minusDays(1), date.plusDays(1)).forEach { today ->
-                val emptyPreview = todayCourseStatus(emptyList(), date, today, LocalTime.of(8, 30))
+                val emptyPreview = DayAgenda(date, emptyList()).status(today, LocalTime.of(8, 30))
                 assertEquals(TodayCoursePhase.EMPTY, emptyPreview.phase)
                 assertEquals(text.t("这一天没有课程", "No classes on this day", "這一天沒有課程"), emptyPreview.title(text))
                 assertTrue(emptyPreview.current.isEmpty())
@@ -207,8 +252,12 @@ class TodayStatusTest {
         assertEquals("In 1 min", todayWaitLabel(1, english))
     }
 
+    private fun followingTeachingDay(app: AppState, calendar: HolidayCalendar, date: LocalDate) =
+        ScheduleEngine.prepare(requireNotNull(app.semester), requireNotNull(app.plan), app.settings, calendar)
+            .nextTeachingDayAfter(date)
+
     private fun status(items: List<Occurrence>, time: String, following: List<Occurrence> = emptyList()) =
-        todayCourseStatus(items, date, date, LocalTime.parse(time), following)
+        DayAgenda(date, items) { following }.status(date, LocalTime.parse(time))
 
     private fun item(start: String, end: String, course: Course = named("$start class")) =
         Occurrence(course, Lesson(date = date.toString(), startTime = start, endTime = end), date,

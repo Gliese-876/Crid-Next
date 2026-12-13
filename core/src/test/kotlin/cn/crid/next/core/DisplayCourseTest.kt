@@ -72,6 +72,14 @@ class DisplayCourseTest {
         assertEquals("Guest", card.occurrences.last().lesson.teacher)
     }
 
+    @Test fun aSingleCardOrdersWeeksWithoutChangingTheSourceAndUsesTheDateOfFixedLessons() {
+        val source = occurrences("2026-09-07").first().copy(lesson = first.copy(weeks = listOf(3, 1, 1)))
+        assertEquals(listOf(1, 3), displayCourses(listOf(source)).single().weeks)
+        assertEquals(listOf(3, 1, 1), source.lesson.weeks)
+        val fixed = source.copy(lesson = source.lesson.copy(date = "2026-09-07"))
+        assertEquals(listOf(1), displayCourses(listOf(fixed)).single().weeks)
+    }
+
     @Test fun noOccurrencesProduceNoCards() {
         assertTrue(displayCourses(emptyList()).isEmpty())
     }

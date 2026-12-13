@@ -20,6 +20,7 @@ import cn.crid.next.core.DataValidator
 import cn.crid.next.core.HolidayCalendar
 import cn.crid.next.core.Language
 import cn.crid.next.core.Lesson
+import cn.crid.next.core.OccurrenceStatus
 import cn.crid.next.core.Period
 import cn.crid.next.core.Plan
 import cn.crid.next.core.ScheduleEngine
@@ -121,6 +122,8 @@ class ReminderSchedulingInstrumentedTest {
         ReminderScheduler.schedule(context, state, calendar, now)
         val due = date.atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
         assertEquals(setOf(due), ReminderScheduler.registeredDues(context))
+        assertEquals(due, ReminderScheduler.status.value?.nextDue)
+        assertNull(ReminderScheduler.status.value?.firstFailure)
         val pending = requireNotNull(findPending(due))
         assertEquals(pending, ReminderScheduler.pending(context, due))
 
@@ -128,8 +131,31 @@ class ReminderSchedulingInstrumentedTest {
         replaceRepository(disabled)
         ReminderScheduler.schedule(context, disabled, calendar, now)
         assertTrue(ReminderScheduler.registeredDues(context).isEmpty())
+        assertNull(ReminderScheduler.status.value)
         assertNull("Disabling must remove the actual PendingIntent token", findPending(due))
         assertThrows(PendingIntent.CanceledException::class.java) { pending.send() }
+    }
+
+    @Test fun missedRetryPostsSameNameExamAndClassOnceEach() {
+        val fixture = currentReminder("same-name")
+        val plan = requireNotNull(fixture.state.plan)
+        val exam = fixture.course.copy(id = "exam-$fixtureId", isExam = true)
+        val together = fixture.state.copy(plans = listOf(plan.copy(courses = listOf(fixture.course, exam))))
+        replaceRepository(together)
+        synchronized(ReminderScheduler) {
+            ReminderDeviceStore.setRegistered(context, emptySet(), setOf(fixture.due))
+            ReminderScheduler.schedule(context, together, calendar)
+        }
+        await("Missing recovered class or exam notice") { testNotifications().size == 2 }
+        val titles = testNotifications().map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
+        assertEquals(setOf(fixture.course.name, "Exam · ${fixture.course.name}"), titles.toSet())
+        assertTrue(ReminderDeviceStore.retryDues(context).isEmpty())
+        assertEquals(2, ReminderDeviceStore.delivered(context).size)
+        cancelTestNotifications()
+        await("Notifications were not dismissed") { testNotifications().isEmpty() }
+        ReminderScheduler.deliver(context, fixture.due)
+        SystemClock.sleep(250)
+        assertTrue(testNotifications().isEmpty())
     }
 
     @Test fun missedRegisteredReminderCatchesUpAndDismissalDoesNotPermitRedelivery() {
@@ -256,6 +282,8 @@ class ReminderSchedulingInstrumentedTest {
         assertEquals(ReminderDelivery.CHANNEL, notification.channelId)
         assertEquals(Notification.CATEGORY_EVENT, notification.category)
         val lesson = fixture.course.lessons.single()
+        assertEquals(ReminderScheduler.showIntent(context, lesson.date), notification.contentIntent)
+        assertNotEquals(ReminderScheduler.showIntent(context), notification.contentIntent)
         val start = LocalDate.parse(requireNotNull(lesson.date)).atTime(LocalTime.parse(lesson.startTime))
             .atZone(zone).toInstant().toEpochMilli()
         assertEquals(start, notification.`when`)
@@ -319,6 +347,24 @@ class ReminderSchedulingInstrumentedTest {
         ReminderScheduler.restoreLocked(context)
         assertTrue(ReminderDeviceStore.snapshot(context).notices.isEmpty())
         assertTrue(ReminderScheduler.registeredDues(context).isEmpty())
+    }
+
+    @Test fun restoredMakeupReminderRetainsItsLabelAndDeliveryIdentity() {
+        val fixture = currentReminder("makeup")
+        replaceRepository(fixture.state)
+        val occurrence = ReminderPlanner.dueOccurrences(fixture.state, calendar, fixture.due, Instant.now(), zone).single()
+        val notice = ReminderNotice.from(fixture.state, occurrence.copy(statuses = setOf(OccurrenceStatus.MAKEUP)))
+        assertEquals(ReminderNotice.from(fixture.state, occurrence).id, notice.id)
+        synchronized(ReminderScheduler) {
+            ReminderDeviceStore.save(context, ReminderSnapshot(Language.EN, false, listOf(notice)))
+            assertTrue(ReminderDeviceStore.snapshot(context).notices.single().isMakeup)
+            ReminderScheduler.restoreLocked(context)
+        }
+        await("Missing restored make-up notification") { testNotifications().size == 1 }
+        val posted = testNotifications().single()
+        assertEquals("Make-up · ${fixture.course.name}", posted.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        ReminderScheduler.deliver(context, fixture.due)
+        assertEquals(setOf(notice.id), ReminderDeviceStore.delivered(context))
     }
 
     @Test fun lockedDeliverySharesHistoryWithUnlockedDeliveryAndMigratesOldRecords() {
@@ -408,7 +454,8 @@ class ReminderSchedulingInstrumentedTest {
         PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
 
     private fun testNotifications() = notifications.activeNotifications.filter {
-        it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.startsWith(TITLE_PREFIX) == true
+        val title = it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        title.startsWith(TITLE_PREFIX) || title.startsWith("Exam · $TITLE_PREFIX") || title.startsWith("Make-up · $TITLE_PREFIX")
     }
 
     private fun cancelTestNotifications() {

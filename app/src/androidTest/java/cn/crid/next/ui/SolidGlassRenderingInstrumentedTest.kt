@@ -72,17 +72,23 @@ class SolidGlassRenderingInstrumentedTest {
             val actual = image()
             var sum = 0L
             var worst = 0
+            var peak = ""
+            var outliers = 0
             for (y in 0 until expected.height) for (x in 0 until expected.width) {
                 val a = actual[x, y].toArgb()
                 val b = expected[x, y].toArgb()
                 for (shift in 0..16 step 8) {
                     val difference = abs(((a ushr shift) and 255) - ((b ushr shift) and 255))
                     sum += difference
-                    worst = maxOf(worst, difference)
+                    if (difference > 5) outliers++
+                    if (difference > worst) {
+                        worst = difference
+                        peak = "($x, $y), direct=${a.toUInt().toString(16)}, captured=${b.toUInt().toString(16)}"
+                    }
                 }
             }
             val mean = sum.toDouble() / (3 * expected.width * expected.height)
-            android.util.Log.i("SolidGlassTest", "Paper $index: mean=$mean, maximum=$worst/255")
+            android.util.Log.i("SolidGlassTest", "Paper $index: mean=$mean, maximum=$worst/255 at $peak, outliers=$outliers")
             assertTrue("Direct versus captured paper $index: mean=$mean, maximum=$worst", mean < .3 && worst <= 5)
         }
     }

@@ -72,6 +72,45 @@ class ImportEngineTest {
         assertEquals(0, conflicts(dated("2026-09-14", "09:45", "10:30"))) // Adjacent clock times do not overlap.
     }
 
+    @Test fun `a fixed Sunday checks the teaching week selected for the timetable`() {
+        val sunday = lesson.copy(weekday = 7, weeks = listOf(2))
+        val weekly = course.copy(lessons = listOf(sunday))
+        fun conflicts(date: String, startsSunday: Boolean): Int {
+            val fixed = course.copy(name = "Seminar", lessons = listOf(lesson.copy(date = date, weeks = emptyList())))
+            return ImportEngine.preview(ParseResult("课表", listOf(weekly, fixed)), semester, null,
+                ImportMode.NEW, weekStartsSunday = startsSunday).conflicts
+        }
+        assertEquals(1, conflicts("2026-09-13", true))
+        assertEquals(0, conflicts("2026-09-13", false))
+        assertEquals(0, conflicts("2026-09-20", true))
+        assertEquals(1, conflicts("2026-09-20", false))
+    }
+
+    @Test fun `overlap outside a partial semester week does not count as a conflict`() {
+        val partial = semester.copy(startDate = "2026-09-09", endDate = "2026-09-15", weeks = 1)
+        fun conflicts(weekday: Int, weeks: List<Int>): Int {
+            val sameHour = listOf(lesson.copy(weekday = weekday, weeks = weeks))
+            val parsed = ParseResult("课表", listOf(course.copy(lessons = sameHour), course.copy(name = "Physics", lessons = sameHour)))
+            val preview = ImportEngine.preview(parsed, partial, null, ImportMode.NEW)
+            assertTrue(preview.valid)
+            return preview.conflicts
+        }
+        assertEquals(0, conflicts(1, listOf(1)))
+        assertEquals(0, conflicts(3, listOf(2)))
+        assertEquals(1, conflicts(3, listOf(1)))
+        assertEquals(1, conflicts(1, listOf(1, 2)))
+    }
+
+    @Test fun `unrelated weekdays do not exhaust the conflict scan budget`() {
+        val classes = List(490) { index ->
+            course.copy(name = "Class $index", lessons = listOf(lesson.copy(weekday = index % 7 + 1)))
+        }
+        val preview = ImportEngine.preview(ParseResult("课表", classes), semester, null, ImportMode.NEW)
+        assertTrue(preview.valid)
+        assertEquals(7 * (70 * 69 / 2), preview.conflicts)
+        assertFalse(preview.warnings.any { it.contains("下限") })
+    }
+
     @Test fun `interleaved and duplicate week lists preserve exact conflict counting`() {
         val first = course.copy(lessons = listOf(lesson.copy(weeks = listOf(5, 1, 3, 3))))
         val second = course.copy(name = "Physics", lessons = listOf(lesson.copy(weeks = listOf(6, 4, 2, 2))))

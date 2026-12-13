@@ -185,7 +185,12 @@ class WidgetEmptyStateInstrumentedTest {
             course("monday", monday, "11:00", "12:00"), course("tuesday", monday.plusDays(1), "11:00", "12:00")))) }
         for ((id, date) in listOf(R.id.widget_day_0 to monday, R.id.widget_course_0 to monday,
             R.id.widget_day_1 to monday.plusDays(1), R.id.widget_course_1 to monday.plusDays(1))) {
-            touchAndExpect(scenario, root, "timetable", date, "week-child-$id") { center(it, id) }
+            touchAndExpect(scenario, root, "timetable", date, "week-child-$id") {
+                // Android 17 gives each collection row its own ID namespace. Locate the target
+                // inside the mounted row, then dispatch the pointer through the entire widget.
+                val row = requireNotNull(it.findViewById<ListView>(R.id.widget_list).getChildAt(0))
+                center(it, id, row)
+            }
         }
         touchAndExpect(scenario, root, "timetable", today, "week-outer-padding") { 4f to it.height / 2f }
         scenario.onActivity { unmount(root) }
@@ -297,8 +302,7 @@ class WidgetEmptyStateInstrumentedTest {
 
     private fun mount(activity: MainActivity, size: SizeF, weekly: Boolean, state: AppState): View {
         val root = inflate(views(size, weekly, state, renderContext = activity), size, activity)
-        val density = activity.resources.displayMetrics.density
-        activity.addContentView(root.parent as View, FrameLayout.LayoutParams((size.width * density).toInt(), (size.height * density).toInt()))
+        activity.addContentView(root.parent as View, root.widgetLayoutParams(size))
         measure(root, size)
         return root
     }
@@ -306,12 +310,7 @@ class WidgetEmptyStateInstrumentedTest {
     private fun unmount(root: View) { val host = root.parent as View; (host.parent as? ViewGroup)?.removeView(host) }
 
     private fun measure(root: View, size: SizeF) {
-        val density = root.resources.displayMetrics.density
-        val host = root.parent as View
-        val width = (size.width * density).toInt()
-        val height = (size.height * density).toInt()
-        host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        host.layout(0, 0, width, height)
+        (root.parent as View).measureWidgetHost(size)
     }
 
     private fun courseNames(root: View): List<String> {
@@ -327,9 +326,11 @@ class WidgetEmptyStateInstrumentedTest {
         (root as ViewGroup).offsetDescendantRectToMyCoords(child, it)
     }
 
-    private fun center(root: View, id: Int): Pair<Float, Float> = bounds(root, root.findViewById(id)).let {
-        assertTrue("Tap target $id has no area", it.width() > 0 && it.height() > 0)
-        it.exactCenterX() to it.exactCenterY()
+    private fun center(root: View, id: Int, container: View = root): Pair<Float, Float> {
+        val target = requireNotNull(container.findViewById<View>(id)) { "Missing tap target $id" }
+        val rect = bounds(root, target)
+        assertTrue("Tap target $id has no area", rect.width() > 0 && rect.height() > 0)
+        return rect.exactCenterX() to rect.exactCenterY()
     }
 
     private fun touchAndExpect(scenario: ActivityScenario<MainActivity>, root: View, route: String, date: LocalDate,

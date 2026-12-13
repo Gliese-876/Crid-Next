@@ -28,16 +28,19 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 
 internal enum class ReminderManufacturer {
-    XIAOMI, HUAWEI, HONOR, VIVO,
+    XIAOMI, HUAWEI, HONOR, VIVO, OPPO, ONEPLUS, REALME,
 }
 
 /** Match the manufacturer field, not model names or substrings from another brand. */
 internal fun reminderManufacturer(manufacturer: String): ReminderManufacturer? =
     when (manufacturer.trim().lowercase(Locale.ROOT)) {
-        "xiaomi", "redmi" -> ReminderManufacturer.XIAOMI
+        "xiaomi", "redmi", "poco" -> ReminderManufacturer.XIAOMI
         "huawei" -> ReminderManufacturer.HUAWEI
         "honor" -> ReminderManufacturer.HONOR
         "vivo", "iqoo" -> ReminderManufacturer.VIVO
+        "oppo" -> ReminderManufacturer.OPPO
+        "oneplus" -> ReminderManufacturer.ONEPLUS
+        "realme" -> ReminderManufacturer.REALME
         else -> null
     }
 
@@ -56,11 +59,15 @@ internal fun reminderManufacturerGuide(manufacturer: String, text: UiText): Remi
     val url: String
     when (brand) {
         ReminderManufacturer.XIAOMI -> {
-            title = text.t("小米 / Redmi 设备设置", "Xiaomi / Redmi settings", "小米 / Redmi 裝置設定")
+            title = text.t("小米 / Redmi / POCO 设备设置", "Xiaomi / Redmi / POCO settings", "小米 / Redmi / POCO 裝置設定")
             steps = listOf(text.t(
                 "设置 → 应用 → 权限 → 后台自启动，允许 Crid Next",
                 "Settings → Apps → Permissions → Background autostart, then allow Crid Next",
                 "設定 → 應用程式 → 權限 → 背景自動啟動，允許 Crid Next",
+            ), text.t(
+                "如果提醒仍会延迟，可在电池设置中找到 Crid Next，将省电策略改为「无限制」",
+                "If reminders still arrive late, open Battery, select Crid Next and choose No restrictions",
+                "如果提醒仍會延遲，可在電池設定中找到 Crid Next，將省電策略改為「無限制」",
             ))
             url = "https://www.mi.com/global/support/faq/details/KA-497677/"
         }
@@ -100,6 +107,36 @@ internal fun reminderManufacturerGuide(manufacturer: String, text: UiText): Remi
             )
             url = "https://kefu.vivo.com.cn/robot/imgmsgData/3dfcdb616d0542b4baa4e9ead6d75c5e/index_1.html"
         }
+        ReminderManufacturer.OPPO -> {
+            title = text.t("OPPO 设备设置", "OPPO settings", "OPPO 裝置設定")
+            steps = listOf(
+                text.t("在 Crid Next 的应用信息中，检查电池设置是否限制后台运行",
+                    "Open app info for Crid Next and check battery restrictions on background activity",
+                    "在 Crid Next 的應用程式資訊中，檢查電池設定是否限制背景執行"),
+                text.t("若只在低电量时延迟，请在「设置 → 电池」中检查省电模式是否自动开启",
+                    "If reminders arrive late only when the battery is low, check whether Power saving mode turns on automatically in Settings → Battery",
+                    "若只在低電量時延遲，請在「設定 → 電池」中檢查省電模式是否自動開啟"),
+            )
+            url = "https://support.oppo.com/cn/answer/?aid=SI2105920"
+        }
+        ReminderManufacturer.ONEPLUS -> {
+            title = text.t("一加设备设置", "OnePlus settings", "一加裝置設定")
+            steps = listOf(text.t(
+                "在「设置 → 电池」中查找应用耗电管理，选择 Crid Next，检查是否允许后台活动",
+                "In Settings → Battery, look for App battery management, select Crid Next and check Allow background activity",
+                "在「設定 → 電池」中尋找應用程式耗電管理，選擇 Crid Next，檢查是否允許背景活動",
+            ))
+            url = "https://service.oneplus.com/content/dam/support/user-manuals/common/OxygenOS_14.0_User_Manual.pdf#page=180"
+        }
+        ReminderManufacturer.REALME -> {
+            title = text.t("真我设备设置", "realme settings", "realme 裝置設定")
+            steps = listOf(text.t(
+                "设置 → 电池 → 应用耗电管理 → Crid Next，允许后台活动和自启动",
+                "Settings → Battery → App battery management → Crid Next, then allow background activity and auto launch",
+                "設定 → 電池 → 應用程式耗電管理 → Crid Next，允許背景活動和自動啟動",
+            ))
+            url = "https://www.realme.com/global/support/faq"
+        }
     }
     return ReminderManufacturerGuide(
         title = title,
@@ -112,7 +149,7 @@ internal fun reminderManufacturerGuide(manufacturer: String, text: UiText): Remi
 
 @Composable
 internal fun ReminderManufacturerHelp(text: UiText) {
-    val guide = reminderManufacturerGuide(Build.MANUFACTURER, text) ?: return
+    val guide = reminderManufacturerGuide(Build.BRAND, text) ?: reminderManufacturerGuide(Build.MANUFACTURER, text) ?: return
     val context = LocalContext.current
     var openFailed by remember(guide.officialHelpUrl) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("reminder_manufacturer_help"),

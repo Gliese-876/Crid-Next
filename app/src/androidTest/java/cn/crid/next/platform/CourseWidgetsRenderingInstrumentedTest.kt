@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Parcel
 import android.util.SizeF
@@ -16,6 +17,8 @@ import android.widget.ListView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
 import cn.crid.next.R
 import cn.crid.next.core.AppState
 import cn.crid.next.core.Course
@@ -23,9 +26,11 @@ import cn.crid.next.core.HolidayCalendar
 import cn.crid.next.core.HolidayDay
 import cn.crid.next.core.Language
 import cn.crid.next.core.Lesson
+import cn.crid.next.core.MakeupMode
 import cn.crid.next.core.Plan
 import cn.crid.next.core.Semester
 import cn.crid.next.core.Settings
+import cn.crid.next.ui.appColorScheme
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
@@ -297,11 +302,10 @@ class CourseWidgetsRenderingInstrumentedTest {
     }
 
     @Test fun widgetAndCourseTextKeepReadableInsetsAtSmallAndLargeSizes() = onMain {
-        val density = context.resources.displayMetrics.density
         for ((size, weekly) in listOf(square to false, SizeF(320f, 320f) to false, minimumWeek to true, weekSquare to true)) {
             val root = apply(views(size, weekly = weekly, state = state(everyDay = weekly)), size) as ViewGroup
             val surface = root.findViewById<ViewGroup>(R.id.widget_root)
-            val inset = (16 * density).toInt()
+            val inset = surface.widgetPixels(16f)
             assertEquals(inset, surface.paddingLeft)
             assertEquals(inset, surface.paddingTop)
             assertEquals(inset, surface.paddingRight)
@@ -315,9 +319,10 @@ class CourseWidgetsRenderingInstrumentedTest {
                 val text = body.findViewById<TextView>(R.id.widget_course_time)
                 val bounds = android.graphics.Rect(0, 0, text.width, text.height)
                 body.offsetDescendantRectToMyCoords(text, bounds)
-                val cardInset = (12 * density).toInt()
-                assertTrue(bounds.left >= cardInset && bounds.top >= (if (!weekly && size.height < 240f) 8 else 12) * density)
-                assertTrue(bounds.right <= body.width - cardInset)
+                val cardInset = body.widgetPixels(12f)
+                val topInset = body.widgetPixels(if (!weekly && size.height < 240f) 8f else 12f)
+                assertTrue("Time insets at $size: $bounds", bounds.left >= cardInset && bounds.top >= topInset)
+                assertTrue("Time right inset at $size: $bounds", bounds.right <= body.width - cardInset)
             }
         }
     }
@@ -416,6 +421,52 @@ class CourseWidgetsRenderingInstrumentedTest {
         }
     }
 
+    @Test fun aCompactMakeupCardStillShowsItsLabelAndNeverInheritsTheExamPattern() = onMain {
+        val original = state()
+        val source = today.minusDays(1)
+        val lesson = Lesson(weeks = listOf(4), weekday = source.dayOfWeek.value, startTime = "11:00", endTime = "12:00")
+        val plan = requireNotNull(original.plan).copy(courses = listOf(Course(name = "Math", lessons = listOf(lesson))))
+        val fixture = original.copy(plans = listOf(plan), settings = original.settings.copy(
+            holidaysEnabled = true, makeupMode = MakeupMode.ON))
+        val holidays = HolidayCalendar(days = listOf(HolidayDay(today.toString(), "Rest", workday = true,
+            teachingDate = source.toString())))
+        val root = apply(views(square, state = fixture, holidays = holidays), square)
+        val card = rows(root).single().findViewById<View>(R.id.widget_course_body)
+        val title = card.findViewById<TextView>(R.id.widget_course_name)
+        assertTrue(title.text.toString().trim().startsWith("Make-up"))
+        assertTrue(card.contentDescription.startsWith("Make-up class, Math"))
+        assertEquals(View.GONE, card.findViewById<View>(R.id.widget_exam_dots).visibility)
+        capture(root, "makeup-today")
+        views(square, state = original).reapply(context, root)
+        measure(root, square)
+        assertEquals("Next course", rows(root).single().findViewById<TextView>(R.id.widget_course_name).text.toString())
+    }
+
+    @Test fun sameNameExamAndClassRetainTheirLabelsAndDistinctPatternsWhenReapplied() = onMain {
+        val fixture = state()
+        val plan = requireNotNull(fixture.plan)
+        val course = plan.courses.first { it.id == "next" }.copy(name = "Topology")
+        val exam = course.copy(id = "exam", isExam = true,
+            lessons = listOf(course.lessons.single().copy(note = "座位号：999")))
+        val mixed = fixture.copy(plans = listOf(plan.copy(courses = listOf(course, exam))))
+        val root = apply(views(tall, state = mixed), tall)
+        val cards = rows(root).map { it.findViewById<View>(R.id.widget_course_body) }
+        assertEquals(2, cards.size)
+        val marked = cards.single { it.findViewById<View>(R.id.widget_exam_dots).visibility == View.VISIBLE }
+        assertTrue(marked.contentDescription.startsWith("Exam, Topology"))
+        assertFalse(marked.contentDescription.contains("999"))
+        val title = marked.findViewById<TextView>(R.id.widget_course_name).text
+        assertTrue(title.toString().trim().startsWith("Exam"))
+        assertTrue(title is android.text.Spanned &&
+            title.getSpans(0, title.length, android.text.style.BackgroundColorSpan::class.java).isNotEmpty())
+        val plain = cards.single { it !== marked }
+        assertEquals("Topology", plain.findViewById<TextView>(R.id.widget_course_name).text.toString())
+        capture(root, "exam-today")
+        views(tall, state = fixture, dark = true).reapply(context, root)
+        measure(root, tall)
+        assertTrue(rows(root).all { it.findViewById<View>(R.id.widget_exam_dots).visibility == View.GONE })
+    }
+
     @Test fun themeReapplyUpdatesBothTheWidgetSurfaceAndVisibleCourseText() = onMain {
         val root = apply(views(square, state = state()), square)
         val surface = root.findViewById<View>(R.id.widget_root)
@@ -425,6 +476,39 @@ class CourseWidgetsRenderingInstrumentedTest {
         measure(root, square)
         assertNotEquals(lightBackground, surface.backgroundTintList?.defaultColor)
         assertNotEquals(lightText, rows(root).single().findViewById<TextView>(R.id.widget_course_name).currentTextColor)
+    }
+
+    @Test fun reapplyingMaterialAndGlassKeepsTheDateReadableAndTheCurrentDayDistinct() = onMain {
+        val data = state(everyDay = true)
+        val root = apply(views(weekSquare, true, data), weekSquare)
+        val panel = root.findViewById<View>(R.id.widget_root)
+        for (dark in listOf(false, true)) {
+            val mode = if (dark) "dark" else "light"
+            val wallpaper = if (dark) Color.WHITE else Color.BLACK
+            fun render(glass: Boolean, percent: Int): Int {
+                val settings = data.settings.copy(liquidGlassEnabled = glass, liquidGlassTinted = percent > 0,
+                    liquidGlassTintPercent = percent.coerceAtLeast(1))
+                views(weekSquare, true, data.copy(settings = settings), dark).reapply(context, root)
+                measure(root, weekSquare)
+                val colors = appColorScheme(context, dark, glass)
+                val currentDay = weekGrid(root).getChildAt(2)
+                val selectedFill = requireNotNull(currentDay.backgroundTintList).defaultColor
+                assertEquals(colors.primaryContainer.toArgb(), selectedFill)
+                val date = currentDay.findViewById<TextView>(R.id.widget_day_number)
+                assertTrue(ColorUtils.calculateContrast(date.currentTextColor, selectedFill) >= 4.5)
+                val tint = requireNotNull(panel.backgroundTintList).defaultColor
+                if (!glass) assertEquals(colors.surfaceContainerLow.toArgb(), tint)
+                val heading = root.findViewById<TextView>(R.id.widget_title)
+                assertTrue(ColorUtils.calculateContrast(heading.currentTextColor, ColorUtils.compositeColors(tint, wallpaper)) >= 3)
+                if (percent == 0) capture(root, "week-${if (glass) "glass" else "material"}-$mode")
+                return Color.alpha(tint)
+            }
+            val clear = render(true, 0)
+            val tinted = render(true, 50)
+            if (clear < 255) assertTrue(tinted > clear)
+            assertEquals(255, render(true, 100))
+            assertEquals(255, render(false, 0))
+        }
     }
 
     @Test fun hostSizesAreDeduplicatedFiniteBoundedAndIncludeDistinctOrientations() {
@@ -541,15 +625,10 @@ class CourseWidgetsRenderingInstrumentedTest {
     }
 
     private fun measure(root: View, size: SizeF) {
-        val density = root.resources.displayMetrics.density
-        val width = (size.width * density).toInt()
-        val height = (size.height * density).toInt()
         val host = (root.parent as? AppWidgetHostView) ?: root
-        host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        host.layout(0, 0, width, height)
-        assertEquals(width, root.measuredWidth)
-        assertEquals(height, root.measuredHeight)
+        host.measureWidgetHost(size)
+        assertEquals(root.widgetPixels(size.width), root.measuredWidth)
+        assertEquals(root.widgetPixels(size.height), root.measuredHeight)
     }
 
     private fun visibleViewport(root: View): ViewGroup {

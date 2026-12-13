@@ -12,8 +12,8 @@ Avatar copyrights and any applicable personality, privacy or other rights belong
 
 | Account | Avatar source | Android drawable |
 | --- | --- | --- |
-| [Gliese-876](https://github.com/Gliese-876) | [GitHub avatar](https://avatars.githubusercontent.com/u/63009545?v=4&s=128) | [avatar_gliese_876.webp](../../app/src/main/res/drawable/avatar_gliese_876.webp) |
-| [Fangyuanz06](https://github.com/Fangyuanz06) | [GitHub avatar](https://avatars.githubusercontent.com/u/27119657?v=4&s=128) | [avatar_fangyuanz06.webp](../../app/src/main/res/drawable/avatar_fangyuanz06.webp) |
-| [ChiHuchen](https://github.com/ChiHuchen) | [GitHub avatar](https://avatars.githubusercontent.com/u/298964630?v=4&s=128) | [avatar_chihuchen.webp](../../app/src/main/res/drawable/avatar_chihuchen.webp) |
+| [Gliese-876](https://github.com/Gliese-876) | [GitHub avatar](https://avatars.githubusercontent.com/u/63009545?v=4&s=128) | [avatar_gliese_876.webp](../../app/src/main/res/drawable-nodpi/avatar_gliese_876.webp) |
+| [Fangyuanz06](https://github.com/Fangyuanz06) | [GitHub avatar](https://avatars.githubusercontent.com/u/27119657?v=4&s=128) | [avatar_fangyuanz06.webp](../../app/src/main/res/drawable-nodpi/avatar_fangyuanz06.webp) |
+| [ChiHuchen](https://github.com/ChiHuchen) | [GitHub avatar](https://avatars.githubusercontent.com/u/298964630?v=4&s=128) | [avatar_chihuchen.webp](../../app/src/main/res/drawable-nodpi/avatar_chihuchen.webp) |
 
 The local avatar files are Android drawables. README credits use linked text badges.

@@ -12,6 +12,7 @@ internal object ReminderDeviceStore {
     internal const val LEGACY_STORE = "course-reminder-registration-v2"
     private const val SNAPSHOT = "snapshot"
     private const val REGISTERED = "registered"
+    private const val RETRY = "retry"
     private const val DELIVERED = "delivered"
     private val json = Json { encodeDefaults = true }
     internal fun preferences(context: Context) = context.createDeviceProtectedStorageContext()
@@ -39,8 +40,12 @@ internal object ReminderDeviceStore {
     fun registered(context: Context): Set<Long> = preferences(context).getStringSet(REGISTERED, emptySet())
         .orEmpty().mapNotNull(String::toLongOrNull).toSet()
 
-    fun setRegistered(context: Context, dues: Set<Long>) {
-        preferences(context).edit().putStringSet(REGISTERED, dues.map(Long::toString).toSet()).commit()
+    fun retryDues(context: Context): Set<Long> = preferences(context).getStringSet(RETRY, emptySet())
+        .orEmpty().mapNotNull(String::toLongOrNull).toSet()
+
+    fun setRegistered(context: Context, dues: Set<Long>, retry: Set<Long>) {
+        preferences(context).edit().putStringSet(REGISTERED, dues.map(Long::toString).toSet())
+            .putStringSet(RETRY, retry.map(Long::toString).toSet()).commit()
     }
 
     fun delivered(context: Context): Set<String> = preferences(context).getStringSet(DELIVERED, emptySet()).orEmpty().toSet()

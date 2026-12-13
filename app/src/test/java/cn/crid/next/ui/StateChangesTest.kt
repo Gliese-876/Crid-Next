@@ -40,14 +40,16 @@ class StateChangesTest {
         val next = base.copy(settings = base.settings.copy(theme = ThemeMode.DARK))
         val result = applyStateChanges(base, next, live)
         assertEquals(live.plans, result.plans)
+        assertSame(live.plans, result.plans)
+        assertSame(live.semesters, result.semesters)
         assertEquals(added.id, result.selectedPlanId)
         assertEquals(ThemeMode.DARK, result.settings.theme)
     }
     @Test fun glassTintSurvivesConcurrentThemeAndScheduleEdits() {
-        val tinted = base.copy(settings = base.settings.copy(liquidGlassTinted = true))
+        val tinted = base.copy(settings = base.settings.copy(liquidGlassTinted = true, liquidGlassTintPercent = 73))
         val dark = base.copy(settings = base.settings.copy(theme = ThemeMode.DARK))
         val merged = applyStateChanges(base, tinted, dark)
-        assertEquals(dark.settings.copy(liquidGlassTinted = true), merged.settings)
+        assertEquals(dark.settings.copy(liquidGlassTinted = true, liquidGlassTintPercent = 73), merged.settings)
         val edited = base.copy(settings = base.settings.copy(weekStartsSunday = true))
         assertEquals(merged.settings.copy(weekStartsSunday = true), applyStateChanges(base, edited, merged).settings)
     }
@@ -79,6 +81,22 @@ class StateChangesTest {
         val result = applyStateChanges(base, AppState(), live)
         assertTrue(result.plans.isEmpty()); assertTrue(result.semesters.isEmpty())
         assertNull(result.selectedPlanId); assertNull(result.selectedSemesterId)
+    }
+    @Test fun renamingADeletedPlanCannotReplaceAConcurrentImport() {
+        val imported = plan.copy(id = "import", name = "Imported")
+        val current = base.copy(plans = listOf(imported), selectedPlanId = imported.id)
+        val edit = base.copy(plans = listOf(plan.copy(name = "Renamed")))
+        assertEquals(current, applyStateChanges(base, edit, current))
+    }
+
+    @Test fun plansAddedToTheSameTermKeepCommitOrderAndSelection() {
+        val first = plan.copy(id = "first")
+        val second = plan.copy(id = "second")
+        val current = base.copy(plans = listOf(plan, first), selectedPlanId = first.id)
+        val edit = base.copy(plans = listOf(plan, second), selectedPlanId = second.id)
+        val merged = applyStateChanges(base, edit, current)
+        assertEquals(listOf(plan, first, second), merged.plans)
+        assertEquals(second.id, merged.selectedPlanId)
     }
     @Test fun unsupportedSystemLocaleDoesNotOverrideExplicitLanguage() {
         val unsupported = Locale.FRENCH

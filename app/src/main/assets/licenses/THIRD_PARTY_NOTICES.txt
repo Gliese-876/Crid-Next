@@ -1,32 +1,13 @@
-Crid Next — third-party software
+Crid Next third-party notices
+=============================
 
-Except where otherwise stated, Crid Next's original source code, documentation
-and original assets are licensed under MIT to the extent its contributors have
-the right to grant that license. Third-party materials retain their own licenses
-and rights notices; the complete APK/AAB is not exclusively MIT-licensed.
-Scope and redistribution details: LICENSING.md in the source repository.
+The project MIT license covers original work that the contributors can license.
+The Android distribution also includes the software and assets below. Each
+component retains its own rights and license. See LICENSING.md in the source
+repository for the scope of the project license.
 
-GitHub and Gitee brand icon paths
-Simple Icons contributors — CC0 1.0 Universal for rights they can grant
-https://github.com/simple-icons/simple-icons/tree/98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d
-https://creativecommons.org/publicdomain/zero/1.0/
-Converted to Android vector drawables for the application's project links.
-CC0 does not grant trademark or patent rights or clear rights held by others.
-Brand names and marks remain subject to their respective holders' rights.
-The use of these marks does not imply endorsement by GitHub or Gitee.
-
-GitHub profile avatars
-Source accounts: Gliese-876, Fangyuanz06 and ChiHuchen.
-https://github.com/Gliese-876
-https://github.com/Fangyuanz06
-https://github.com/ChiHuchen
-Local copies identify the project authors and acknowledged contributors. Copyright and
-other applicable rights belong to their respective rightsholders, who are not
-necessarily the account holders. Public availability is not an MIT, CC0 or other
-open license. These images are excluded from Crid Next's MIT grant. The recorded
-sources do not establish additional open-license permission from the image
-rightsholders; reuse requires an applicable authorization or other legal basis.
-File and source records: docs/assets/ATTRIBUTION.md.
+Android libraries
+-----------------
 
 Kotlin, kotlinx-coroutines and kotlinx-serialization
 JetBrains and contributors — Apache License 2.0
@@ -71,9 +52,36 @@ Jonathan Hedley and contributors — MIT License
 https://jsoup.org/
 https://github.com/jhy/jsoup
 
-The full Apache-2.0, LGPL-2.1, jsoup MIT and CC0 texts follow this attribution index.
-Development-only test tools are not part of the production application.
+Brand icons and profile images
+-------------------------------
 
+GitHub and Gitee brand icon paths
+Simple Icons contributors — CC0 1.0 Universal for rights they can grant
+https://github.com/simple-icons/simple-icons/tree/98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d
+https://creativecommons.org/publicdomain/zero/1.0/
+Converted to Android vector drawables for the application's project links.
+CC0 does not grant trademark or patent rights or clear rights held by others.
+Brand names and marks remain subject to their respective holders' rights.
+The use of these marks does not imply endorsement by GitHub or Gitee.
+
+GitHub profile avatars
+Source accounts: Gliese-876, Fangyuanz06 and ChiHuchen.
+https://github.com/Gliese-876
+https://github.com/Fangyuanz06
+https://github.com/ChiHuchen
+Local copies identify the project authors and acknowledged contributors. Copyright and
+other applicable rights belong to their respective rightsholders, who are not
+necessarily the account holders. Public availability is not an MIT, CC0 or other
+open license. These images are excluded from Crid Next's MIT grant. The recorded
+sources do not establish additional open-license permission from the image
+rightsholders. Reuse requires authorization or another legal basis.
+File and source records: docs/assets/ATTRIBUTION.md.
+
+Full texts
+----------
+
+The Apache 2.0, LGPL 2.1, jsoup MIT and CC0 licenses follow. Development-only
+test tools are excluded from the production app.
 
 Apache-2.0.txt
 

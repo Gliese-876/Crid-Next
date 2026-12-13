@@ -1,60 +1,50 @@
-# Core computation benchmark
+# Measure timetable computation
 
-Use a Git checkout of the public repository with tag `v2.0.0` available. Install
-JDK 21 under `tools/local/jdk-21` and run a normal project build to populate the
-Gradle dependency cache, then run from the repository root with PowerShell 7:
+[Contributing](../../CONTRIBUTING.md) · [Device checks](../../docs/验证.md) · [Workloads](CoreBenchmark.kt) · [Windows runner](../performance.ps1)
 
-```powershell
-./tools/performance.ps1 -BaselineRef v2.0.0 -OutputDirectory artifacts/performance-v2.0.0
-```
+Use this benchmark to compare scheduling, card creation, import previews and reminder planning on a desktop Java virtual machine (JVM). Measure scrolling, cold starts and process memory on the target device.
 
-The script uses that local JDK and the cached Kotlin 2.3.0 compiler. It exports
-the selected baseline from Git, copies the current working-tree sources, and
-compiles both in separate artifact directories without running Gradle. The JDK
-and dependency cache are local prerequisites, not files included in the source
-archive. Nothing is read from `.env`.
+## Choose a compatible baseline
 
-The script's default `d2b0fe3` belongs to the private development history used for
-the 2026-10-02 measurements. The public history starts at `v2.0.0`, so explicitly
-pass `-BaselineRef v2.0.0` or another compatible public commit. A downloaded source
-ZIP alone has no Git history from which to export a baseline.
+Start with the public commit [`1102ab9`](https://github.com/Gliese-876/Crid-Next/commit/1102ab9f7df3f27fcb66a9a2127b8e2e6b3162e4) for changes based on the exam-aware model. The script’s default, `d2b0fe3`, belongs to the private development history. A source ZIP lacks the Git objects needed to export a baseline.
 
-For a quick behavioral comparison without timing:
+The script runs on Windows with PowerShell 7. Install Java Development Kit 21 at `tools/local/jdk-21` so the runner can find `bin/java.exe`. Run a [normal Android build](../../docs/REBUILDING.md) first to populate the Gradle cache under `%USERPROFILE%\.gradle`. The runner reads exact dependency versions from that cache, including the Kotlin 2.3.0 compiler.
+
+## Check behavior before timing
+
+From the repository root, use separate output folders for the regular workloads and the two single-day probes. The runner compiles the baseline from Git and the current sources from your working directory, including uncommitted changes.
 
 ```powershell
-./tools/performance.ps1 -BaselineRef v2.0.0 -VerifyOnly -OutputDirectory artifacts/performance-v2.0.0
+./tools/performance.ps1 -BaselineRef 1102ab9 -VerifyOnly -OutputDirectory artifacts/check-core
+./tools/performance.ps1 -BaselineRef 1102ab9 -VerifyOnly -SingleDayProbe -OutputDirectory artifacts/check-day
 ```
 
-An additional probe compares the single-day public entry point on the dense fixture and its out-of-semester early return:
+The regular run compares five SHA-256 digests, including a fixed-seed set of 128 card projections. The second run checks a dense day and a date outside the semester. A mismatch stops the comparison. Inspect the two fork logs before interpreting any timings.
+
+For example, comparing `v2.1.0` with `1102ab9` changes the `import_merge_conflicts` digest because the benchmark hashes the text of the entire preview. The newer model includes `isExam=false` even for ordinary courses. A separate check that excluded this field reproduced the older digest for the fixture. Keep the original check intact and choose a baseline with the same model for timing.
+
+## Record a measurement
+
+Close CPU-intensive tasks and keep the power mode unchanged. Use fresh directories so earlier runs remain available.
 
 ```powershell
-./tools/performance.ps1 -BaselineRef v2.0.0 -SingleDayProbe -OutputDirectory artifacts/performance-v2.0.0/single-day
+./tools/performance.ps1 -BaselineRef 1102ab9 -Forks 3 -Warmups 8 -Samples 9 -OutputDirectory artifacts/measure-core
+./tools/performance.ps1 -BaselineRef 1102ab9 -SingleDayProbe -OutputDirectory artifacts/measure-day
 ```
 
-The single-day probe uses at least 100 warm-up operations and batches of up to 256 operations. The shorter early-return probe uses at least 10,000 warm-up operations and permits batches of up to 1,000,000 operations. `-VerifyOnly` can also be combined with `-SingleDayProbe`.
-
-Four timed workloads use deterministic, validator-approved fixtures:
-
-| Workload | One operation |
+| Workload | What one operation covers |
 | --- | --- |
-| Schedule | Resolve all 112 semester dates for 500 courses / 3,000 lessons; current prepares one index per batch, and index construction is included. |
-| Display | Project 112 days of occurrences for 120 courses / 720 lessons into display cards; occurrence calculation is excluded. |
-| Import | Preview a merge of 180 courses plus duplicate/new arrangements, including conflict detection and warnings. |
-| Reminders | Build the complete reminder snapshot with 120 courses and the existing 64-alarm cap. |
+| Schedule | Resolve 112 days for 500 courses and 3,000 lessons. Index construction is included. |
+| Display | Turn 112 days of precomputed occurrences into cards for 120 courses. |
+| Import | Preview a merge involving 180 courses, including duplicate detection, time conflicts and warnings. |
+| Reminders | Build a snapshot for 120 courses, with up to 64 distinct alarm times. |
+| Single-day probes | Resolve one day of the dense timetable or return early outside the semester. |
 
-The schedule adapters deliberately differ: the baseline calls the single-date
-entry point for each date, while the current variant prepares one shared index
-for the batch. This preserves the method used for the original optimization
-experiment. Even when both variants use `v2.0.0` code, their schedule timings can
-differ because of this calling pattern; that difference is not a measured
-improvement between releases.
+**The scheduling comparison uses different calling patterns.** The baseline calls the public daily entry point for each date. The current adapter prepares an index once and reuses it for the entire batch. Even with identical code on both sides, that difference can change the timing. To attribute a change to a particular commit, compare like-for-like callers or use the single-day probe for that path.
 
-Each JVM first checks full output SHA-256 digests (including ordering, representatives, source lessons, warnings, and reminder content). An additional fixed-seed comparison covers 128 randomized card-projection cases. A mismatch aborts the run.
+## Read the output
 
-Default timing uses three independent JVM forks per version, eight warm-up operations per workload, and nine measured samples per fork. Each sample batches operations toward 100 ms (1–64 operations), while reported times are per operation. Version ordering alternates across forks. Both versions use `-Xms512m -Xmx1536m -XX:+UseSerialGC`; a volatile result sink prevents dead-code elimination. Close builds and other CPU-heavy tasks during measurement.
-
-Each sample also records the current thread's allocated bytes through HotSpot `ThreadMXBean`. This captures temporary allocation volume per operation, not retained heap or peak memory. Unsupported runtimes report `-1`.
-
-Artifacts include all raw samples, per-fork logs, source hashes, exported source snapshots, compiler arguments, environment details, verified output digests, and median summaries. `-OutputDirectory`, `-BaselineRef`, `-Forks`, `-Warmups`, and `-Samples` can customize a run. Artifact files are ignored by Git; the benchmark and fixtures remain version controlled.
-
-These measurements describe desktop JVM computation on deterministic dense inputs. They do not measure Android frame times, animations, device startup, battery consumption, or end-user latency. Compare release-device traces separately when investigating rendering or device-specific performance.
+- `metadata.json` identifies the environment and options. `source-hashes.json` records each source file, including the generated adapters. Check these files when reproducing a result.
+- Compare `verified-output-digests.json` with the per-process logs. The runner writes `samples.csv` and `summary.json` only for timed runs.
+- The summary reports median time and allocated bytes per operation. The default run alternates version order across three fresh processes per variant. Each process warms up before taking nine samples. The short probes use extra warm-ups and larger batches.
+- Allocations count temporary bytes on the measuring thread. A value of `-1` means the runtime could not supply the counter. Use device profiling to measure memory retained after an interaction.

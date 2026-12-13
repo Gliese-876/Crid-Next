@@ -1,19 +1,25 @@
-# Image attribution
+# Image sources and rights
 
-The theme chooser uses two original illustrations of a weekly calendar, one in clear glass and one in cut paper. [Liquid Glass artwork](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) · [Material Design Expressive artwork](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp)
+[Licensing scope](../../LICENSING.md) · [Documentation](../README.md)
 
-The Android GitHub and Gitee icon paths are from [Simple Icons](https://github.com/simple-icons/simple-icons/tree/98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d), whose [CC0 1.0 Universal text](../../third_party/licenses/CC0-1.0.txt) applies to the copyright and related rights its affirmers can grant. The Android VectorDrawables convert those paths. CC0 does not grant trademark rights. The platforms' names and marks remain subject to their respective holders' rights; their use here does not imply endorsement.
+## Project artwork and screenshots
 
-README download, source and contributor links use hosted [Shields.io badges](https://shields.io/badges/static-badge), wrapped in standard Markdown links.
+The Android theme chooser uses original illustrations of a calendar rendered as [glass](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) and [cut paper](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp).
 
-The following GitHub avatars identify the project authors and acknowledged contributors. They were retrieved on 2026-10-06 and are stored locally so the app's credits work offline. The lossless WebP copies retain the supplied image pixels. These records identify the source accounts, not the copyright owners of the underlying artwork.
+The [Material](week-material.png) and [Liquid Glass](week-glass.png) screenshots show the Android development build with fictional classes and exams. The [Mac screenshot](week-macos.png) shows an isolated timetable with a holiday, a fixed exam and a make-up class. All three screenshots use synthetic data. For replacements, check the status bar, visible account names and class details before committing the image.
 
-Avatar copyrights and any applicable personality, privacy or other rights belong to their respective rightsholders. Public availability and use as a GitHub avatar do not establish an MIT, CC0 or other open license. These images are excluded from Crid Next's MIT grant, and the source records below contain no additional open-license permission from the image rightsholders. Reuse or redistribution requires an applicable authorization or other legal basis. See [Licensing scope](../../LICENSING.md).
+## Brand icons
 
-| Account | Avatar source | Android drawable |
+The GitHub and Gitee paths were converted to Android vector drawables from [Simple Icons at revision 98820a4](https://github.com/simple-icons/simple-icons/tree/98820a4dc8c363ca72fa2c0d294ea4a0a9bba75d). [CC0 1.0](../../third_party/licenses/CC0-1.0.txt) covers rights its affirmers can grant. It does not grant trademark or patent rights. A link to a platform does not imply endorsement.
+
+## Profile images
+
+The Android credits use local WebP copies of the following avatars, retrieved on 2026-10-06. Each account identifies the source of a file. The account holder may differ from the copyright owner.
+
+| Account | Source | Local file |
 | --- | --- | --- |
 | [Gliese-876](https://github.com/Gliese-876) | [GitHub avatar](https://avatars.githubusercontent.com/u/63009545?v=4&s=128) | [avatar_gliese_876.webp](../../app/src/main/res/drawable-nodpi/avatar_gliese_876.webp) |
 | [Fangyuanz06](https://github.com/Fangyuanz06) | [GitHub avatar](https://avatars.githubusercontent.com/u/27119657?v=4&s=128) | [avatar_fangyuanz06.webp](../../app/src/main/res/drawable-nodpi/avatar_fangyuanz06.webp) |
 | [ChiHuchen](https://github.com/ChiHuchen) | [GitHub avatar](https://avatars.githubusercontent.com/u/298964630?v=4&s=128) | [avatar_chihuchen.webp](../../app/src/main/res/drawable-nodpi/avatar_chihuchen.webp) |
 
-The local avatar files are Android drawables. README credits use linked text badges.
+The project’s MIT license excludes these images. The records above do not establish an open license for the underlying works. Reuse or redistribution requires appropriate permission or another applicable legal basis, including consideration of privacy and personality rights.

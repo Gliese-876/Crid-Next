@@ -261,3 +261,5 @@
 "Dates from Calendar" = "日历补充的安排";
 "Follow %@" = "按 %@ 的课表上课";
 "Your current settings exclude make-up classes." = "当前调休设置不安排补课。";
+"In Class" = "正在上课";
+"Exam in Progress" = "正在考试";

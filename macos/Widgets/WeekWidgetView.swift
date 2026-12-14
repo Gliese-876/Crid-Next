@@ -31,23 +31,38 @@ struct WeekWidgetView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        // The days are chronological. Look only at the current day, and give
+        // the time and room the full second line even when both badges show.
+        let active = week.days.last(where: { $0.date <= now })?.activeClass(at: now)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(verbatim: week.name)
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                if let start = week.days.first?.date, let end = week.days.last?.date {
-                    let format = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day()
-                    Text(verbatim: (start..<end).formatted(format))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let active {
+                    WidgetBadge(title: active.isExam ? "In Progress" : "In Class")
+                        .fixedSize()
+                }
+                if let number = week.number {
+                    WidgetBadge(title: "Week \(number)")
+                        .fixedSize()
                 }
             }
-            Spacer(minLength: 0)
-            if let number = week.number {
-                WidgetBadge(title: "Week \(number)")
-                    .fixedSize()
+            if let active {
+                let room = active.location.isEmpty ? "" : " · \(active.location)"
+                Text(verbatim: "\(active.timeRange) · \(active.name)\(room)")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .minimumScaleFactor(0.85)
+                    .privacySensitive()
+            } else if let start = week.days.first?.date, let end = week.days.last?.date {
+                let format = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day()
+                Text(verbatim: (start..<end).formatted(format))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -103,20 +118,20 @@ private struct WeekDayView: View {
             if day.classCount == 0 {
                 Text(day.holiday == nil ? LocalizedStringKey("—") : LocalizedStringKey("Day Off"))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .padding(.top, layout.dayRows ? 0 : 6)
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
                     .frame(maxWidth: .infinity, alignment: layout.dayRows ? .leading : .center)
                     .accessibilityLabel(day.holiday.map { Text($0.name) } ?? Text("No classes"))
             } else {
-                let shown = day.classCount > layout.capacity ? layout.capacity - 1 : layout.capacity
+                let shown = day.classCount > layout.capacity ? max(1, layout.capacity - 1) : layout.capacity
                 let visible = isToday ? day.visibleClasses(maximum: shown, at: now) : Array(day.classes.prefix(shown))
                 ForEach(visible) { lesson in
                     classCard(lesson, isInClass: lesson.isInClass(at: now))
                 }
                 let remaining = day.classCount - visible.count
-                if remaining > 0 {
+                if remaining > 0 && shown < layout.capacity {
                     Text("+\(remaining)")
                         .font(.system(size: 10, weight: .semibold))
                         .frame(maxWidth: .infinity)

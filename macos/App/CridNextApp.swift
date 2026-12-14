@@ -10,6 +10,7 @@ struct CridNextApp: App {
     var body: some Scene {
         Window("Crid Next", id: "timetable") {
             TimetableWindow(library: library)
+                .modifier(AppMotionPolicy())
                 .frame(minWidth: 920, minHeight: 530)
         }
         .defaultSize(width: 1120, height: 760)
@@ -41,6 +42,7 @@ struct CridNextApp: App {
         }
         Settings {
             AppSettingsEditor(library: library)
+                .modifier(AppMotionPolicy())
         }
     }
 }
@@ -202,7 +204,8 @@ private struct TimetableWindow: View {
                 }
             case .course(let position):
                 if let timetable = library.active {
-                    CourseEditor(in: timetable, at: position, save: library.saveCourse, remove: library.removeCourse)
+                    CourseEditor(in: timetable, at: position, activity: library.activity,
+                                 save: library.saveCourse, remove: library.removeCourse)
                 }
             case .allCourses:
                 CourseList(library: library)
@@ -223,6 +226,11 @@ private struct TimetableWindow: View {
             }
         }
         .task { library.checkHolidays() }
+        .task(id: library.activity.instant) { await library.waitForScheduleChange() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in library.refreshDay() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            library.refreshDay()
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in library.refreshDay() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in library.refreshDay() }
         .onChange(of: phase) {
@@ -317,5 +325,20 @@ private struct TimetableWindow: View {
     private var exportFilename: String {
         let name = library.active?.plan.name ?? "Crid Next"
         return String(name.replacingOccurrences(of: "/", with: "-").prefix(80))
+    }
+}
+
+/// Standard controls keep their platform transitions. Suppress implicit
+/// movement throughout the window, including content presented in sheets.
+private struct AppMotionPolicy: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.transaction { transaction in
+            if reduceMotion {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
     }
 }

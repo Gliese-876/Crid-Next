@@ -17,7 +17,7 @@ let package = Package(
             exclude: [
                 "App", "Configuration", "CridNext.xcodeproj", "scripts", "README.md",
                 "Widgets/AgendaWidgetViews.swift", "Widgets/CridNextWidgets.swift",
-                "Widgets/WeekWidgetView.swift", "Widgets/Resources"
+                "Widgets/WeekWidgetView.swift", "Widgets/Resources", "Widgets/CridNextWidget.icns"
             ] + buildDirectories,
             sources: ["Shared", "Import", "Paging", "Tests", "Widgets/ScheduleWidgetTimeline.swift"]
         )

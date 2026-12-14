@@ -1,3 +1,4 @@
+// Adapted from Fangyuanz06’s macOS paging work in Crid Next #3.
 import AppKit
 import SwiftUI
 
@@ -16,6 +17,7 @@ struct WeekTrackpadInput: NSViewRepresentable {
 
     static func dismantleNSView(_ view: CaptureView, coordinator: Void) {
         view.stopMonitoring()
+        view.receive = nil
     }
 
     final class CaptureView: NSView {
@@ -28,17 +30,20 @@ struct WeekTrackpadInput: NSViewRepresentable {
             guard window != nil else { return }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, let window, window.attachedSheet == nil else { return event }
-                let location: NSPoint
-                if event.window === window {
-                    location = event.locationInWindow
-                } else if event.window == nil, window.isKeyWindow {
-                    location = window.convertPoint(fromScreen: event.locationInWindow)
-                } else {
-                    return event
+                guard event.window === window || (event.window == nil && window.isKeyWindow) else { return event }
+
+                var sample = WeekSwipeGesture.Event(scroll: event)
+                if sample.phase == .began {
+                    sample.firstSampleInterval = window.screen?.minimumRefreshInterval
                 }
 
-                let sample = WeekSwipeGesture.Event(scroll: event)
-                let inside = bounds.contains(convert(location, from: nil))
+                // Once contact starts, the gesture keeps its owner even outside the board.
+                var inside = false
+                if sample.phase == .began || sample.phase == .wheel {
+                    let location = event.window == nil ? window.convertPoint(fromScreen: event.locationInWindow)
+                                                       : event.locationInWindow
+                    inside = bounds.contains(convert(location, from: nil))
+                }
                 return receive?(sample, bounds.width, inside) == true ? nil : event
             }
         }

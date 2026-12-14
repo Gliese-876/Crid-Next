@@ -1,0 +1,56 @@
+#!/bin/bash
+# Compile the window with only temporary storage. Run from a Mac desktop with Xcode.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work="$(mktemp -d "${TMPDIR:-/tmp}/crid-window.XXXXXXXX")"
+trap 'rm -rf "$work"' EXIT
+app="$work/WindowJourney.app/Contents"
+src="$work/Sources"
+mkdir -p "$app/MacOS" "$src"
+cp App/*.swift Shared/*.swift "$src/"
+plist="$app/Info.plist"
+plutil -create xml1 "$plist"
+plutil -insert CFBundleIdentifier -string cn.crid.next.windowTests "$plist"
+plutil -insert CFBundleExecutable -string WindowJourney "$plist"
+plutil -insert CFBundlePackageType -string APPL "$plist"
+plutil -insert LSUIElement -bool true "$plist"
+
+# Do not compile any reader for app data, shared containers or personal calendars.
+sed -i '' -e '/^    static func forApp()/,/^    }/d' -e '/^    static func loadActive()/,/^    }/d' \
+    -e '/^    private static func sharedStorage()/,/^    }/d' \
+    -e '/^    private static var localWidgetSnapshotURL:/,/^    }/c\
+    private static var localWidgetSnapshotURL: URL? { WindowJourney.snapshot }
+' "$src/TimetableStorage.swift"
+sed '/^struct ScheduleWidgetTimeline:/,/^}/d' Widgets/ScheduleWidgetTimeline.swift > "$src/WidgetSchedule.swift"
+sed -i '' -e '/^import EventKit/d' -e '/^    static var authorized:/,$d' "$src/HolidayUpdate.swift"
+cat >> "$src/HolidayUpdate.swift" <<'SWIFT'
+    static let authorized = false
+    static func requestAccess() async -> Bool { false }
+}
+SWIFT
+sed -i '' -e 's/TimetableStorage.forApp()/WindowJourney.isolatedStore()/g' \
+    -e 's/WidgetCenter.shared.reloadAllTimelines()/()/g' \
+    -e '/^    func checkHolidays(/,/^    }/c\
+    func checkHolidays(manual: Bool = false, ignoreAge: Bool = false) {}
+' -e 's/at instant: Date = .now/at instant: Date = WindowJourney.now/' \
+    -e 's/let now = Date()/let now = WindowJourney.now/g' "$src/TimetableLibrary.swift"
+sed -i '' 's/\.accessibilityReduceMotion/.journeyReduceMotion/g' "$src/WeekSheet.swift" "$src/CridNextApp.swift"
+sed -i '' -e '/private var library = TimetableLibrary()/a\
+    @State private var journey = WindowJourney()
+' -e '/\.frame(minWidth: 920,/a\
+                .environment(\\.journeyReduceMotion, journey.reduced)\
+                .task { await journey.run(library) }
+' -e '/^        \.defaultSize/i\
+        .defaultLaunchBehavior(.presented)
+' "$src/CridNextApp.swift"
+grep -q 'await journey.run(library)' "$src/CridNextApp.swift"
+cp scripts/WindowJourney.swift "$src"
+if grep -Eq 'forApp\(|loadActive\(|containerURL|applicationSupportDirectory|WidgetCenter\.shared|EKEventStore' "$src"/*.swift; then
+    echo 'Test isolation failed. Check storage and calendar dependencies.' >&2
+    exit 1
+fi
+xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos26.0" \
+    -module-cache-path "$work/Modules" -module-name WindowJourney Import/*.swift Paging/*.swift \
+    "$src"/*.swift -o "$app/MacOS/WindowJourney"
+codesign -s - "$work/WindowJourney.app"
+"$app/MacOS/WindowJourney" -AppleLanguages '(en)'

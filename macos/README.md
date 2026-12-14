@@ -27,7 +27,8 @@ open "macos/build/local/Crid Next.app"
 
 | 目的 | 操作 |
 | --- | --- |
-| 翻周 | 双指横滑，或点击周次旁边的箭头。一次触控板手势最多翻一周。 |
+| 翻周 | 双指横滑或点击周次旁边的箭头。一次手势最多翻一周，松手后仍可反向拖动。开启「减少动态效果」后直接切换。 |
+| 查看正在上的课 | 本周标题旁会显示状态，课卡、日期详情和课程列表会标出进行中的安排。重叠课程分别标记，考试保留点纹。 |
 | 返回本周 | 点「今天」，或在课表菜单重新选择当前课表。 |
 | 查看某天的所有课程 | 点击日期。相互重叠的课程仍可分别打开。 |
 | 查找待排课程 | 打开「课程」，选择课程后补充上课日期或周次与时间。 |
@@ -44,6 +45,8 @@ open "macos/build/local/Crid Next.app"
 
 打开应用并保存课表后，在桌面的「编辑小组件」里搜索 Crid Next。可添加「周课表」「今日课程」或「下一节课」。小组件没有日历权限。如果切换构建后课表为空，先检查当前应用使用的数据目录和选中课表，再看[小组件排查](../docs/小组件设计.md)。
 
+当有课或考试正在进行时，「周课表」的标题下方会显示时间、名称和地点。如果多项安排同时进行，小组件会优先显示考试。上课结束后，标题下方恢复显示日期范围。
+
 ## 在 Xcode 中构建
 
 用 Xcode 打开 [CridNext.xcodeproj](CridNext.xcodeproj)，选择 `CridNext` 方案。要通过 App Group 共享课表，请为应用和扩展选择同一个开发团队，并让两个目标都有权使用 `CRID_APP_GROUP` 指定的组。默认值为 `<Team ID>.cn.crid.next.macos`。[Apple 的共享容器说明](https://developer.apple.com/documentation/xcode/accessing-app-group-containers)
@@ -58,5 +61,7 @@ xcodebuild -project macos/CridNext.xcodeproj -scheme CridNext \
 ```
 
 产物位于 `macos/build/xcode/Build/Products/Release/Crid Next.app`。需要团队签名时，移除 `CODE_SIGNING_ALLOWED=NO` 并指定自己的 `DEVELOPMENT_TEAM`。本机版与团队签名版可能使用不同的数据容器，切换前请逐份导出课表。
+
+需要验证完整操作时，在 Mac 桌面会话的仓库根目录运行 `bash macos/scripts/test-window.sh`。测试用独立的临时目录导入课表和考试，验证翻周、编辑保存及小组件快照，退出后会清理测试数据。
 
 Mac 版和小组件由共同作者[方缘](https://github.com/Fangyuanz06)开发。许可与其他贡献者见[许可说明](../LICENSING.md)和[项目首页](../README.md)。

@@ -63,7 +63,7 @@ struct TimetableStorage {
 
     /// The CLT build uses a development-only snapshot when an Apple signing team is unavailable.
     /// The full library stays in the app's sandbox, and the widget can only read this file.
-    func publishLocalWidgetSnapshot() throws -> Bool {
+    func publishLocalWidgetSnapshot(current: TimetableSelection) throws -> Bool {
         guard let snapshot = Self.localWidgetSnapshotURL else { return false }
         do {
             return try withWriteLock {
@@ -77,7 +77,16 @@ struct TimetableStorage {
                 let previousState = previous.flatMap { try? JSONDecoder().decode(LocalWidgetRevision.self, from: $0) }
                 guard previousState?.revision != reference.revision ||
                         previousState?.holidaySettings != index.holidaySettings else { return false }
-                guard let active = try selection(in: index).timetable else { throw StorageError.invalidData }
+                // The app already decoded or saved this revision. A different writer
+                // can change the selection before we acquire the file lock.
+                let active: SavedTimetable
+                if current.index.active == reference, let ready = current.timetable, ready.id == reference.id {
+                    active = ready
+                } else if let latest = try selection(in: index).timetable {
+                    active = latest
+                } else {
+                    throw StorageError.invalidData
+                }
                 try FileManager.default.createDirectory(at: snapshot.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])

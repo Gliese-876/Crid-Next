@@ -14,7 +14,8 @@ final class TimetableLibrary {
     private(set) var active: SavedTimetable?
     private(set) var engine: ScheduleEngine?
     private(set) var storageIssue: String?
-    private(set) var today = Date()
+    private(set) var activity = ScheduleActivity(instant: .now)
+    var today: Date { activity.instant }
     private(set) var weekNavigationRequest: WeekNavigationRequest?
     private(set) var viewingDate = Date()
     var sheet: EditorSheet?
@@ -44,8 +45,25 @@ final class TimetableLibrary {
         }
     }
 
-    func refreshDay() {
-        checkHolidays()
+    func waitForScheduleChange() async {
+        guard let deadline = activity.nextChange else { return }
+        do {
+            while deadline > Date.now {
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            }
+            try Task.checkCancellation()
+            refreshDay(checkNotices: false)
+        } catch {
+            // A new clock reading or a timetable change replaced this deadline.
+            return
+        }
+    }
+
+    private func refreshActivity(at instant: Date = .now) {
+        activity = engine?.activity(at: instant) ?? ScheduleActivity(instant: instant)
+    }
+
+    func refreshDay(checkNotices: Bool = true) {
         let now = Date()
         let calendar = engine?.calendar ?? Calendar(identifier: .gregorian)
         let wasViewingToday = ScheduleDate.weekStart(containing: viewingDate, calendar: calendar)
@@ -53,15 +71,16 @@ final class TimetableLibrary {
         let timeZoneChanged = calendar.timeZone != TimeZone.current
         if timeZoneChanged, let active {
             engine = ScheduleEngine(timetable: active, holidays: index.holidays)
+            WidgetCenter.shared.reloadAllTimelines()
         }
-        if timeZoneChanged || !calendar.isDate(today, inSameDayAs: now) {
-            today = now
-            if wasViewingToday { navigate(to: now) }
-        }
+        let dayChanged = timeZoneChanged || !calendar.isDate(today, inSameDayAs: now)
+        refreshActivity(at: now)
+        if checkNotices || dayChanged { checkHolidays() }
+        if dayChanged && wasViewingToday { navigate(to: now) }
     }
 
     func showToday() {
-        today = Date()
+        refreshActivity()
         navigate(to: today)
     }
 
@@ -272,8 +291,9 @@ final class TimetableLibrary {
         index = selection.index
         active = selection.timetable
         engine = active.map { ScheduleEngine(timetable: $0, holidays: selection.index.holidays) }
+        refreshActivity()
         if switched {
-            showToday()
+            navigate(to: today)
             if let engine, engine.weekNumber(on: today) == nil, let active,
                let start = ScheduleDate.parse(active.term.startDate, calendar: engine.calendar) {
                 navigate(to: start)
@@ -293,7 +313,8 @@ final class TimetableLibrary {
 
     private func updateWidgets(using storage: TimetableStorage, forceReload: Bool = true) {
         do {
-            let published = try storage.publishLocalWidgetSnapshot()
+            let published = try storage.publishLocalWidgetSnapshot(
+                current: TimetableSelection(index: index, timetable: active))
             let defaults = UserDefaults.standard
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
             let buildChanged = build != defaults.string(forKey: "lastWidgetReloadBuild")

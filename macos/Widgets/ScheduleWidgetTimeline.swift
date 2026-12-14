@@ -176,10 +176,35 @@ struct WidgetSchedule {
     }
 
     func timeline(for mode: ScheduleWidgetMode, at now: Date) -> Timeline<ScheduleWidgetEntry> {
+        guard let window = boundaryWindow(at: now) else {
+            return Timeline(entries: [snapshot(for: mode, at: now)], policy: .never)
+        }
         switch mode {
-        case .week: weekTimeline(at: now)
-        case .today: todayTimeline(at: now)
-        case .next: nextTimeline(at: now)
+        case .week:
+            // Each entry already has its own date for the live highlight.
+            // Only crossing a week boundary changes the seven daily projections.
+            let start = engine.weekStart(containing: now)
+            let next = addingDays(7, to: start)
+            let first = week(starting: start, knownDays: window.days)
+            var following: WidgetWeek?
+            return window.timeline { date in
+                guard let next, date >= next else { return .week(first) }
+                if let following { return .week(following) }
+                let second = week(starting: next, knownDays: window.days)
+                following = second
+                return .week(second)
+            }
+        case .today:
+            var projected: WidgetDay?
+            return window.timeline { date in
+                let start = window.startOfDay(for: date)
+                if let projected, projected.date == start { return .today(projected) }
+                let current = day(window.days[start] ?? engine.schedule(on: start))
+                projected = current
+                return .today(current)
+            }
+        case .next:
+            return nextTimeline(window)
         }
     }
 
@@ -195,38 +220,7 @@ struct WidgetSchedule {
         return WidgetWeek(name: name, number: days.lazy.compactMap(\.weekNumber).first, days: days)
     }
 
-    private func weekTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {
-        guard let window = boundaryWindow(at: now) else {
-            return Timeline(entries: [snapshot(for: .week, at: now)], policy: .never)
-        }
-        var weeks: [Date: WidgetWeek] = [:]
-        let entries = window.entryDates.map { date in
-            let start = engine.weekStart(containing: date)
-            let schedule = weeks[start] ?? week(starting: start, knownDays: window.days)
-            weeks[start] = schedule
-            return ScheduleWidgetEntry(date: date, content: .week(schedule))
-        }
-        return Timeline(entries: entries, policy: .after(window.reload))
-    }
-
-    private func todayTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {
-        guard let window = boundaryWindow(at: now) else {
-            return Timeline(entries: [snapshot(for: .today, at: now)], policy: .never)
-        }
-        var days: [Date: WidgetDay] = [:]
-        let entries = window.entryDates.map { date in
-            let start = engine.calendar.startOfDay(for: date)
-            let schedule = days[start] ?? day(window.days[start] ?? engine.schedule(on: start))
-            days[start] = schedule
-            return ScheduleWidgetEntry(date: date, content: .today(schedule))
-        }
-        return Timeline(entries: entries, policy: .after(window.reload))
-    }
-
-    private func nextTimeline(at now: Date) -> Timeline<ScheduleWidgetEntry> {
-        guard let window = boundaryWindow(at: now) else {
-            return Timeline(entries: [snapshot(for: .next, at: now)], policy: .never)
-        }
+    private func nextTimeline(_ window: BoundaryWindow) -> Timeline<ScheduleWidgetEntry> {
         // Resolve the first later lesson once, including one starting exactly at the rollover.
         let following = engine.nextLesson(onOrAfterDay: window.rollover)
         let lessons = window.days.values.sorted { $0.date < $1.date }.flatMap(\.lessons)
@@ -240,21 +234,42 @@ struct WidgetSchedule {
 
     private func nextClass(at date: Date, among lessons: [ScheduledLesson],
                            fallback: () -> ScheduledLesson?) -> NextClassState {
-        let active = lessons.lazy.filter { $0.start <= date && date < $0.end }
-        if let current = active.first(where: \.isExam) ?? active.first {
-            return .inClass(WidgetClass(current))
+        // The engine emits lessons in start order. A later overlapping exam
+        // outranks an earlier class, but a future exam never displaces it.
+        var current: ScheduledLesson?
+        for item in lessons {
+            if item.start > date {
+                if let current { return .inClass(WidgetClass(current)) }
+                return .upcoming(WidgetClass(item))
+            }
+            guard date < item.end else { continue }
+            if item.isExam { return .inClass(WidgetClass(item)) }
+            if current == nil { current = item }
         }
-        guard let next = lessons.first(where: { $0.start > date }) ?? fallback() else { return .empty }
+        if let current { return .inClass(WidgetClass(current)) }
+        guard let next = fallback() else { return .empty }
         let lesson = WidgetClass(next)
         return lesson.isInClass(at: date) ? .inClass(lesson) : .upcoming(lesson)
     }
 
     private struct BoundaryWindow {
         let days: [Date: ScheduleDay]
+        let today: Date
+        let tomorrow: Date
         let entryDates: [Date]
         let rollover: Date
         let reload: Date
         let isTruncated: Bool
+
+        func startOfDay(for date: Date) -> Date {
+            if date < tomorrow { return today }
+            return date < rollover ? tomorrow : rollover
+        }
+
+        func timeline(_ content: (Date) -> ScheduleWidgetEntry.Content) -> Timeline<ScheduleWidgetEntry> {
+            let entries = entryDates.map { ScheduleWidgetEntry(date: $0, content: content($0)) }
+            return Timeline(entries: entries, policy: .after(reload))
+        }
     }
 
     private func boundaryWindow(at now: Date) -> BoundaryWindow? {
@@ -271,7 +286,7 @@ struct WidgetSchedule {
         let entryDates = [now] + dates.sorted().prefix(capacity)
         let isTruncated = dates.count > capacity
         let reload = isTruncated ? (entryDates.last ?? rollover) : rollover
-        return BoundaryWindow(days: days, entryDates: entryDates, rollover: rollover,
+        return BoundaryWindow(days: days, today: today, tomorrow: tomorrow, entryDates: entryDates, rollover: rollover,
                               reload: reload, isTruncated: isTruncated)
     }
 

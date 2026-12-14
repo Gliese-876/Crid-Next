@@ -1,10 +1,11 @@
 import AppKit
 import Foundation
+import QuartzCore
 
 @main
 struct CoreChecks {
     static func main() {
-        var checks: [(String, () throws -> Void)] = [
+        let checks: [(String, () throws -> Void)] = [
             ("Upstream example and UTF-8 BOM", checkUpstreamExample),
             ("Android export fields and semantic round-trip", checkExchange),
             ("Android's byte limit on timetable exports", checkExportSize),
@@ -19,21 +20,18 @@ struct CoreChecks {
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
             ("Ordering of fixed exams, dated classes and regular classes", checkMergedDays),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
-            ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
+            ("Touch cadence, release velocity and edge resistance at 60–360 Hz", checkSwipeCadence),
+            ("Release timing and display changes", checkWeekReleaseMotion),
             ("Next lesson, including gaps between teaching days", checkNext),
             ("Verified holiday notices and amendments", checkHolidayUpdates),
             ("On-device fallback and confirmed make-up dates", checkCalendarFallback),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
-            ("Local wall-clock time across daylight saving", checkDaylightSaving)
+            ("Local wall-clock time across daylight saving", checkDaylightSaving),
+            ("Local storage revisions and selection", checkStoredRevisions),
+            ("Course edits stay within the selected term", checkCourseEdits),
+            ("Corruption preserves local files", checkCorruptStorage)
         ]
-        #if os(macOS)
-        checks.append(("Local storage revisions and selection", checkStoredRevisions))
-        checks.append(("Course edits stay within the selected term", checkCourseEdits))
-        checks.append(("Holiday settings survive timetable switches", checkStoredHolidays))
-        checks.append(("Corruption preserves local files", checkCorruptStorage))
-        #endif
-
         var failureCount = 0
         for (name, check) in checks {
             do {
@@ -252,151 +250,212 @@ struct CoreChecks {
         try expect(engine.nextLesson(onOrAfterDay: day("2026-09-15")) == nil, "Stop at the last scheduled week")
     }
 
-    private static func checkWeekSwipe() throws {
-        func event(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat = 0, _ y: CGFloat = 0,
-                   at time: TimeInterval) -> WeekSwipeGesture.Event {
-            WeekSwipeGesture.Event(phase: phase, x: x, y: y, timestamp: time)
-        }
-
-        let width: CGFloat = 1_120
-        for turn in WeekTurn.allCases {
-            let sign = -CGFloat(turn.rawValue)
-            var gesture = WeekSwipeGesture()
-            func deliver(_ sample: WeekSwipeGesture.Event) -> WeekSwipeGesture.Update {
-                gesture.update(sample, width: width, inside: true, canTurn: true)
-            }
-
-            try expect(deliver(event(.began, at: 1)) == .passThrough, "A touch starts without moving the page")
-            let initialMove = deliver(event(.changed, sign * 120, 6, at: 1.01))
-            if case .move(let position) = initialMove {
-                try expect(position * sign > 0 && abs(position) < 1, "Follow a partial drag continuously")
-            } else {
-                throw CheckFailure("Expected a partial drag position.")
-            }
-            let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
-            guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
-            try expect(longPosition * sign > 1 && abs(longPosition) <= 1 + WeekSwipeGesture.edgeStretchLimit(for: width),
-                       "A fast drag stretches slightly past one page")
-            try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
-            let continued = deliver(event(.changed, sign * 9_000, at: 1.04))
-            try expect(continued == .consume, "Extra outward input at the limit does not redraw the sheet")
-            let reversal = deliver(event(.changed, -sign * 24, at: 1.041))
-            guard case .move(let reversePosition) = reversal else { throw CheckFailure("Expected immediate reversal.") }
-            try expect(abs(reversePosition - (longPosition - sign * 18 / width)) < 0.0001,
-                       "A small reversal moves immediately even after a long outward pull")
-            try expect(deliver(event(.ended, at: 1.05)) == .finish(turn), "Release commits the adjacent week once")
-            try expect(deliver(event(.ended, at: 1.06)) == .passThrough, "A duplicate release cannot commit")
-            try expect(deliver(event(.changed, sign * 2_500, at: 1.07)) == .consume, "An orphaned change cannot start a new turn")
-            for i in 1...8 {
-                try expect(deliver(event(.momentum, sign * 8_000, at: 1.07 + 0.6 * Double(i))) == .consume,
-                           "Even a long momentum train cannot turn a second page")
-            }
-            try expect(deliver(event(.began, sign * 200, at: 7)) != .passThrough,
-                       "A later finger contact can drag again")
-            try expect(deliver(event(.ended, at: 7.1)) == .finish(turn), "The next contact may turn one page")
-        }
-
+    /// Replay a contact in points, with positive travel always aimed at the requested week.
+    private struct Drag {
+        let width: CGFloat
+        let sign: CGFloat
         var gesture = WeekSwipeGesture()
-        func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat, _ y: CGFloat = 0, at time: TimeInterval,
-                  inside: Bool = true, enabled: Bool = true) -> WeekSwipeGesture.Update {
-            gesture.update(event(phase, x, y, at: time), width: width, inside: inside, canTurn: enabled)
+        var time = 0.0
+
+        init(_ turn: WeekTurn = .next, width: CGFloat = 1_120) {
+            self.width = width
+            sign = -CGFloat(turn.rawValue)
         }
 
-        try expect(send(.began, 6, at: 10) != .passThrough, "A small horizontal gesture is tracked")
-        try expect(send(.ended, 0, at: 10.1) == .finish(nil), "A short movement returns to the same week")
-        _ = send(.began, -3_000, at: 11)
-        try expect(send(.cancelled, 0, at: 11.1) == .finish(nil), "Cancellation cannot commit a week")
-        try expect(send(.began, 8, 150, at: 12) == .passThrough, "Vertical scrolling passes through")
-        try expect(send(.changed, 300, 5, at: 12.1) == .passThrough, "The gesture cannot switch axes mid-drag")
-        try expect(send(.ended, 0, at: 12.2) == .passThrough, "Ending a vertical scroll leaves the week alone")
-        try expect(send(.began, -200, at: 13, inside: false) == .passThrough, "A drag must start over the board")
-        try expect(send(.changed, -500, at: 13.1) == .passThrough, "Entering the board cannot start an existing contact")
-        try expect(send(.began, -200, at: 14, enabled: false) == .consume, "A second contact cannot join a settling page")
-        try expect(send(.ended, 0, at: 14.5) == .consume, "The blocked contact stays blocked after the animation")
-        _ = send(.began, -600, at: 15)
-        gesture.interrupt()
-        try expect(send(.ended, 0, at: 15.1) == .passThrough, "A navigation button supersedes a held drag")
-
-        try expect(send(.wheel, 20, at: 16) == .finish(.previous), "A legacy horizontal wheel can turn once")
-        for i in 1...12 {
-            try expect(send(.wheel, 50, at: 16 + 0.1 * Double(i)) == .consume, "A wheel burst does not repeat")
+        @discardableResult
+        mutating func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat = 0, _ y: CGFloat = 0,
+                           after seconds: Double = 1 / 60, inside: Bool = true) -> WeekSwipeGesture.Update {
+            time += seconds
+            let event = WeekSwipeGesture.Event(phase: phase, x: sign * x, y: y, timestamp: time,
+                                               firstSampleInterval: phase == .began ? seconds : nil)
+            return gesture.update(event, width: width, inside: inside)
         }
-        try expect(send(.wheel, -70, at: 18) == .finish(.next), "A separate wheel burst can turn again")
 
-        _ = send(.began, -700, at: 19)
-        gesture.resumeDisplayAfterLanding()
-        guard case .move(let resumedPosition) = send(.changed, -24, at: 19.1) else {
-            throw CheckFailure("Expected the held contact to resume with its new movement.")
+        func points(_ change: WeekSwipeGesture.Update, line: UInt = #line) throws -> CGFloat {
+            guard case .move(let offset) = change else { throw CheckFailure("Line \(line). Expected motion, got \(change)") }
+            return offset * sign * width
         }
-        try expect(abs(resumedPosition - (-18 / width)) < 0.0001, "A new view starts from the last visible position")
-        try expect(send(.ended, 0, at: 19.2) == .finish(.next), "Release still respects the held gesture direction")
-        _ = send(.began, -700, at: 20)
-        gesture.resumeDisplayAfterLanding()
-        _ = send(.changed, 24, at: 20.1)
-        try expect(send(.ended, 0, at: 20.2) == .finish(nil), "A reversal clears the unrevealed movement")
 
+        mutating func move(_ x: CGFloat, to target: CGFloat, after seconds: Double = 1 / 60,
+                           inside: Bool = true, line: UInt = #line) throws {
+            let update = send(.changed, x, after: seconds, inside: inside)
+            let actual = try points(update, line: line)
+            try expect(abs(actual - target) < 0.001, "\(width) wide, expected \(target) points, got \(actual)", line: line)
+        }
+    }
+
+    private static func checkWeekSwipe() throws {
+        var drag = Drag()
+        try expect(drag.send(.began, 50, inside: false) == .passThrough, "A contact outside the board stays outside")
+        try expect(drag.send(.changed, 500) == .passThrough, "Moving onto the board cannot capture that contact")
+        drag.send(.began, 6)
+        drag.gesture.interrupt()
+        try expect(drag.send(.ended) == .passThrough, "A navigation command supersedes the previous drag")
+        for x: CGFloat in [0, 1] {
+            drag.send(.began, x)
+            try expect(drag.send(.changed, 0, 2) == .passThrough, "Pass vertical motion to the scroll view")
+            try expect(drag.send(.changed, 1, 6) == (x == 0 ? .passThrough : .yieldToVertical), "Return a diagonal start")
+            for phase: WeekSwipeGesture.Phase in [.changed, .ended, .momentum] {
+                try expect(drag.send(phase, 300, 5) == .passThrough, "A vertical scroll keeps its axis")
+            }
+        }
+        try expect(drag.send(.wheel, 20, after: 1) == .finish(.next), "A horizontal wheel can flip one week")
+        for _ in 1...12 { try expect(drag.send(.wheel, 50, after: 0.1) == .consume, "Ignore wheel bursts") }
+        try expect(drag.send(.wheel, -70, after: 0.8) == .finish(.previous), "Accept a new wheel burst")
+
+        for turn in WeekTurn.allCases {
+            var touch = Drag(turn)
+            try expect(touch.send(.began) == .passThrough, "A stationary touch is silent")
+            try expect(touch.send(.changed, 0.5) == .passThrough, "Accumulate sub-point input")
+            try touch.move(0.5, to: 1)
+            try touch.move(10, to: 11)
+            try expect(touch.send(.ended) == .finish(nil), "A short nudge returns home")
+            touch.send(.began)
+            for i in 1...12 { try touch.move(1, to: CGFloat(i)) }
+            try expect(touch.send(.ended) == .finish(turn), "Twelve points is sufficient")
+            try expect(touch.send(.ended) == .passThrough && touch.send(.changed, 300) == .consume, "No orphan release")
+            for _ in 1...8 { try expect(touch.send(.momentum, 8_000, after: 0.6) == .consume, "Ignore delayed momentum") }
+            touch.send(.began)
+            try touch.move(4_000, to: 12, after: 0.01)
+            try expect(touch.send(.mayBegin) == .passThrough, "Tentative contacts do not interrupt a drag")
+            try touch.move(4_000, to: 52, after: 0.3)
+            try touch.move(-12, to: 40)
+            try expect(touch.send(.cancelled) == .finish(nil), "Cancel even a long drag")
+            touch.send(.began)
+            try expect(touch.send(.changed, 4_000, after: 0) == .consume, "Zero-time input cannot jump visually")
+            try expect(touch.send(.ended) == .finish(turn), "A short flick can still turn")
+            touch.send(.began)
+            try touch.move(4_000, to: 9.6, after: 0.008)
+            try touch.move(-9, to: 0.6)
+            try expect(touch.send(.ended) == .finish(nil), "Reversing a flick cancels its intent")
+        }
+
+        let width = drag.width
         var native = WeekSwipeGesture()
+        var nativeTime: CGEventTimestamp = 1_000_000_000
         func receive(_ x: Int32, phase: Int64 = 0, momentum: Int64 = 0,
                      units: CGScrollEventUnit = .pixel) throws -> WeekSwipeGesture.Update {
             let scroll = try unwrap(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 2,
                                             wheel1: 0, wheel2: x, wheel3: 0))
             scroll.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
             scroll.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            nativeTime += 8_333_333
+            scroll.timestamp = nativeTime
             let sample = WeekSwipeGesture.Event(scroll: try unwrap(NSEvent(cgEvent: scroll)))
-            return native.update(sample, width: width, inside: true, canTurn: true)
+            return native.update(sample, width: width, inside: true)
         }
         try expect(receive(-2_000) == .passThrough, "An unphased precise event cannot start a page turn")
         try expect(receive(-120, phase: 1) != .passThrough, "Decode the native finger-down event")
         let nativeDrag = try receive(-2_000, phase: 2)
         guard case .move(let nativePosition) = nativeDrag else { throw CheckFailure("Expected a native drag.") }
-        try expect(nativePosition < -1 && nativePosition >= -(1 + WeekSwipeGesture.edgeStretchLimit(for: width)),
-                   "Decode the native drag and keep its elastic travel close to the edge")
+        try expect(abs(nativePosition * width + 20) < 0.001, "Use native event timestamps to limit displayed travel")
         try expect(receive(0, phase: 4) == .finish(.next), "Decode the native release")
         try expect(receive(-3_000, momentum: 1) == .consume, "Decode and suppress native momentum")
         try expect(receive(-3_000) == .consume, "An unphased tail still cannot turn twice")
     }
 
-    private static func checkStrongPullLimit() throws {
-        for width: CGFloat in [720, 1_120, 1_600] {
-            for turn in WeekTurn.allCases {
-                let sign = -CGFloat(turn.rawValue)
-                func stretch(after pulls: [CGFloat], interval: TimeInterval) throws -> CGFloat {
-                    var gesture = WeekSwipeGesture()
-                    var timestamp: TimeInterval = 0
-                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat) -> WeekSwipeGesture.Update {
-                        timestamp += interval
-                        return gesture.update(.init(phase: phase, x: sign * points, y: 0, timestamp: timestamp),
-                                              width: width, inside: true, canTurn: true)
-                    }
-                    guard case .move(var position) = send(.began, width / 0.75) else {
-                        throw CheckFailure("Expected to reach the edge of the adjacent week.")
-                    }
-                    for pull in pulls {
-                        switch send(.changed, pull) {
-                        case .move(let updated): position = updated
-                        case .consume: break
-                        default: throw CheckFailure("Unexpected loss of the active drag.")
-                        }
-                    }
-                    try expect(send(.ended, 0) == .finish(turn), "Release commits only the adjacent week")
-                    try expect(send(.momentum, 5_000) == .consume, "Momentum cannot change the release")
-                    return (position * sign - 1) * width
-                }
+    private static let refreshRates = [60, 90, 120, 144, 165, 240, 360]
 
-                let tolerance: CGFloat = 0.000_001
-                try expect(abs(try stretch(after: [32], interval: 0.01) - 18) < tolerance,
-                           "A pull below the limit has progressive resistance")
-                for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32, 4_000], [9_400]] {
-                    for interval in [0.008, 0.15] {
-                        try expect(abs(try stretch(after: pulls, interval: interval) - 24) < tolerance,
-                                   "At and beyond 64 points, every release starts exactly 24 points from alignment")
+    private static func checkSwipeCadence() throws {
+        for width: CGFloat in [725, 920, 1_120, 1_600] {
+            for turn in WeekTurn.allCases {
+                var drag = Drag(turn, width: width)
+                for hz in refreshRates {
+                    let step = 1 / Double(hz)
+                    let first = drag.send(.began, 4_000, after: step)
+                    try expect(abs(try drag.points(first) - 1_200 * step) < 0.001, "The first packet respects refresh cadence")
+                    for speed: CGFloat in [80, 240, 480, 720, 1_000, 12_000] {
+                        let delta = speed * step
+                        let distance = min(1_200, speed) * step
+                        drag.send(.began)
+                        for i in 1...(hz / 5) {
+                            let target = distance * CGFloat(i)
+                            if target >= 1 { try drag.move(delta, to: target, after: step) }
+                            else { drag.send(.changed, delta, after: step) }
+                            if speed > 1_200 {
+                                try expect(drag.send(.changed, delta, after: 0) == .consume, "Coalesced samples cannot move twice")
+                            }
+                        }
+                        try expect(drag.send(.ended, after: 0.01) == .finish(turn), "Commit once at \(hz) Hz")
+                        let velocity = drag.gesture.releaseVelocity * drag.sign
+                        try expect(abs(velocity - min(1_200, speed)) < (delta < 1 ? 0.2 : 0.001),
+                                   "At \(hz) Hz the release for \(speed) points/s was \(velocity)")
+                    }
+                    // The same motion fades while held, changes direction immediately and cancels without inertia.
+                    for (pause, reverse, cancelled, expected) in [(0.08, false, false, 240.0), (0.15, false, false, 0),
+                                                                  (0.01, true, false, -240), (0, false, true, 0)] {
+                        drag.send(.began)
+                        let samples = hz / 5
+                        for _ in 1...samples { drag.send(.changed, 480 * step, after: step) }
+                        if reverse { try drag.move(-240 * step, to: (CGFloat(samples) * 480 - 240) * step, after: step) }
+                        drag.send(cancelled ? .cancelled : .ended, after: pause)
+                        try expect(abs(drag.gesture.releaseVelocity * drag.sign - expected) < 0.001, "Release after \(pause) s at \(hz) Hz")
                     }
                 }
-                let sustained = Array(repeating: CGFloat(400), count: 48)
-                try expect(abs(try stretch(after: sustained + [-8], interval: 0.01) - 18) < tolerance,
-                           "The first reverse movement after a sustained pull acts on the visible edge")
-                try expect(abs(try stretch(after: sustained + [-8, 100], interval: 0.01) - 24) < tolerance,
-                           "Changing direction again restores the same maximum stretch")
+                drag.send(.began)
+                var elapsed = 0.0
+                for hz in [120, 60, 240, 90, 144, 360, 165] {
+                    elapsed += 1 / Double(hz)
+                    try drag.move(4_000, to: 1_200 * elapsed, after: 1 / Double(hz), inside: false)
+                }
+                let steps = Int(ceil(width / 12))
+                for interval in [0.03, 0.15] {
+                    for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32], [9_400]] {
+                        drag.send(.began)
+                        for i in 1...steps { try drag.move(width / CGFloat(steps), to: width * CGFloat(i) / CGFloat(steps)) }
+                        var last: WeekSwipeGesture.Update = .consume
+                        for pull in pulls { last = drag.send(.changed, pull, after: interval) }
+                        try expect(abs(try drag.points(last) - width - 32) < 0.001, "The resisted edge stays 32 points beyond the page")
+                        for _ in 1...8 { drag.send(.changed, 400) }
+                        try drag.move(-8, to: width + 24)
+                        try drag.move(100, to: width + 32)
+                        try expect(drag.send(.ended) == .finish(turn), "A sustained pull still advances only one week")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func checkWeekReleaseMotion() throws {
+        let width: CGFloat = 1_120
+        for turn in WeekTurn.allCases {
+            let sign = CGFloat(turn.rawValue)
+            func motion(_ speed: CGFloat, pages: CGFloat = 1, edge: WeekTurn? = nil) -> WeekReleaseMotion {
+                .resolve(for: .drag(turn), remainingPages: sign * pages, width: width, crossedEdge: edge, velocity: -sign * speed)
+            }
+            let held = motion(0)
+            let fast = motion(1_200)
+            guard case .turn(let a) = held, case .turn(let b) = motion(450), case .turn(let c) = fast,
+                  case .turn(let long) = motion(1_200, pages: 1.8) else { throw CheckFailure("Expected a committed turn") }
+            try expect(a.overshoot == 0 && motion(-600) == held && motion(12_000) == fast, "Ignore opposing or excessive velocity")
+            try expect(0 < b.overshoot && b.overshoot < c.overshoot && c.overshoot <= 5, "Only faster lifts carry further")
+            try expect([a, b, c].allSatisfy { (0.40...0.60).contains($0.duration + $0.settlingDuration) }, "Bound travel time")
+            try expect(long.duration >= c.duration * 1.8 - 0.000_001 && long.overshoot <= 5, "Keep overlapping turns bounded")
+            let beyond = -32 / width
+            let opposite: WeekTurn = turn == .next ? .previous : .next
+            try expect(motion(0, pages: beyond, edge: turn) == .edgeSpring && motion(0, pages: beyond) != .edgeSpring &&
+                       motion(0, pages: beyond, edge: opposite) != .edgeSpring && motion(0, pages: 0.1, edge: turn) != .edgeSpring,
+                       "Only physical overpull in the current direction triggers the edge spring")
+            let nudge = WeekReleaseMotion.resolve(for: .drag(nil), remainingPages: beyond, width: width, crossedEdge: turn)
+            let button = WeekReleaseMotion.resolve(for: .navigation, remainingPages: sign, width: width)
+            try expect(nudge == .easeOut(0.14) && button == .easeInOut(0.26), "Cancellation and arrows settle without a spring")
+            if #available(macOS 14.0, *) {
+                for profile in [held, fast, nudge, button, .edgeSpring] {
+                    let reference = profile.animation(from: width, to: 0, maximumFramesPerSecond: nil)
+                    try expect(reference.preferredFrameRateRange == .default, "Use system timing without an attached display")
+                    for hz in [0, 48] + refreshRates {
+                        let animation = profile.animation(from: width, to: 0, maximumFramesPerSecond: hz)
+                        let rate = Float(hz)
+                        let range = hz > 60 ? CAFrameRateRange(minimum: 60, maximum: rate, preferred: rate) : .default
+                        try expect(animation.preferredFrameRateRange == range && animation.keyPath == "position.x" &&
+                                   animation.duration == reference.duration, "Adapt pacing without changing duration at \(hz) Hz")
+                        if let travel = animation as? CAKeyframeAnimation {
+                            let values = try unwrap(travel.values as? [CGFloat])
+                            try expect(values.first == width && values.last == 0 && (2...3).contains(values.count) &&
+                                       travel.keyTimes == (reference as? CAKeyframeAnimation)?.keyTimes, "Keep endpoints and overshoot")
+                        } else if profile == .edgeSpring { try expect(animation is CASpringAnimation, "Use a native edge spring") }
+                    }
+                }
             }
         }
     }
@@ -886,6 +945,18 @@ struct CoreChecks {
         let saturday = try day("2026-10-10")
         let sunday = try day("2026-10-11")
         let saturdayExam = saturday.addingTimeInterval(8.5 * 3_600)
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings)
+        let before = engine.activity(at: saturday)
+        let overlapping = engine.activity(at: saturdayExam)
+        let afterExam = engine.activity(at: saturdayExam.addingTimeInterval(1800))
+        try expect(before.current.isEmpty && before.nextChange == saturday.addingTimeInterval(8 * 3600),
+                   "An idle week waits for the first real class")
+        try expect(overlapping.current.count == 2 && overlapping.featured?.isExam == true &&
+                   overlapping.nextChange == afterExam.instant, "Keep both the exam and the make-up live")
+        try expect(afterExam.current.count == 1 && afterExam.featured?.status == .makeup,
+                   "The exam stops at its end even if the class continues")
+        let holiday = try day("2026-10-06").addingTimeInterval(8 * 3600)
+        try expect(engine.activity(at: holiday).current.isEmpty, "A cancelled class is never in progress")
         let now = saturday.addingTimeInterval(-60)
         for mode in [ScheduleWidgetMode.week, .today, .next] {
             let entries = widget.timeline(for: mode, at: now).entries
@@ -941,7 +1012,6 @@ struct CoreChecks {
                    "The same wall-clock interval on an ordinary day lasts one hour")
     }
 
-    #if os(macOS)
     private static func checkCourseEdits() throws {
         let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-12-27")
         let outside = Lesson(weeks: [20], weekday: 1, startPeriod: 1, endPeriod: 2)
@@ -979,6 +1049,9 @@ struct CoreChecks {
             let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
             var first = SavedTimetable(plan: plan, term: term)
             let saved = try storage.save(first, replacing: nil)
+            try expect(saved.index.holidays == HolidaySettings(), "An old index uses the Android defaults")
+            let settings = HolidaySettings(enabled: false, mode: .statutoryOnly)
+            _ = try storage.saveHolidays(settings)
             let initialReference = try unwrap(saved.index.active)
             let second = SavedTimetable(plan: PlanPackage(name: "Empty timetable", courses: []), term: term)
             let secondSelection = try storage.save(second, replacing: nil)
@@ -1000,7 +1073,9 @@ struct CoreChecks {
                 throw CheckFailure("A stale deletion should be rejected")
             } catch StorageError.changed {}
             try expect(reopened.loadSelection().timetable == first, "Stale operations preserve the current revision")
-            try expect(storage.select(second.id).timetable == second, "Switch active timetable")
+            let selected = try storage.select(second.id)
+            try expect(selected.timetable == second && selected.index.holidays == settings, "Changing plans preserves the global choices")
+            try expect(reopened.loadSelection().index.holidays == settings, "Reload the last mode even when its switch is off")
             try expect(storage.delete(secondReference).timetable == first, "Deleting active timetable selects a remaining timetable")
             let empty = try storage.delete(updatedReference)
             try expect(empty.index.active == nil && empty.timetable == nil, "Deleting the last timetable clears the selection")
@@ -1035,28 +1110,11 @@ struct CoreChecks {
         }
     }
 
-    private static func checkStoredHolidays() throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let storage = TimetableStorage(directory: directory)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
-        let first = SavedTimetable(plan: PlanPackage(name: "First", courses: []), term: term)
-        let second = SavedTimetable(plan: PlanPackage(name: "Second", courses: []), term: term)
-        let initial = try storage.save(first, replacing: nil)
-        try expect(initial.index.holidays == HolidaySettings(), "An old index uses the Android defaults")
-        let settings = HolidaySettings(enabled: false, mode: .statutoryOnly)
-        _ = try storage.saveHolidays(settings)
-        _ = try storage.save(second, replacing: nil)
-        try expect(storage.select(first.id).index.holidays == settings, "Changing plans preserves the global choices")
-        try expect(storage.loadSelection().index.holidays == settings, "Reload the last mode even when the master switch is off")
-    }
-
     private static func withTemporaryStorage(_ run: (TimetableStorage) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "crid-next-checks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         try run(TimetableStorage(directory: directory))
     }
-    #endif
 
     private static func day(_ value: String, timeZone: TimeZone = .gmt) throws -> Date {
         try unwrap(ScheduleDate.parse(value, calendar: ScheduleDate.calendar(in: timeZone)))

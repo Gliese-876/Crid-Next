@@ -3,29 +3,28 @@ import SwiftUI
 
 struct WeekBoard: View {
     let library: TimetableLibrary
+    @State private var ink = WeekGlyphCache()
     let timetableID: UUID
     let engine: ScheduleEngine
-    @State private var openedDay: Date?
 
     var body: some View {
         let first = engine.weekStart(containing: library.viewingDate)
-        let today = engine.calendar.startOfDay(for: library.today)
+        let now = library.today
         VStack(spacing: 0) {
             heading(first)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
                 .padding(.bottom, 16)
             WeekSheet(firstWeek: first, calendar: engine.calendar, request: library.weekNavigationRequest,
+                      contentRevision: WeekSheetContentRevision(engine: ObjectIdentifier(engine), asOf: now),
                       viewScrolledWeek: library.viewScrolledWeek) { weekStart in
-                WeekPage(first: weekStart, today: today, engine: engine, library: library, openedDay: $openedDay)
+                WeekPage(first: weekStart, now: now, engine: engine, library: library, ink: ink)
                     .equatable()
             }
             .id(WeekSheetIdentity(timetable: timetableID, timeZone: engine.calendar.timeZone,
                                   firstWeekday: engine.calendar.firstWeekday))
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: first) { openedDay = nil }
-        .onChange(of: timetableID) { openedDay = nil }
     }
 
     private func heading(_ first: Date) -> some View {
@@ -35,12 +34,18 @@ struct WeekBoard: View {
         }.first
         return HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 4) {
-                Group {
-                    if let week { Text("Week \(week)") }
-                    else { Text("Outside the Teaching Term") }
+                HStack(spacing: 10) {
+                    Group {
+                        if let week { Text("Week \(week)") }
+                        else { Text("Outside the Teaching Term") }
+                    }
+                    .font(.system(size: 28, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                    if let current = library.activity.featured,
+                       engine.weekStart(containing: current.date) == first {
+                        InProgressBadge(exam: current.isExam)
+                    }
                 }
-                .font(.system(size: 28, weight: .semibold))
-                .accessibilityAddTraits(.isHeader)
                 Text("\(first, format: .dateTime.month(.abbreviated).day()) – \(last, format: .dateTime.year().month(.abbreviated).day())")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -82,20 +87,25 @@ struct WeekBoard: View {
 // the seven days, their lesson placements or the buttons under the pointer.
 private struct WeekPage: View, Equatable {
     let first: Date
-    let today: Date
+    let now: Date
+    private var today: Date { engine.calendar.startOfDay(for: now) }
     let engine: ScheduleEngine
     let library: TimetableLibrary
-    @Binding var openedDay: Date?
+    let ink: WeekGlyphCache
+    @Environment(WeekPageActivity.self) private var activity
+    @State private var openedDay: Date?
     @Environment(\.accessibilityShowBorders) private var showBorders
     @Environment(\.colorSchemeContrast) private var contrast
+    private let trailingInset: CGFloat = 14
     private let axisWidth: CGFloat = 54
     private let topPadding: CGFloat = 12
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.first == rhs.first && lhs.today == rhs.today && lhs.engine === rhs.engine && lhs.library === rhs.library
+        lhs.first == rhs.first && lhs.now == rhs.now && lhs.engine === rhs.engine && lhs.library === rhs.library
     }
 
     var body: some View {
+        let today = self.today
         let days = (0..<7).compactMap { offset -> ScheduleDay? in
             guard let date = engine.calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
             return engine.schedule(on: date, includingCancelled: true)
@@ -107,7 +117,10 @@ private struct WeekPage: View, Equatable {
             }
             .padding(.trailing, 14)
             Divider()
-            timeline(days, currentDay: today)
+            timeline(days)
+        }
+        .onChange(of: openedDay != nil && !activity.isSelected) { _, dismiss in
+            if dismiss { openedDay = nil }
         }
     }
 
@@ -153,39 +166,52 @@ private struct WeekPage: View, Equatable {
         }
     }
 
-    private func timeline(_ days: [ScheduleDay], currentDay: Date) -> some View {
+    private func timeline(_ days: [ScheduleDay]) -> some View {
         let earliest = days.compactMap { $0.lessons.first?.startMinute }.min() ?? 8 * 60
-        let latest = days.lazy.flatMap(\.lessons).map(\.endMinute).max() ?? 18 * 60
+        let latest = days.compactMap { $0.lessons.lazy.map(\.endMinute).max() }.max() ?? 18 * 60
         let start = min(8 * 60, earliest / 60 * 60)
         let end = max(18 * 60, (latest + 59) / 60 * 60)
+        let isEmpty = days.allSatisfy { $0.lessons.isEmpty }
         return GeometryReader { viewport in
             let scale = max(0.73, (viewport.size.height - 2 * topPadding) / CGFloat(end - start))
             let height = CGFloat(end - start) * scale + 2 * topPadding
             ScrollView(.vertical) {
-                HStack(spacing: 0) {
-                    hourLabels(from: start, through: end, scale: scale)
-                        .frame(width: axisWidth)
-                    ForEach(days) { day in
-                        dayColumn(day, isToday: day.date == currentDay, from: start, scale: scale, height: height)
+                GeometryReader { content in
+                    let dayWidth = max(0, (content.size.width - axisWidth - trailingInset) / 7)
+                    let tiles = days.enumerated().flatMap { index, day in
+                        courseTiles(day, from: start, scale: scale, left: axisWidth + CGFloat(index) * dayWidth,
+                                    width: dayWidth, height: height)
+                    }
+                    HStack(spacing: 0) {
+                        hourLabels(from: start, through: end, scale: scale)
+                            .frame(width: axisWidth)
+                        ForEach(days) { day in
+                            let tint: Color = day.status.holiday != nil ? Color.orange.opacity(0.045)
+                                : day.date == today ? Color.accentColor.opacity(0.045) : .clear
+                            tint.frame(width: dayWidth, height: height)
+                        }
+                    }
+                    .padding(.trailing, trailingInset)
+                    .background {
+                        WeekGrid(hours: (end - start) / 60, inset: topPadding)
+                            .fill(Color(nsColor: .separatorColor).opacity(0.55))
+                            .padding(.leading, axisWidth)
+                            .padding(.trailing, trailingInset)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    .overlay {
+                        if !tiles.isEmpty { WeekCourseButtons(tiles: tiles, ink: ink) { library.sheet = .course($0) } }
+                    }
+                    .overlay(alignment: .top) {
+                        if isEmpty {
+                            emptyWeek
+                                .padding(.top, 65)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
                 .frame(height: height)
-                .padding(.trailing, 14)
-                .background {
-                    WeekGrid(hours: (end - start) / 60, inset: topPadding)
-                        .fill(Color(nsColor: .separatorColor).opacity(0.55))
-                        .padding(.leading, axisWidth)
-                        .padding(.trailing, 14)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-                .overlay(alignment: .top) {
-                    if days.allSatisfy({ $0.lessons.isEmpty }) {
-                        emptyWeek
-                            .padding(.top, 65)
-                            .allowsHitTesting(false)
-                    }
-                }
             }
         }
     }
@@ -204,36 +230,17 @@ private struct WeekPage: View, Equatable {
         .accessibilityHidden(true)
     }
 
-    private func dayColumn(_ day: ScheduleDay, isToday: Bool, from start: Int, scale: CGFloat, height: CGFloat) -> some View {
-        GeometryReader { column in
-            let placements = LessonPlacement.place(day.lessons, minimumMinutes: Int(ceil(23 / scale)))
-            ForEach(placements) { placement in
-                let lesson = placement.lesson
-                let laneWidth = max(1, (column.size.width - 7) / CGFloat(placement.lanes))
-                let width = max(1, laneWidth - 3)
-                let cardHeight = min(height - topPadding - CGFloat(lesson.startMinute - start) * scale,
-                                     max(22, CGFloat(lesson.endMinute - lesson.startMinute) * scale - 2))
-                let details = lessonAccessibility(lesson)
-                Button {
-                    library.sheet = .course(lesson.courseIndex)
-                } label: {
-                    CourseTile(lesson: lesson, width: width, height: max(1, cardHeight),
-                               showOutline: showBorders || contrast == .increased)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(lesson.accessibleTitle)
-                .accessibilityValue(Text(details))
-                .help(details)
-                .offset(x: 4 + CGFloat(placement.lane) * laneWidth,
-                        y: topPadding + CGFloat(lesson.startMinute - start) * scale + 1)
-            }
-        }
-        .background {
-            if day.status.holiday != nil {
-                Color.orange.opacity(0.045)
-            } else if isToday {
-                Color.accentColor.opacity(0.045)
-            }
+    private func courseTiles(_ day: ScheduleDay, from start: Int, scale: CGFloat,
+                             left: CGFloat, width: CGFloat, height: CGFloat) -> [BoardTile] {
+        LessonPlacement.place(day.lessons, minimumMinutes: Int(ceil(23 / scale))).map { placement in
+            let lesson = placement.lesson
+            let laneWidth = max(1, (width - 7) / CGFloat(placement.lanes))
+            let top = topPadding + CGFloat(lesson.startMinute - start) * scale
+            let cardHeight = min(height - top, max(22, CGFloat(lesson.endMinute - lesson.startMinute) * scale - 2))
+            let rect = CGRect(x: left + 4 + CGFloat(placement.lane) * laneWidth, y: top + 1,
+                              width: max(1, laneWidth - 3), height: max(1, cardHeight))
+            return BoardTile(lesson: lesson, frame: rect, isInClass: lesson.isInProgress(at: now),
+                             highContrast: showBorders || contrast == .increased)
         }
     }
 
@@ -268,6 +275,7 @@ private struct WeekPage: View, Equatable {
                 ScrollView {
                     LazyVStack(spacing: 7) {
                         ForEach(day.lessons, id: \.position) { lesson in
+                            let ongoing = lesson.isInProgress(at: now)
                             Button {
                                 openedDay = nil
                                 library.sheet = .course(lesson.courseIndex)
@@ -279,9 +287,12 @@ private struct WeekPage: View, Equatable {
                                             .frame(width: 6, height: 6)
                                     }
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(lesson.courseName)
-                                            .fontWeight(.medium)
-                                            .strikethrough(lesson.status.holiday != nil)
+                                        HStack {
+                                            Text(lesson.courseName)
+                                                .fontWeight(ongoing ? .bold : .medium)
+                                                .strikethrough(lesson.status.holiday != nil)
+                                            if ongoing { InProgressBadge(exam: lesson.isExam) }
+                                        }
                                         Text(lesson.timeRange)
                                             .font(.callout.monospacedDigit())
                                         let details = [lesson.lesson.location, lesson.lesson.teacher,
@@ -303,7 +314,7 @@ private struct WeekPage: View, Equatable {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(lesson.accessibleTitle)
-                            .accessibilityValue(Text(lessonAccessibility(lesson)))
+                            .accessibilityValue(Text(lessonAccessibility(lesson, ongoing: ongoing)))
                             .accessibilityHint("Edit Course")
                         }
                     }
@@ -343,12 +354,12 @@ private struct WeekSheetIdentity: Hashable {
     let firstWeekday: Int
 }
 
-private struct LessonPosition: Hashable {
+struct LessonPosition: Hashable {
     let course: Int
     let lesson: Int
 }
 
-private extension ScheduledLesson {
+extension ScheduledLesson {
     var position: LessonPosition { LessonPosition(course: courseIndex, lesson: lessonIndex) }
 
     var timeRange: String {
@@ -360,11 +371,28 @@ private extension ScheduledLesson {
     }
 }
 
-private func lessonAccessibility(_ lesson: ScheduledLesson) -> String {
+func lessonAccessibility(_ lesson: ScheduledLesson, ongoing: Bool) -> String {
+    let progress = ongoing
+        ? (lesson.isExam ? String(localized: "Exam in Progress") : String(localized: "In Class")) : ""
     let state = lesson.status.holiday != nil ? String(localized: "Cancelled for holiday")
         : lesson.status == .makeup ? String(localized: "Make-up class") : ""
-    return [lesson.timeRange, lesson.lesson.location, lesson.lesson.teacher, lesson.isExam ? lesson.lesson.note : "", state]
+    return [progress, lesson.timeRange, lesson.lesson.location, lesson.lesson.teacher, lesson.isExam ? lesson.lesson.note : "", state]
         .filter { !$0.isEmpty }.joined(separator: ", ")
+}
+
+struct InProgressBadge: View {
+    let exam: Bool
+
+    var body: some View {
+        Label(exam ? LocalizedStringKey("Exam in Progress") : "In Class",
+              systemImage: exam ? "pencil.line" : "book.fill")
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background((exam ? Color.orange : .accentColor).opacity(0.15), in: .capsule)
+    }
 }
 
 struct ExamBadge: View {
@@ -377,18 +405,6 @@ struct ExamBadge: View {
             .padding(.horizontal, 4)
             .padding(.vertical, 1)
             .background(Color(red: 1, green: 0.76, blue: 0.29), in: .capsule)
-    }
-}
-
-private struct ExamPattern: Shape {
-    func path(in rect: CGRect) -> Path {
-        Path { path in
-            for y in stride(from: rect.minY + 4, to: rect.maxY, by: 8) {
-                for x in stride(from: rect.minX + 4, to: rect.maxX, by: 8) {
-                    path.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
-                }
-            }
-        }
     }
 }
 
@@ -427,75 +443,6 @@ private struct LessonPlacement: Identifiable {
         }
         finishGroup()
         return output
-    }
-}
-
-private struct CourseTile: View {
-    let lesson: ScheduledLesson
-    let width: CGFloat
-    let height: CGFloat
-    let showOutline: Bool
-
-    private var compact: Bool { width < 76 }
-
-    @ViewBuilder
-    private var labels: some View {
-        let spacing: CGFloat = compact ? 2 : 3
-        let hasTime = height >= (compact ? 50 : 43) && width >= 34
-        let hasRoom = height >= (compact ? 64 : 55) && width >= 52 && !lesson.lesson.location.isEmpty
-        let name = Text(lesson.courseName)
-            .font(.system(size: compact || height < 32 ? 10 : 12, weight: .semibold))
-            .strikethrough(lesson.status.holiday != nil)
-        let time = Text(compact ? ScheduleTime.format(lesson.startMinute) : lesson.timeRange)
-            .font(.caption2.monospacedDigit()).foregroundColor(.secondary)
-        let room = Text(lesson.lesson.location).font(.caption2).foregroundColor(.secondary)
-
-        ViewThatFits {
-            // Keep one text layer when those fields fit at their natural size.
-            // Long titles and exam badges use independent line limits instead.
-            if !lesson.isExam && hasTime {
-                let combined = hasRoom ? Text("\(name)\n\(time)\n\(room)") : Text("\(name)\n\(time)")
-                combined.lineSpacing(spacing).fixedSize()
-            }
-            VStack(alignment: .leading, spacing: spacing) {
-                if lesson.isExam {
-                    if compact, height >= 38 { ExamBadge() }
-                    HStack(spacing: 3) {
-                        if !compact { ExamBadge() }
-                        name.lineLimit(height >= 67 ? 2 : 1)
-                    }
-                } else {
-                    name.lineLimit(height >= (compact ? 36 : 67) ? 2 : 1)
-                }
-                if hasTime { time.minimumScaleFactor(0.85).lineLimit(1) }
-                if hasRoom { room.lineLimit(1) }
-            }
-        }
-    }
-
-    var body: some View {
-        let tint = CourseColor.tint(lesson.color, position: lesson.courseIndex, isExam: lesson.isExam)
-        let shape = RoundedRectangle(cornerRadius: 7)
-        let background = Color(nsColor: .controlBackgroundColor).mix(with: lesson.isExam ? .orange : tint, by: 0.17, in: .device)
-        let edge = min(1, 3 / width)
-        labels
-        .padding(.leading, compact ? 5 : 8)
-        .padding(.trailing, compact ? 2 : 4)
-        .padding(.vertical, 4)
-        .frame(width: width, height: height, alignment: .topLeading)
-        .background {
-            // A hard stop paints the three-point stripe and rounded fill together.
-            // Only the dotted exam texture needs its own clipping mask.
-            shape.fill(LinearGradient(stops: [
-                .init(color: tint, location: edge),
-                .init(color: background, location: edge)
-            ], startPoint: .leading, endPoint: .trailing))
-            if lesson.isExam { ExamPattern().fill(.orange.opacity(0.34)).clipShape(shape) }
-        }
-        .overlay {
-            if showOutline { shape.strokeBorder(.secondary) }
-        }
-        .contentShape(shape)
     }
 }
 

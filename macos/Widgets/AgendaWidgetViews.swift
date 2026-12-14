@@ -63,10 +63,11 @@ struct TodayWidgetView: View {
     }
 
     private func classCard(_ lesson: WidgetClass, expanded: Bool) -> some View {
-        WidgetCourseCard(lesson: lesson, isInClass: lesson.isInClass(at: now), inset: expanded ? 10 : 5) {
+        let ongoing = lesson.isInClass(at: now)
+        return WidgetCourseCard(lesson: lesson, isInClass: ongoing, inset: expanded ? 10 : 5) {
             VStack(alignment: .leading, spacing: expanded ? 4 : 1) {
                 Text(verbatim: lesson.name)
-                    .font(.system(size: expanded ? 18 : 11, weight: .semibold))
+                    .font(.system(size: expanded ? 18 : 11, weight: ongoing ? .bold : .semibold))
                     .lineLimit(expanded ? 2 : 1)
                 HStack(spacing: 4) {
                     Text(verbatim: lesson.timeRange)
@@ -78,7 +79,7 @@ struct TodayWidgetView: View {
                     }
                 }
                 .font(.system(size: expanded ? 13 : 9))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(ongoing ? Color.primary : .secondary)
             }
         }
     }

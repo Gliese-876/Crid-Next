@@ -133,6 +133,20 @@ struct ScheduledLesson: Equatable, Sendable {
     let endMinute: Int
     var status: TeachingDayStatus = .regular
     var isExam = false
+
+    func isInProgress(at instant: Date) -> Bool {
+        status.holiday == nil && start <= instant && instant < end
+    }
+}
+
+/// A single snapshot drives the board, open popovers and editors. Endpoints
+/// are exclusive, so simultaneous starts and ends require just one refresh.
+struct ScheduleActivity {
+    let instant: Date
+    var current: [ScheduledLesson] = []
+    var nextChange: Date?
+
+    var featured: ScheduledLesson? { current.first(where: \.isExam) ?? current.first }
 }
 
 struct ScheduleDay: Identifiable, Sendable {
@@ -294,6 +308,18 @@ final class ScheduleEngine: Sendable {
         }
         while index < dated.count { appendDated() }
         return ScheduleDay(date: day, week: week, status: status, lessons: lessons)
+    }
+
+    func activity(at instant: Date) -> ScheduleActivity {
+        var activity = ScheduleActivity(instant: instant,
+            nextChange: addingDay(to: calendar.startOfDay(for: instant)))
+        for lesson in lessons(on: instant) where lesson.end > instant {
+            let active = lesson.isInProgress(at: instant)
+            if active { activity.current.append(lesson) }
+            let change = active ? lesson.end : lesson.start
+            activity.nextChange = min(activity.nextChange ?? change, change)
+        }
+        return activity
     }
 
     func nextLesson(after date: Date) -> ScheduledLesson? {

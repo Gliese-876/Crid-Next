@@ -1,0 +1,175 @@
+
+import AppKit
+import SwiftUI
+extension EnvironmentValues {
+    @Entry var journeyReduceMotion = false
+}
+
+@MainActor @Observable
+final class WindowJourney {
+    var reduced = false
+    private var started = false
+
+    // Use a real local Monday in the future so the window never races a wall-clock deadline.
+    static let calendar = ScheduleDate.calendar(in: .current)
+    static let monday = calendar.date(byAdding: .day, value: 7,
+        to: ScheduleDate.weekStart(containing: .now, calendar: calendar))!
+    static let now = calendar.date(bySettingHour: 8, minute: 35, second: 0, of: monday)!
+
+    nonisolated static let directory = Bundle.main.bundleURL.deletingLastPathComponent()
+    nonisolated static let snapshot = directory.appending(path: "widget.json")
+    private struct Published: Decodable {
+        let timetable: SavedTimetable
+        let holidaySettings: HolidaySettings?
+        static func read() throws -> Published {
+            try JSONDecoder().decode(Self.self, from: Data(contentsOf: WindowJourney.snapshot))
+        }
+    }
+
+    static func isolatedStore() throws -> TimetableStorage {
+        let folder = directory.appending(path: "test-data")
+        let store = TimetableStorage(directory: folder)
+        if !FileManager.default.fileExists(atPath: folder.path) {
+            _ = try store.saveHolidays(HolidaySettings(enabled: false, automaticUpdates: false))
+        }
+        return store
+    }
+
+    init() {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 25) {
+            print("FAIL  Test window timeout")
+            exit(1)
+        }
+    }
+
+    func run(_ library: TimetableLibrary) async {
+        guard !started else { return }
+        started = true
+        do {
+            try await exercise(library)
+            print("PASS  Window, gestures, editing and widget snapshot")
+            exit(0)
+        } catch {
+            print("FAIL  \(error)")
+            exit(1)
+        }
+    }
+
+    private struct Failure: Error { let reason: String }
+
+    private func wait(_ reason: String, until ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(4)
+        while !ready() {
+            guard ContinuousClock.now < deadline else { throw Failure(reason: reason) }
+            try await Task.sleep(for: .milliseconds(15))
+        }
+    }
+
+    private func accept(_ sheet: NSWindow) throws {
+        // Route Return directly to this sheet's default action without posting system events.
+        guard let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: sheet.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36),
+              sheet.performKeyEquivalent(with: enter) else { throw Failure(reason: "No default action for the active sheet") }
+    }
+
+    private func exercise(_ library: TimetableLibrary) async throws {
+        let date = ScheduleDate.format(Self.monday, calendar: Self.calendar)
+        let course = Course(name: "Physics", lessons: [Lesson(weekday: 1, startPeriod: 1, endPeriod: 2,
+                                                            date: date, location: "Room A", teacher: "Private teacher")])
+        let data = try PlanCodec.encode(PlanPackage(name: "A", courses: [course]))
+        let html = """
+        <table><tr><th>考试科目</th><th>考试日期</th><th>考试时段</th><th>考试地点</th><th>座位号</th></tr>
+        <tr><td>Physics</td><td>\(date)</td><td>08:30-09:30</td><td>Room B</td><td>007</td></tr></table>
+        """
+        try await wait("Window did not open") { NSApp.windows.contains { $0.isVisible && $0.contentView != nil } }
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
+              let root = window.contentView else { throw Failure(reason: "Missing timetable window") }
+        let exam = Data(html.utf8)
+        for (name, input) in [("A.json", data), ("exams.html", exam), ("exams.html", exam)] {
+            let url = Self.directory.appending(path: name)
+            try input.write(to: url)
+            library.importTimetable(from: url, examsOnly: name.hasSuffix("html"))
+            try await wait("Preview \(name)") { window.attachedSheet?.isVisible == true }
+            guard let sheet = window.attachedSheet else { throw Failure(reason: "Missing import preview") }
+            try accept(sheet)
+            try await wait("Save \(name)") { window.attachedSheet == nil && library.active != nil }
+        }
+        let current = try Published.read()
+        guard current.timetable.plan.courses.count == 2,
+              library.activity.current.count == 2, library.activity.featured?.isExam == true else {
+            throw Failure(reason: "Same-name class and exam must stay separate")
+        }
+        let schedule = WidgetSchedule(timetable: current.timetable, holidays: current.holidaySettings ?? HolidaySettings())
+        guard case .next(.inClass(let featured)) = schedule.snapshot(for: .next, at: Self.now).content,
+              featured.isExam, featured.location == "Room B",
+              current.timetable.plan.courses.flatMap(\.lessons).allSatisfy({ $0.teacher.isEmpty && $0.note.isEmpty }) else {
+            throw Failure(reason: "Widget must prioritize the exam without exposing private data")
+        }
+        try await wait("Timetable window not ready") { board != nil }
+        func isWeek(_ n: Int) -> Bool { library.engine?.weekNumber(on: library.viewingDate) == n }
+        func sliding() -> Bool { root.tree.contains { $0.layer?.animation(forKey: "weekTravel") != nil } }
+        func swipe(_ direction: CGFloat) throws {
+            guard let capture = board, let receive = capture.receive else { throw Failure(reason: "Missing contact receiver") }
+            for (phase, x, seconds) in [(WeekSwipeGesture.Phase.began, 0.0, 0.0), (.changed, 135.0, 0.03), (.ended, 0.0, 0.04), (.momentum, 600.0, 0.7)] {
+                _ = receive(.init(phase: phase, x: direction * x, y: 0, timestamp: ProcessInfo.processInfo.systemUptime + seconds),
+                            capture.bounds.width, true)
+            }
+        }
+        try swipe(-1)
+        try await wait("First turn did not start") { isWeek(2) && sliding() }
+        try swipe(1)
+        try await wait("Reverse did not return to Monday") { isWeek(1) && !sliding() }
+        try swipe(-1)
+        try await wait("Turn did not start") { sliding() }
+        reduced = true
+        try await wait("Reducing motion must keep the selected week") { isWeek(2) && !sliding() }
+        try swipe(-1)
+        guard isWeek(3), !sliding() else { throw Failure(reason: "Reduced motion must skip the transition") }
+        guard let menu = NSApp.mainMenu?.items.compactMap(\.submenu).first(where: { $0.title == "Timetable" }) else {
+            throw Failure(reason: "Missing timetable menu")
+        }
+        menu.update()
+        let index = menu.indexOfItem(withTitle: "Today")
+        guard index >= 0, menu.items[index].isEnabled else { throw Failure(reason: "Missing Today action") }
+        menu.performActionForItem(at: index)
+        func tile(_ name: String) -> NSButton? {
+            root.tree.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == name }
+        }
+        try await wait("Today must restore both events") { isWeek(1) && !sliding() && tile("Exam · Physics") != nil }
+        guard let button = tile("Physics"), button.toolTip?.contains("In Class") == true,
+              tile("Exam · Physics")?.toolTip?.contains("Exam in Progress") == true,
+              button.accessibilityPerformPress() else { throw Failure(reason: "Missing active course action") }
+        try await wait("The course button must present the editor") { window.attachedSheet != nil }
+        guard case .course(0) = library.sheet, let sheet = window.attachedSheet else {
+            throw Failure(reason: "Wrong course editor")
+        }
+        func findName() -> NSTextField? {
+            sheet.contentView?.tree.compactMap { $0 as? NSTextField }.first { $0.stringValue == course.name }
+        }
+        try await wait("Name field did not load") { findName() != nil }
+        guard let name = findName(), sheet.makeFirstResponder(name), let editor = name.currentEditor() as? NSTextView else {
+            throw Failure(reason: "Unable to edit the chosen course")
+        }
+        var edited = course
+        edited.name = "Mechanics"
+        editor.insertText(edited.name, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        sheet.makeFirstResponder(nil)
+        try await wait("Name edit did not commit") { name.stringValue == edited.name }
+        try accept(sheet)
+        try await wait("Saving did not refresh the board") { window.attachedSheet == nil && tile(edited.name) != nil }
+        let reopened = TimetableLibrary()
+        guard reopened.active?.plan.courses.first == edited, reopened.active?.plan.courses.last?.isExam == true,
+              try Published.read().timetable.plan.courses.first?.name == edited.name else {
+            throw Failure(reason: "Edit did not survive reopening or reach the widget")
+        }
+    }
+
+    private var board: WeekTrackpadInput.CaptureView? {
+        NSApp.windows.compactMap(\.contentView).flatMap(\.tree).compactMap { $0 as? WeekTrackpadInput.CaptureView }.first
+    }
+}
+
+private extension NSView {
+    var tree: [NSView] { [self] + subviews.flatMap(\.tree) }
+}

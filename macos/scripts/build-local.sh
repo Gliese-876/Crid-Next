@@ -109,6 +109,7 @@ cp "$project_dir/../LICENSE" "$app/Resources/LICENSE"
 cp "$configuration/AppIcon.icns" "$app/Resources/AppIcon.icns"
 copy_localizations "$project_dir/App" "$app/Resources"
 copy_localizations "$project_dir/Widgets" "$widgets/Resources"
+cp "$project_dir/Widgets/CridNextWidget.icns" "$widgets/Resources/CridNextWidget.icns"
 write_standalone_info "$configuration/AppInfo.plist" "$app/Info.plist" CridNext cn.crid.next.macos
 write_standalone_info "$configuration/WidgetsInfo.plist" "$widgets/Info.plist" CridNextWidgets cn.crid.next.macos.widgets
 sign_standalone_bundle "$configuration/Widgets.entitlements" "${widgets%/Contents}" "$staging/widgets.entitlements" read-only "$snapshot_file"

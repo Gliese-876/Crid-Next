@@ -205,7 +205,7 @@ struct WidgetCourseCard<Details: View>: View {
         HStack(spacing: 3) {
             if lesson.isExam || lesson.isMakeup {
                 WidgetEventBadge(exam: lesson.isExam, compact: compactBadge)
-            } else {
+            } else if mode == .fullColor || isInClass {
                 Capsule()
                     .fill(tint)
                     .frame(width: isInClass ? 4 : 2)
@@ -227,7 +227,7 @@ struct WidgetCourseCard<Details: View>: View {
         .overlay {
             if isInClass || needsBorder {
                 shape
-                    .strokeBorder(Color.primary.opacity(isInClass ? 1 : 0.62), lineWidth: isInClass ? 1.5 : 0.75)
+                    .strokeBorder(Color.primary.opacity(isInClass ? 1 : 0.62), lineWidth: isInClass ? (needsBorder ? 2.5 : 1.5) : 0.75)
                     .widgetAccentable()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

@@ -25,6 +25,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Side-loaded ABI packages share the universal APK's update identity.
+    // Store distribution uses the AAB, and normal development builds stay unsplit.
+    if (providers.gradleProperty("cridSplitApks").orNull == "true") {
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+                isUniversalApk = true
+            }
+        }
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {

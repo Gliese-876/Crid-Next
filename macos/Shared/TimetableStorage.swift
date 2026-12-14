@@ -61,7 +61,7 @@ struct TimetableStorage {
         return (active.timetable, active.holidaySettings ?? HolidaySettings())
     }
 
-    /// The CLT build uses a development-only snapshot when an Apple signing team is unavailable.
+    /// Standalone builds share only a compact snapshot when no App Group is configured.
     /// The full library stays in the app's sandbox, and the widget can only read this file.
     func publishLocalWidgetSnapshot(current: TimetableSelection) throws -> Bool {
         guard let snapshot = Self.localWidgetSnapshotURL else { return false }
@@ -101,11 +101,23 @@ struct TimetableStorage {
         }
     }
 
-    private static var localWidgetSnapshotURL: URL? {
-        guard let path = Bundle.main.object(forInfoDictionaryKey: "CridNextLocalWidgetSnapshot") as? String,
-              path.hasPrefix("/") else { return nil }
-        return URL(fileURLWithPath: path, isDirectory: false)
-    }
+    private static let localWidgetSnapshotURL: URL? = {
+        guard let relative = Bundle.main.object(forInfoDictionaryKey: "CridNextLocalWidgetSnapshot") as? String,
+              relative == "/Library/Application Support/Crid Next Widget/active.json" else { return nil }
+        // Foundation's home directory is the current sandbox. The app and its widget
+        // have different containers, but their home-relative entitlements refer to
+        // the same account. Resolve that account only for the standalone build.
+        var record = passwd()
+        var entry: UnsafeMutablePointer<passwd>?
+        var storage = [CChar](repeating: 0, count: max(16_384, sysconf(_SC_GETPW_R_SIZE_MAX)))
+        return storage.withUnsafeMutableBufferPointer { buffer in
+            guard let base = buffer.baseAddress,
+                  getpwuid_r(getuid(), &record, base, buffer.count, &entry) == 0,
+                  let home = entry?.pointee.pw_dir else { return nil }
+            return URL(fileURLWithFileSystemRepresentation: home, isDirectory: true, relativeTo: nil)
+                .appending(path: String(relative.dropFirst()), directoryHint: .notDirectory)
+        }
+    }()
 
     private struct LocalWidgetRevision: Decodable {
         let revision: UUID

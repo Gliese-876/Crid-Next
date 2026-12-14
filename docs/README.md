@@ -1,6 +1,6 @@
 # Crid Next 文档
 
-[项目首页](../README.md)提供安装包与源码入口。Android 13 及以上版本可安装 [2.2.0](releases/v2.2.0.md)。Android 12 适用 [2.1.0](releases/v2.1.0.md)。macOS 26 及以上版本支持[本机构建](../macos/README.md)。
+[项目首页](../README.md)提供安装包与源码入口。Android 13 及以上版本可安装 [2.2.0](releases/v2.2.0.md)。Android 12 适用 [2.1.0](releases/v2.1.0.md)。macOS 26 及以上版本可选择[Apple 芯片、Intel 或通用安装包](../macos/README.md)，也可从源码构建。
 
 ## 使用与配置
 

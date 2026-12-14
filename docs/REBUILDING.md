@@ -32,6 +32,17 @@ On Windows, run the equivalent command in PowerShell.
 
 The debug output is `app/build/outputs/apk/debug/app-debug.apk`. If the build fails before compilation, check the selected JDK, the Android SDK path and the installed SDK platforms. Use offline mode only after the wrapper and all dependencies are cached.
 
+### Architecture-specific Android packages
+
+The default build produces one universal APK. To reproduce the [per-architecture APKs](https://developer.android.com/build/configure-apk-splits), invoke the release assembly task separately from the Android App Bundle (AAB) task. Building both in split mode can cause the bundle tool to receive multiple resource tables.
+
+```sh
+sh ./gradlew :app:bundleRelease
+sh ./gradlew -PcridSplitApks=true :app:assembleRelease
+```
+
+Release packages share the same application ID, version and compiled code. Each architecture-specific APK includes only the native libraries for its target. See the [release procedure](发布流程.md) for signed package verification and Mac disk images.
+
 ## 3. Replacement library compilation
 
 JExcelAPI 2.6.12 reads binary Excel workbooks in the Android app. Its [complete source ZIP](../third_party/jxl-2.6.12-complete-sources.zip) includes the original build files, resources and generated lexer. The following portable recipe uses Python 3 and the JDK. It does not require a lexer generator or Log4j.

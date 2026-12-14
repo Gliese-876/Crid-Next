@@ -4,15 +4,23 @@
 
 Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导入北京师范大学北京校区和珠海校区的教务课表与考试安排。周课表按实际授课日期显示单双周课程、连堂课和补课，「今天」页面提供当前课程和下一项安排的时间与地点。
 
-**[下载 Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Mac 构建与使用](macos/README.md) · [文档目录](docs/README.md)
+**[Android · ARM64](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk)**　·　**[Mac · Apple 芯片](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)**　·　[全部安装包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)　·　[文档目录](docs/README.md)
 
-## 版本与系统要求
+## 2.2.0 下载与系统要求
 
-| 版本 | 系统要求 | 安装方式 |
-| --- | --- | --- |
-| Android 2.2.0 | Android 13 及以上 | 在[发行页](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)下载并打开 `Crid-Next-2.2.0.apk`。从 2.1.0 升级时保留原应用，直接覆盖安装。 |
-| Android 2.1.0 | Android 12 | 下载[旧版安装包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)或使用 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。此版本不支持考试导入。 |
-| Mac 源码版 | macOS 26 及以上 | [在本机编译](macos/README.md)，可查看周课表、导入考试和使用三种桌面小组件。 |
+### Android 13 及以上
+
+多数手机和平板适用 [ARM64 安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk)。若不确定设备架构，请使用[通用安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)。从 2.1.0 正式版升级时可直接覆盖安装。其他架构见[安装包选择说明](docs/releases/v2.2.0.md)。
+
+Android 12 设备请继续使用 [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) 或 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。该版本不支持考试导入。
+
+### macOS 26 及以上
+
+使用 Apple 芯片的 Mac 推荐下载 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)，Intel 机型请使用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg)。[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)包含两种架构，适用于需要在不同机型间共用安装包的场景。
+
+Mac 应用和小组件采用临时签名，未经 Apple 公证，系统可能阻止首次打开。安装、验证与本机构建方法见 [Mac 指南](macos/README.md)。
+
+## 主要功能
 
 [考试安排](docs/考试导入与提醒.md)与普通课程分别保存。课程因调休而变更时，考试仍按公布的日期显示。两端的课表和桌面小组件均可标记进行中的课程与考试。[2.2.0 发行说明](docs/releases/v2.2.0.md)
 

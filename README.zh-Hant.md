@@ -4,15 +4,23 @@
 
 Crid Next 是適用於 Android 與 macOS 的本機課表應用程式，支援匯入北京師範大學北京校區及珠海校區的課程與考試安排。週課表依實際授課日期顯示單雙週課程、連堂課及補課，「今天」頁面提供目前課程與下一項安排的時間和地點。
 
-**[下載 Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Mac 建置與使用](macos/README.md) · [文件目錄](docs/README.md)
+**[Android · ARM64](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk)**　·　**[Mac · Apple 晶片](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)**　·　[全部安裝包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)　·　[文件目錄](docs/README.md)
 
-## 版本與系統需求
+## 2.2.0 下載與系統需求
 
-| 版本 | 系統需求 | 安裝方式 |
-| --- | --- | --- |
-| Android 2.2.0 | Android 13 以上 | 從[發行頁](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)下載並開啟 `Crid-Next-2.2.0.apk`。從 2.1.0 升級時保留原有應用程式，直接安裝更新。 |
-| Android 2.1.0 | Android 12 | 下載[舊版安裝包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)或使用 [Gitee 舊版鏡像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。此版本不支援考試匯入。 |
-| Mac 原始碼版 | macOS 26 以上 | [在本機編譯](macos/README.md)後，可查看週課表、匯入考試及使用三種桌面小工具。 |
+### Android 13 以上
+
+多數手機與平板適用 [ARM64 安裝包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk)。若不確定裝置架構，請使用[通用安裝包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)。從 2.1.0 正式版升級時可直接安裝更新。其他架構見[安裝包選擇說明](docs/releases/v2.2.0.md)。
+
+Android 12 裝置請繼續使用 [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) 或 [Gitee 舊版鏡像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。此版本不支援考試匯入。
+
+### macOS 26 以上
+
+採用 Apple 晶片的 Mac 建議下載 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)，Intel 機型請使用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg)。[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)包含兩種架構，適合需要在不同機型間共用安裝包的情況。
+
+Mac 應用程式與小工具採用臨時簽署，未經 Apple 公證，系統可能阻止首次開啟。安裝、驗證與本機建置方式見 [Mac 指南](macos/README.md)。
+
+## 主要功能
 
 [考試安排](docs/考试导入与提醒.md)與一般課程分別儲存。一般課程因調休而變動時，考試仍依公告日期顯示。兩端的課表與桌面小工具均可標示進行中的課程與考試。[2.2.0 發行說明](docs/releases/v2.2.0.md)
 

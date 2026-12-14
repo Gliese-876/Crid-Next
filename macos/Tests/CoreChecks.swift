@@ -744,6 +744,9 @@ struct CoreChecks {
             let output = temp.appending(path: name).appendingPathExtension("xlsx")
             let zip = Process()
             zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            // Info-ZIP treats ZIP and ZIPOPT as arguments. A parent's environment
+            // must never redirect fixture output outside the temporary directory.
+            zip.environment = ["PATH": "/usr/bin:/bin"]
             zip.currentDirectoryURL = files
             zip.arguments = ["-q", "-r", output.path, "xl"]
             try zip.run()

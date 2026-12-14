@@ -18,7 +18,7 @@ plutil -insert LSUIElement -bool true "$plist"
 # Do not compile any reader for app data, shared containers or personal calendars.
 sed -i '' -e '/^    static func forApp()/,/^    }/d' -e '/^    static func loadActive()/,/^    }/d' \
     -e '/^    private static func sharedStorage()/,/^    }/d' \
-    -e '/^    private static var localWidgetSnapshotURL:/,/^    }/c\
+    -e '/^    private static let localWidgetSnapshotURL:/,/^    }()/c\
     private static var localWidgetSnapshotURL: URL? { WindowJourney.snapshot }
 ' "$src/TimetableStorage.swift"
 sed '/^struct ScheduleWidgetTimeline:/,/^}/d' Widgets/ScheduleWidgetTimeline.swift > "$src/WidgetSchedule.swift"
@@ -45,7 +45,7 @@ sed -i '' -e '/private var library = TimetableLibrary()/a\
 ' "$src/CridNextApp.swift"
 grep -q 'await journey.run(library)' "$src/CridNextApp.swift"
 cp scripts/WindowJourney.swift "$src"
-if grep -Eq 'forApp\(|loadActive\(|containerURL|applicationSupportDirectory|WidgetCenter\.shared|EKEventStore' "$src"/*.swift; then
+if grep -Eq 'forApp\(|loadActive\(|containerURL|applicationSupportDirectory|getpwuid_r|WidgetCenter\.shared|EKEventStore' "$src"/*.swift; then
     echo 'Test isolation failed. Check storage and calendar dependencies.' >&2
     exit 1
 fi

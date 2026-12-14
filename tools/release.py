@@ -68,12 +68,16 @@ def source(root, revision):
     return commit, archive, pin, config
 
 
-def build_unsigned(root, offline):
-    # A clean checkout and an isolated output directory prevent accidentally packaging stale files.
+def gradle(root, offline, tasks):
     cmd = ["sh", "./gradlew", "--no-daemon", "--no-configuration-cache", "--console=plain", "--max-workers=2"]
     if offline:
         cmd.append("--offline")
-    subprocess.run(cmd + TASKS, cwd=root, check=True)
+    subprocess.run(cmd + tasks, cwd=root, check=True)
+
+
+def build_unsigned(root, offline):
+    # A clean checkout and an isolated output directory prevent accidentally packaging stale files.
+    gradle(root, offline, TASKS)
     results = []
     for suite, folder in (("coreJvm", "core/build/test-results/test"),
                           ("appReleaseJvm", "app/build/test-results/testReleaseUnitTest")):
@@ -144,13 +148,46 @@ def inspect_pair(tools, apk, aab, mapping, root, config):
     return {"apk": libs, "aab": ["base/" + k for k in libs]}
 
 
-def verify_signatures(tools, apk, aab, pin):
+def verify_apk_signature(tools, apk, pin):
     info = output(tools / "apksigner", "verify", "--verbose", "--print-certs", apk)
     fingerprints = re.findall(r"certificate sha-256 digest: ([a-f0-9]{64})", info.lower())
     require("Number of signers: 1" in info.splitlines() and set(fingerprints) == {pin},
             "The APK signer does not match the registered certificate.")
+
+
+def verify_signatures(tools, apk, aab, pin):
+    verify_apk_signature(tools, apk, pin)
     # A partially signed JAR can also yield "jar verified", so check every entry.
     subprocess.run(["java", ROOT / "tools/VerifyBundle.java", aab, pin], check=True)
+
+
+def architecture_apks(root, stage, tools, universal, signed_input, pin, offline):
+    # Resource shrinking produces multiple resource tables for ABI builds. AGP
+    # needs the bundle invocation to finish before enabling that split.
+    gradle(root, offline, ["-PcridSplitApks=true", ":app:assembleRelease"])
+    outputs = root / "app/build/outputs"
+    folder = outputs / "apk/release"
+    common = payload(universal)
+    require(payload(folder / "app-universal-release-unsigned.apk") == common,
+            "The split build changed the universal APK.")
+    require(digest(outputs / "mapping/release/mapping.txt") == digest(stage / "r8-mapping.txt"),
+            "The split build produced a different R8 mapping.")
+    variants = {}
+    for abi in ABIS:
+        original = folder / f"app-{abi}-release-unsigned.apk"
+        name = universal.stem.removesuffix("-unsigned") + "-" + abi
+        dest = stage / (name + (".apk" if signed_input else "-unsigned.apk"))
+        expected = {k: v for k, v in common.items() if not k.startswith("lib/") or k.startswith(f"lib/{abi}/")}
+        require(payload(original) == expected, f"Unexpected content for {abi}.")
+        if signed_input:
+            shutil.copyfile(signed_input.with_stem(signed_input.stem + "-" + abi), dest)
+            verify_apk_signature(tools, dest, pin)
+            require(payload(dest) == expected, f"Signed package differs from {abi} build.")
+        else:
+            shutil.copyfile(original, dest)
+        output(tools / "zipalign", "-c", "-P", "16", "4", dest)
+        variants[abi] = dest.name
+    return variants
 
 
 def manifest(stage, details, signed):
@@ -170,7 +207,13 @@ def main():
                       help="Verify both signatures and compare every payload entry with a clean build")
     parser.add_argument("--commit", help="Build this Git commit, ignoring working tree edits (default: clean HEAD)")
     parser.add_argument("--offline", action="store_true", help="Use Gradle's existing dependency cache")
+    parser.add_argument("--split-apks", action="store_true",
+                        help="Also build per-ABI APKs. For signed.apk supply signed-<abi>.apk beside it.")
+    parser.add_argument("--macos", action="store_true",
+                        help="During finalization, include arm64, Intel and universal macOS disk images")
     args = parser.parse_args()
+    if args.macos and (not args.finalize or sys.platform != "darwin"):
+        parser.error("--macos requires --finalize on macOS")
     for key in list(os.environ):
         if key.startswith("CRID_RELEASE_"):
             del os.environ[key]
@@ -212,6 +255,15 @@ def main():
         mapping = stage / "r8-mapping.txt"
         shutil.copyfile(build / "mapping/release/mapping.txt", mapping)
         libraries = inspect_pair(tools, apk, aab, mapping, root, config)
+        if args.split_apks:
+            results["architectureApks"] = architecture_apks(
+                root, stage, tools, apk, args.finalize[0] if signed else None, pin, args.offline)
+        if args.macos:
+            package = root / "macos/scripts/package-dmg.py"
+            summary = root.parent / "macos.json"
+            subprocess.run([sys.executable, package, stage, config["versionName"],
+                            str(config["versionCode"]), summary], cwd=root, check=True)
+            results["macOS"] = json.loads(summary.read_text())
         archive.rename(stage / (prefix + "-source.zip"))
         for path in COPIES:
             shutil.copy(root / path, stage)

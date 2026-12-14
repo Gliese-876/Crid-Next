@@ -4,17 +4,17 @@
 
 Crid Next 是一款本地课表应用。你可以从北京师范大学北京、珠海两校区的教务系统导入课表，在「今天」查下一节课的教室，或在周课表核对单双周、连堂和换教室的安排。
 
-**[下载 Android 2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)** · [Gitee 镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0) · [Mac 构建与使用](macos/README.md) · [文档目录](docs/README.md)
+**[下载 Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Mac 构建与使用](macos/README.md) · [文档目录](docs/README.md)
 
 ## 应该用哪个版本
 
 | 版本 | 系统 | 从哪里开始 |
 | --- | --- | --- |
-| Android 发行版 `v2.1.0` | Android 12 及以上 | 在发行页下载 `Crid-Next-2.1.0.apk`，打开后按系统提示安装。 |
-| Android 开发版 `main` | Android 13 及以上 | [从源码构建](docs/REBUILDING.md)，可导入考试、自动更新调休，并可再次点「课表」返回本周。 |
-| macOS 开发版 `main` | macOS 26 及以上 | [在本机编译](macos/README.md)，可查看周课表、导入考试和使用三种桌面小组件。 |
+| Android 2.2.0 | Android 13 及以上 | 在[发行页](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)下载并打开 `Crid-Next-2.2.0.apk`。从 2.1.0 升级时保留原应用，直接覆盖安装。 |
+| Android 2.1.0 | Android 12 | 下载[旧版安装包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)或使用 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。这个版本尚未支持考试导入。 |
+| Mac 源码版 | macOS 26 及以上 | [在本机编译](macos/README.md)，可查看周课表、导入考试和使用三种桌面小组件。 |
 
-**找不到考试入口时，先检查安装来源。** 公开的 [Android 2.1.0](docs/releases/v2.1.0.md) 不含考试导入。Android 与 Mac 的 2.2.0 开发版可以导入考表，还会在周课表和桌面小组件中标出正在进行的课程与考试。[查看开发版变化](CHANGELOG.md)
+**期末考试单独显示。** [把考试安排加到课表](docs/考试导入与提醒.md)后，即使普通课因调休而变动，考试也会保留公布的日期。两端的课表和桌面小组件都会标出正在进行的课程和考试。[查看 2.2.0 更新](docs/releases/v2.2.0.md)
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Android 浅色 Material 周课表，考试卡片带有琥珀色点纹">
@@ -33,8 +33,8 @@ Crid Next 是一款本地课表应用。你可以从北京师范大学北京、�
 
 ## 期末与换机
 
-- **期末加考。** 在开发版中把[示例考表](examples/exams.html)合并到已有方案，确认同名课程仍在。真实考表的入口和改期处理见[导入考试](docs/考试导入与提醒.md)。
-- **遇到调休。** 开发版会优先核对官方公告。只有开启「从系统日历补充」并授权后，才会在公告不可用时尝试识别全天日程。单独的补班标记无法确定学校要补哪天的课。[查看调休规则](docs/官方数据来源.md)
+- **期末加考。** 把[示例考表](examples/exams.html)合并到已有方案，确认同名课程仍在。真实考表的入口和改期处理见[导入考试](docs/考试导入与提醒.md)。
+- **遇到调休。** 应用会优先核对官方公告。只有开启「从系统日历补充」并授权后，才会在公告不可用时尝试识别全天日程。单独的补班标记无法确定学校要补哪天的课。[查看调休规则](docs/官方数据来源.md)
 - **换设备。** 逐个方案导出 JSON 数据文件，并另记学期日期和节次作息。图片和 PDF 只能用来查看或分享。考试文件可能含座位号，分享前请核对内容。[导出与恢复](docs/导出设计.md)
 
 ## 参与项目

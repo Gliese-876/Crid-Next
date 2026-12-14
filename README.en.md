@@ -4,17 +4,17 @@
 
 Crid Next keeps your timetable on your device. Import a schedule from Beijing Normal University’s Beijing or Zhuhai campus, check the room for your next class, and see alternating weeks or changes of teacher in the weekly view.
 
-**[Download Android 2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)** · [Gitee mirror](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0) · [Build for Mac](macos/README.md) · [Documentation](docs/README.md)
+**[Download Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Build for Mac](macos/README.md) · [Documentation](docs/README.md)
 
 ## Choose a build
 
-| Build | Minimum system | What to expect |
+| Build | System | Installation |
 | --- | --- | --- |
-| Android release `v2.1.0` | Android 12 | Download `Crid-Next-2.1.0.apk` from the release page and open it to install. |
-| Android development branch `main` | Android 13 | [Build from source](docs/REBUILDING.md) for exam imports, automatic holiday updates and a second tap on Timetable to return to this week. |
-| Mac development branch `main` | macOS 26 | [Build locally](macos/README.md) for the weekly timetable, exam imports and three desktop widgets. |
+| Android 2.2.0 | Android 13 or later | Download `Crid-Next-2.2.0.apk` from the [release page](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) and open it. If you use 2.1.0, install the update over your existing copy. |
+| Android 2.1.0 | Android 12 | Use the [previous release](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) or its [Gitee mirror](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0). This version predates exam imports. |
+| Mac source | macOS 26 or later | [Build locally](macos/README.md) for the weekly timetable, exam imports and three desktop widgets. |
 
-**Missing the exam import option?** The [Android 2.1.0 release](docs/releases/v2.1.0.md) predates exam import. The 2.2.0 development builds for Android and Mac can import exams and highlight classes and exams in progress on the timetable and desktop widgets. [See the changelog](CHANGELOG.md).
+**Exams keep their published dates.** When you [add exams to a timetable](docs/考试导入与提醒.md), holiday changes can move a class without moving its exam. On Android and Mac, the timetable and widgets highlight classes and exams in progress. [See what changed in 2.2.0](docs/releases/v2.2.0.md).
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Light Material timetable on Android with dotted exam cards">
@@ -33,8 +33,8 @@ The screenshots use fictional schedules, with amber dots marking exams. In the M
 
 ## Exams, holidays and backups
 
-- **Exams.** On `main` you can merge the [sample exam table](examples/exams.html) into a plan while keeping the class with the same name. See the [exam guide](docs/考试导入与提醒.md) for campus navigation and rescheduling.
-- **Holidays.** The development builds check official notices first. If a notice is unavailable, the optional **Use calendar as a fallback** setting lets the app check all-day events locally after you grant access. A working weekend alone cannot tell the app which classes to move. See the [holiday rules](docs/官方数据来源.md).
+- **Exams.** Merge the [sample exam table](examples/exams.html) into a plan while keeping the class with the same name. See the [exam guide](docs/考试导入与提醒.md) for campus navigation and rescheduling.
+- **Holidays.** Both apps check official notices first. If a notice is unavailable, the optional **Use calendar as a fallback** setting lets the app check all-day events locally after you grant access. A working weekend alone cannot tell the app which classes to move. See the [holiday rules](docs/官方数据来源.md).
 - **Backups.** Export each plan as JSON and record your term dates and period times separately. Images and PDF files are for viewing or sharing. Review seat numbers and notes before sharing an exam schedule. See [export and restore](docs/导出设计.md).
 
 ## Contribute

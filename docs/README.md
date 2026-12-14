@@ -1,6 +1,6 @@
 # Crid Next 文档
 
-从[项目首页](../README.md)选择安装包或源码。页面中写明 `main` 的操作需要开发版，公开安装包的功能以[发行说明](releases/v2.1.0.md)为准。
+从[项目首页](../README.md)选择安装包或源码。[Android 2.2.0](releases/v2.2.0.md) 支持考试导入和自动调休。若设备使用 Android 12，请安装 [2.1.0](releases/v2.1.0.md)。
 
 ## 按任务查找
 
@@ -24,4 +24,4 @@
 | 构建 Android 和替换表格库 | [构建与重新链接](REBUILDING.md) · [兼容性](Android兼容性.md) |
 | 验证界面与性能 | [回归检查](验证.md) · [玻璃主题](液态玻璃验证.md) · [计算基准](../tools/performance/README.md) |
 | 打包与分发 | [发布流程](发布流程.md) · [许可范围](../LICENSING.md) · [第三方源码](../third_party/README.md) · [图片归属](assets/ATTRIBUTION.md) |
-| 追查版本变化 | [更新日志](../CHANGELOG.md) · [2.1.0](releases/v2.1.0.md) · [2.0.0](releases/v2.0.0.md) · [早期版本与原始验证记录](history/README.md) |
+| 追查版本变化 | [更新日志](../CHANGELOG.md) · [2.2.0](releases/v2.2.0.md) · [2.1.0](releases/v2.1.0.md) · [2.0.0](releases/v2.0.0.md) · [早期版本与原始验证记录](history/README.md) |

@@ -8,10 +8,11 @@ For a published build, download the matching source ZIP and `manifest.json` from
 
 | Release | Matching source | Commit |
 | --- | --- | --- |
+| [2.2.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) | `Crid-Next-2.2.0-source.zip` | See `sourceCommit` in the [release manifest](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/manifest.json). |
 | [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) | `Crid-Next-2.1.0-source.zip` | `f3e84b72c0768f2043e2fd3b41c8b00487028d47` |
 | [2.0.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.0.0) | `Crid-Next-2.0.0-source.zip` | `ffec2a9b7fa6dd97a9484f8fbeba79c6769b56e0` |
 
-A checkout of `main` includes changes made after the last release. The Android version string alone cannot identify a source tree. Both published tags support Android 12. The current branch requires Android 13.
+The main branch may change after a release, so use the tag or the commit recorded in the manifest. Version 2.2.0 requires Android 13 or later. For Android 12, use 2.1.0.
 
 ## 2. Build an unmodified copy
 

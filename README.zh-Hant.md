@@ -4,17 +4,17 @@
 
 Crid Next 會將課表保存在裝置上。你可以匯入北京師範大學北京、珠海兩校區的教務課表，在「今天」查下一節課的教室，或在週課表核對單雙週、連堂及教室變更。
 
-**[下載 Android 2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)** · [Gitee 鏡像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0) · [Mac 建置與使用](macos/README.md) · [文件目錄](docs/README.md)
+**[下載 Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Mac 建置與使用](macos/README.md) · [文件目錄](docs/README.md)
 
 ## 選擇版本
 
 | 版本 | 系統 | 使用方式 |
 | --- | --- | --- |
-| Android 發行版 `v2.1.0` | Android 12 以上 | 從發行頁下載 `Crid-Next-2.1.0.apk`，再依系統提示安裝。 |
-| Android 開發版 `main` | Android 13 以上 | [從原始碼建置](docs/REBUILDING.md)後，可匯入考試、自動更新調休，再點一次「課表」即可回到本週。 |
-| macOS 開發版 `main` | macOS 26 以上 | [在本機編譯](macos/README.md)後，可查看週課表、匯入考試及使用三種桌面小工具。 |
+| Android 2.2.0 | Android 13 以上 | 從[發行頁](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)下載並開啟 `Crid-Next-2.2.0.apk`。從 2.1.0 升級時保留原有應用程式，直接安裝更新。 |
+| Android 2.1.0 | Android 12 | 下載[舊版安裝包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)或使用 [Gitee 舊版鏡像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。這個版本尚未支援考試匯入。 |
+| Mac 原始碼版 | macOS 26 以上 | [在本機編譯](macos/README.md)後，可查看週課表、匯入考試及使用三種桌面小工具。 |
 
-**找不到考試入口時，請先確認安裝來源。** 公開的 [Android 2.1.0](docs/releases/v2.1.0.md) 沒有考試匯入功能。Android 與 Mac 的 2.2.0 開發版可匯入考表，也會在週課表及桌面小工具中標出進行中的課程與考試。[查看開發版變更](CHANGELOG.md)
+**期末考試獨立顯示。** [將考試安排加到課表](docs/考试导入与提醒.md)後，即使一般課程因調休而變動，考試也會保留公告日期。兩端的課表及桌面小工具都會標出進行中的課程與考試。[查看 2.2.0 更新](docs/releases/v2.2.0.md)
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Android 淺色 Material 週課表，考試卡片有琥珀色圓點">
@@ -33,8 +33,8 @@ Crid Next 會將課表保存在裝置上。你可以匯入北京師範大學北�
 
 ## 期末與換機
 
-- **匯入考試。** 開發版可以把[範例考表](examples/exams.html)合併到已有課表，同名課程仍會保留。教務入口與改期處理請看[考試指南](docs/考试导入与提醒.md)。
-- **核對調休。** 開發版優先讀取官方公告。啟用「從系統日曆補充」並授權後，如果公告暫時無法取得，應用程式才會在本機辨識全天行程。只有補班標記時，無法確定要補哪天的課。[查看判斷規則](docs/官方数据来源.md)
+- **匯入考試。** 將[範例考表](examples/exams.html)合併到已有課表，同名課程仍會保留。教務入口與改期處理請看[考試指南](docs/考试导入与提醒.md)。
+- **核對調休。** 應用程式優先讀取官方公告。啟用「從系統日曆補充」並授權後，如果公告暫時無法取得，應用程式才會在本機辨識全天行程。只有補班標記時，無法確定要補哪天的課。[查看判斷規則](docs/官方数据来源.md)
 - **備份課表。** 逐一匯出各方案的 JSON 資料檔，另記學期日期與節次作息。圖片及 PDF 只能用於查看和分享。考表可能含座位號，分享前請先檢查。[匯出與還原](docs/导出设计.md)
 
 ## 參與專案

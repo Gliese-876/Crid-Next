@@ -2,9 +2,9 @@
 
 [返回首页](README.md) · [发行下载](https://github.com/Gliese-876/Crid-Next/releases) · [早期版本索引](docs/history/README.md)
 
-## 2.2.0 开发版
+## 2.2.0 · 2026-12-14
 
-2.2.0 仍在开发中，Android 需要 13 及以上，Mac 需要 macOS 26 及以上。当前公开安装包为 [Android 2.1.0](docs/releases/v2.1.0.md)，仍支持 Android 12。
+[Android 2.2.0](docs/releases/v2.2.0.md) 需要 Android 13 或更高版本。使用 Android 12 时，请保留 [2.1.0](docs/releases/v2.1.0.md)。Mac 版可以在 macOS 26 或更高版本上[从源码构建](macos/README.md)。
 
 ### 两端共用的课表规则
 
@@ -27,10 +27,11 @@
 - 「周课表」小组件会在上课时显示时间、课名和教室，课间恢复日期范围。详见 [Mac 指南](macos/README.md)。
 - 感谢[方缘](https://github.com/Fangyuanz06)在 [PR #3](https://github.com/Gliese-876/Crid-Next/pull/3) 中贡献的翻周、课程高亮、小组件和图标改进。
 
-## 公开发行版
+## Android 发行记录
 
 | Android 版本 | 构建日期（北京时间） | 主要变化 |
 | --- | --- | --- |
+| [2.2.0](docs/releases/v2.2.0.md) | 2026-12-14 | 支持导入考试、自动核对调休、再次点「课表」返回本周，以及在小组件里查看正在进行的安排。 |
 | [2.1.0](docs/releases/v2.1.0.md) | 2026-11-20 | 增加液态玻璃、午休和晚休显示、触感开关，缩小底栏采集背景的范围。 |
 | [2.0.0](docs/releases/v2.0.0.md) | 2026-10-06 | 首次公开 Android 源码和签名安装包，支持多学期课表、提醒、小组件与导出。 |
 

@@ -14,7 +14,7 @@ Crid Next keeps your timetable on your device. Import a schedule from Beijing No
 | Android development branch `main` | Android 13 | [Build from source](docs/REBUILDING.md) for exam imports, automatic holiday updates and a second tap on Timetable to return to this week. |
 | Mac development branch `main` | macOS 26 | [Build locally](macos/README.md) for the weekly timetable, exam imports and three desktop widgets. |
 
-**Missing the exam import option?** Both Android builds currently report version 2.1.0. The published package matches the [release tag](docs/releases/v2.1.0.md). The [changelog](CHANGELOG.md) identifies changes made since then.
+**Missing the exam import option?** The [Android 2.1.0 release](docs/releases/v2.1.0.md) predates exam import. The 2.2.0 development builds for Android and Mac can import exams and highlight classes and exams in progress on the timetable and desktop widgets. [See the changelog](CHANGELOG.md).
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Light Material timetable on Android with dotted exam cards">

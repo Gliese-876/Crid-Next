@@ -117,11 +117,11 @@ try {
         Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
     if (-not $buildTools) { throw 'Install a stable Android SDK Build Tools release.' }
     $keytool = Join-Path $jdk 'bin/keytool.exe'
-    $jarsigner = Join-Path $jdk 'bin/jarsigner.exe'
+    $java = Join-Path $jdk 'bin/java.exe'
     $apksigner = Join-Path $buildTools.FullName 'apksigner.bat'
     $zipalign = Join-Path $buildTools.FullName 'zipalign.exe'
     $aapt = Join-Path $buildTools.FullName 'aapt.exe'
-    foreach ($toolPath in @($keytool, $jarsigner, $apksigner, $zipalign, $aapt)) {
+    foreach ($toolPath in @($keytool, $java, $apksigner, $zipalign, $aapt)) {
         if (-not (Test-Path -LiteralPath $toolPath)) { throw "Required release tool is missing: $toolPath" }
     }
     $env:JAVA_HOME = $jdk
@@ -148,45 +148,20 @@ try {
     $storeFile = Join-Path $signingDirectory 'crid-next-release.p12'
     $passwordFile = Join-Path $signingDirectory 'crid-next-release.password.dpapi'
     $certificatePinFile = Join-Path $projectRoot 'gradle/release-certificate.sha256'
-    $hasCertificatePin = Test-Path -LiteralPath $certificatePinFile
-    $expectedCertificate = if ($hasCertificatePin) {
-        [IO.File]::ReadAllText($certificatePinFile).Trim().ToLowerInvariant()
-    } else { $null }
-    if ($hasCertificatePin -and $expectedCertificate -notmatch '^[a-f0-9]{64}$') {
+    $expectedCertificate = [IO.File]::ReadAllText($certificatePinFile).Trim().ToLowerInvariant()
+    if ($expectedCertificate -notmatch '^[a-f0-9]{64}$') {
         throw 'The release certificate fingerprint file is invalid.'
     }
-    $hasStore = Test-Path -LiteralPath $storeFile
-    $hasPassword = Test-Path -LiteralPath $passwordFile
-    if ($expectedCertificate -and (-not $hasStore -or -not $hasPassword)) {
-        throw 'This project already has a release certificate. Restore its original keystore and password; a new key cannot sign compatible updates.'
+    if (!(Test-Path -LiteralPath $storeFile -PathType Leaf) -or !(Test-Path -LiteralPath $passwordFile -PathType Leaf)) {
+        throw 'Restore the original release keystore and DPAPI password together. A new key cannot sign compatible updates.'
     }
-    if ($hasStore -ne $hasPassword) {
-        throw 'Release signing material is incomplete. Restore the original keystore and DPAPI password together; no replacement key was generated.'
-    }
-    [IO.Directory]::CreateDirectory($signingDirectory) | Out-Null
     Protect-SigningPath -Path $signingDirectory -Directory
-    $securePassword = $null
-    if ($hasStore) {
-        Protect-SigningPath -Path $storeFile
-        Protect-SigningPath -Path $passwordFile
-        try {
-            $securePassword = ConvertTo-SecureString -String ([IO.File]::ReadAllText($passwordFile).Trim())
-        } catch {
-            throw 'Cannot decrypt the release signing password with this Windows account. Restore access to the original signing material.'
-        }
-    } else {
-        $random = [Security.Cryptography.RandomNumberGenerator]::Create()
-        $bytes = New-Object byte[] 48
-        try {
-            $random.GetBytes($bytes)
-            $securePassword = ConvertTo-SecureString -String ([Convert]::ToBase64String($bytes)) -AsPlainText -Force
-            $encryptedPassword = ConvertFrom-SecureString -SecureString $securePassword
-            [IO.File]::WriteAllText($passwordFile, $encryptedPassword, $utf8)
-            Protect-SigningPath -Path $passwordFile
-        } finally {
-            [Array]::Clear($bytes, 0, $bytes.Length)
-            $random.Dispose()
-        }
+    Protect-SigningPath -Path $storeFile
+    Protect-SigningPath -Path $passwordFile
+    try {
+        $securePassword = ConvertTo-SecureString -String ([IO.File]::ReadAllText($passwordFile).Trim())
+    } catch {
+        throw 'Cannot decrypt the release signing password with this Windows account. Restore access to the original signing material.'
     }
     $passwordPointer = [IntPtr]::Zero
     try {
@@ -199,15 +174,6 @@ try {
         if ($passwordPointer -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer) }
         if ($securePassword) { $securePassword.Dispose() }
     }
-    if (-not $hasStore) {
-        $null = Invoke-ReleaseTool -Executable $keytool -LogPath $buildLog -Arguments @(
-            '-genkeypair', '-noprompt', '-keystore', $storeFile, '-storetype', 'PKCS12',
-            '-storepass:env', 'CRID_RELEASE_STORE_PASSWORD', '-keypass:env', 'CRID_RELEASE_KEY_PASSWORD',
-            '-alias', 'crid-next', '-keyalg', 'RSA', '-keysize', '3072', '-validity', '10000',
-            '-dname', 'CN=Crid Next'
-        )
-        Protect-SigningPath -Path $storeFile
-    }
     # Validate the original store before building; failure must never rotate its key.
     $storeDetails = Invoke-ReleaseTool -Executable $keytool -LogPath $buildLog -Arguments @(
         '-J-Duser.language=en', '-list', '-keystore', $storeFile, '-storetype', 'PKCS12',
@@ -215,7 +181,7 @@ try {
     )
     $storeCertificate = [regex]::Match($storeDetails, 'Certificate fingerprint \(SHA-256\):\s*([A-Fa-f0-9:]+)').Groups[1].Value.Replace(':', '').ToLowerInvariant()
     if ($storeCertificate -notmatch '^[a-f0-9]{64}$') { throw 'Could not read the keystore public certificate fingerprint.' }
-    if ($expectedCertificate -and $storeCertificate -ne $expectedCertificate) {
+    if ($storeCertificate -ne $expectedCertificate) {
         throw 'The keystore certificate differs from the registered release certificate. Restore the original signing material.'
     }
     $tasks = @(':app:assembleRelease', ':app:bundleRelease', ':app:lintRelease')
@@ -233,7 +199,7 @@ try {
     $signature = Invoke-ReleaseTool -Executable $apksigner -LogPath $buildLog -Arguments @('verify', '--verbose', '--print-certs', $builtApk)
     $certificateSha256 = [regex]::Match($signature, 'certificate SHA-256 digest:\s*([a-fA-F0-9]{64})').Groups[1].Value.ToLowerInvariant()
     if (-not $certificateSha256) { throw 'APK signature verified but its public certificate fingerprint was not found.' }
-    if ($certificateSha256 -ne $storeCertificate -or ($expectedCertificate -and $certificateSha256 -ne $expectedCertificate)) {
+    if ($certificateSha256 -ne $expectedCertificate -or $signature -notmatch '(?m)^Number of signers: 1\s*$') {
         throw 'The APK signing certificate does not match the registered release identity.'
     }
     $null = Invoke-ReleaseTool -Executable $zipalign -LogPath $buildLog -Arguments @('-c', '-P', '16', '4', $builtApk)
@@ -249,11 +215,9 @@ try {
             throw 'The APK manifest enables debuggable or testOnly.'
         }
     }
-    $bundleSignature = Invoke-ReleaseTool -Executable $jarsigner -LogPath $buildLog -Arguments @('-J-Duser.language=en', '-verify', $builtBundle)
-    if (-not $bundleSignature.Contains('jar verified.')) { throw 'The Android App Bundle is not signed.' }
-    $bundleCertificate = Invoke-ReleaseTool -Executable $keytool -LogPath $buildLog -Arguments @('-J-Duser.language=en', '-printcert', '-jarfile', $builtBundle)
-    $bundleCertificateSha256 = [regex]::Match($bundleCertificate, 'SHA256:\s*([A-Fa-f0-9:]+)').Groups[1].Value.Replace(':', '').ToLowerInvariant()
-    if ($bundleCertificateSha256 -ne $certificateSha256) { throw 'APK and Android App Bundle signing certificates differ.' }
+    $null = Invoke-ReleaseTool -Executable $java -LogPath $buildLog -Arguments @(
+        (Join-Path $PSScriptRoot 'VerifyBundle.java'), $builtBundle, $expectedCertificate
+    )
 
     $apkNativeLibraries = @(Get-NativeLibraries -Path $builtApk -EntryPattern '^lib/([^/]+)/.+\.so$')
     $bundleNativeLibraries = @(Get-NativeLibraries -Path $builtBundle -EntryPattern '^[^/]+/lib/([^/]+)/.+\.so$')

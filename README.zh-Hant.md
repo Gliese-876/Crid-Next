@@ -14,7 +14,7 @@ Crid Next 會將課表保存在裝置上。你可以匯入北京師範大學北�
 | Android 開發版 `main` | Android 13 以上 | [從原始碼建置](docs/REBUILDING.md)後，可匯入考試、自動更新調休，再點一次「課表」即可回到本週。 |
 | macOS 開發版 `main` | macOS 26 以上 | [在本機編譯](macos/README.md)後，可查看週課表、匯入考試及使用三種桌面小工具。 |
 
-**找不到考試入口時，請先確認安裝來源。** 發行版與開發版目前都顯示 2.1.0。公開安裝檔對應固定的 [`v2.1.0` 標籤](docs/releases/v2.1.0.md)，後續變更請看[更新紀錄](CHANGELOG.md)。
+**找不到考試入口時，請先確認安裝來源。** 公開的 [Android 2.1.0](docs/releases/v2.1.0.md) 沒有考試匯入功能。Android 與 Mac 的 2.2.0 開發版可匯入考表，也會在週課表及桌面小工具中標出進行中的課程與考試。[查看開發版變更](CHANGELOG.md)
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Android 淺色 Material 週課表，考試卡片有琥珀色圓點">

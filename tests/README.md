@@ -32,6 +32,17 @@ swift run --package-path macos CridNextCoreChecks
 
 要验证考试，请用[两场虚构考试](../docs/考试导入与提醒.md)检查重复导入、同名课程、考场和座位号。在[考试解析测试](../core/src/test/kotlin/cn/crid/next/core/importer/ExamParserTest.kt)中补充无表头、缺失时间和跨日期等输入的预期。
 
+## 跨页面的回归流程
+
+同一个问题涉及多个页面时，优先在现有的完整流程里加一个能观察到结果的步骤。下面的用例会启动实际应用并写入测试数据，Android 请使用专用模拟器。
+
+| 流程 | 要核对的结果 |
+| --- | --- |
+| [导入工作簿、考试与备份](../app/src/androidTest/java/cn/crid/next/ScheduleRoundTripInstrumentedTest.kt) | 课表能导出重建，待排、座位号和原始授课记录没有丢失。 |
+| [导出预览与窗口恢复](../app/src/androidTest/java/cn/crid/next/AppLifecycleJourneyInstrumentedTest.kt) | 所选方案被删除后，界面不会擅自换成其他方案。 |
+| [连堂课间与重叠考试](../app/src/androidTest/java/cn/crid/next/ui/LiveScheduleJourneyInstrumentedTest.kt) | 提醒跳转、跨周、今天页、周课表、详情和编辑器采用同一个时间判断。 |
+| [Mac 窗口操作](../macos/scripts/test-window.sh) | 用虚构数据核对导入、翻周、菜单、原生课卡、编辑保存与小组件快照。 |
+
 ## 安全地提供样例
 
 优先用最小的虚构表格复现错误。确需在本机比对原表时，只把原件放在 Git 忽略的 `tests/private/` 或仓库外。测试资源可能被装入测试应用，请勿把原件放进公开目录。

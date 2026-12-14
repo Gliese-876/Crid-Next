@@ -6,6 +6,8 @@
 
 The Android theme chooser uses original illustrations of a calendar rendered as [glass](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) and [cut paper](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp).
 
+The Mac app and its widget use [matching icons](../../macos/scripts/draw-app-icon.swift) adapted by [Fangyuanz06](https://github.com/Fangyuanz06/Crid-Next/commit/7cec8aa5c94d255addba94732441d0a9a586c62f) from the Android calendar artwork. The [application icon](../../macos/Configuration/AppIcon.icns) includes seven pixel sizes, while the [widget icon](../../macos/Widgets/CridNextWidget.icns) includes the four smaller sizes.
+
 The [Material](week-material.png) and [Liquid Glass](week-glass.png) screenshots show the Android development build with fictional classes and exams. The [Mac screenshot](week-macos.png) shows an isolated timetable with a holiday, a fixed exam and a make-up class. All three screenshots use synthetic data. For replacements, check the status bar, visible account names and class details before committing the image.
 
 ## Brand icons

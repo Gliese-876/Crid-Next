@@ -14,7 +14,7 @@ Crid Next 是一款本地课表应用。你可以从北京师范大学北京、�
 | Android 开发版 `main` | Android 13 及以上 | [从源码构建](docs/REBUILDING.md)，可导入考试、自动更新调休，并可再次点「课表」返回本周。 |
 | macOS 开发版 `main` | macOS 26 及以上 | [在本机编译](macos/README.md)，可查看周课表、导入考试和使用三种桌面小组件。 |
 
-**找不到考试入口时，先检查安装来源。** 发行版与开发版目前都显示 2.1.0。发行页的安装包对应固定的 [`v2.1.0` 标签](docs/releases/v2.1.0.md)，之后的功能见[更新日志](CHANGELOG.md)。
+**找不到考试入口时，先检查安装来源。** 公开的 [Android 2.1.0](docs/releases/v2.1.0.md) 不含考试导入。Android 与 Mac 的 2.2.0 开发版可以导入考表，还会在周课表和桌面小组件中标出正在进行的课程与考试。[查看开发版变化](CHANGELOG.md)
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Android 浅色 Material 周课表，考试卡片带有琥珀色点纹">

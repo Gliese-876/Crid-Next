@@ -4,7 +4,7 @@
 
 ## 反馈问题
 
-请先说明使用 Android 还是 Mac、系统版本、安装来源和复现步骤。Android 发行版与开发版目前可能显示相同版本号，因此从源码构建时请附上 `git rev-parse --short HEAD` 的结果。写清预期和实际结果各是什么。
+请先说明使用 Android 还是 Mac、系统版本、安装来源和复现步骤。如果使用源码构建的版本，请附上 `git rev-parse --short HEAD` 的结果。写清预期和实际结果各是什么。
 
 若问题与某节课有关，请附上周起始日、学期起止日期、节次和一个虚构例子。发截图前请遮住身份信息、教室和座位号。教务凭据、登录后的整页内容、日历原始数据和签名材料请留在本机。[如何制作公开样例](tests/README.md)
 
@@ -27,6 +27,12 @@ sh ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug
 
 ```sh
 swift run --package-path macos CridNextCoreChecks
+```
+
+在 Mac 上改动导入、翻周或课程编辑时，运行 [窗口端到端测试](macos/scripts/test-window.sh)。它会在临时目录中构建独立测试应用，使用虚构课表检查界面操作、保存与小组件快照。
+
+```sh
+bash macos/scripts/test-window.sh
 ```
 
 修改系统权限、导航、桌面小组件或通知时，请按[回归检查](docs/验证.md)在隔离设备上核对实际行为。要比较计算开销，先确认[计算基准](tools/performance/README.md)的输出相同。

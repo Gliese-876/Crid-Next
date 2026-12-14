@@ -1,8 +1,8 @@
-# Build the Android app and replace JExcelAPI
+# Android build and JExcelAPI relinking guide
 
-Use this guide to build a debug APK or relink Crid Next with a modified spreadsheet reader. For the Swift application and its widgets, use the [Mac guide](../macos/README.md). All commands below start in the source tree’s root directory.
+This guide covers Android application package (APK) builds and relinking Crid Next with a modified spreadsheet reader. The [Mac guide](../macos/README.md) covers the Swift application and its widgets. Run the commands from the root of the source tree.
 
-## 1. Match the source to the package
+## 1. Release and source identification
 
 For a published build, download the matching source ZIP and `manifest.json` from the same release page. Verify the source ZIP against `SHA256SUMS` before extracting it. You can also check out the tag in a separate clone and compare the commit with `sourceCommit` in the manifest.
 
@@ -14,11 +14,11 @@ For a published build, download the matching source ZIP and `manifest.json` from
 
 The main branch may change after a release, so use the tag or the commit recorded in the manifest. Version 2.2.0 requires Android 13 or later. For Android 12, use 2.1.0.
 
-## 2. Build an unmodified copy
+## 2. Standard Android build
 
 Use Java Development Kit (JDK) 21. Set `JAVA_HOME` to the JDK and `ANDROID_HOME` to a local Android software development kit with Platform 37, Build Tools 37 and Platform Tools. Put the JDK’s `bin` and Android’s `platform-tools` on your command search path. The repository includes a Gradle wrapper. First use requires access to the configured dependency repositories.
 
-On macOS or Linux, run the tests and build a debug package with the wrapper.
+The Gradle wrapper runs the local tests and builds a debug package. On macOS and Linux, use the following command.
 
 ```sh
 sh ./gradlew :core:test :app:testDebugUnitTest :app:assembleDebug
@@ -32,7 +32,7 @@ On Windows, run the equivalent command in PowerShell.
 
 The debug output is `app/build/outputs/apk/debug/app-debug.apk`. If the build fails before compilation, check the selected JDK, the Android SDK path and the installed SDK platforms. Use offline mode only after the wrapper and all dependencies are cached.
 
-## 3. Compile a replacement reader
+## 3. Replacement library compilation
 
 JExcelAPI 2.6.12 reads binary Excel workbooks in the Android app. Its [complete source ZIP](../third_party/jxl-2.6.12-complete-sources.zip) includes the original build files, resources and generated lexer. The following portable recipe uses Python 3 and the JDK. It does not require a lexer generator or Log4j.
 
@@ -75,7 +75,7 @@ Run the saved script from the repository root. If Windows exposes Python as `py`
 python3 tools/local/build_jxl.py
 ```
 
-## 4. Relink and verify
+## 4. Relinking and verification
 
 In [core/build.gradle.kts](../core/build.gradle.kts), replace the **entire** `net.sourceforge.jexcelapi:jxl:2.6.12` dependency, including its nested exclusion, with this line.
 
@@ -95,7 +95,7 @@ sh ./gradlew :core:test :app:testReleaseUnitTest :app:assembleRelease
 ./tools/build.ps1 -Task ':core:test', ':app:testReleaseUnitTest', ':app:assembleRelease'
 ```
 
-## 5. Install without losing data
+## 5. Installation and data preservation
 
 Use a separate emulator for a test build. For side-by-side use with the official app, give the test build a unique `applicationId` in [app/build.gradle.kts](../app/build.gradle.kts) **before building**. For example, use `cn.crid.next.relinked`. Rebuild, then install the signed debug package.
 

@@ -2,11 +2,11 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-Hant.md) · English
 
-Crid Next keeps your timetable on your device. Import a schedule from Beijing Normal University’s Beijing or Zhuhai campus, check the room for your next class, and see alternating weeks or changes of teacher in the weekly view.
+Crid Next stores timetables locally on Android and macOS. It imports class and exam schedules from Beijing Normal University’s Beijing and Zhuhai campuses. The weekly timetable reflects alternating weeks, consecutive periods and make-up classes. The Today view lists times and locations for current and upcoming events.
 
 **[Download Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Build for Mac](macos/README.md) · [Documentation](docs/README.md)
 
-## Choose a build
+## Versions and system requirements
 
 | Build | System | Installation |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Crid Next keeps your timetable on your device. Import a schedule from Beijing No
 | Android 2.1.0 | Android 12 | Use the [previous release](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) or its [Gitee mirror](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0). This version predates exam imports. |
 | Mac source | macOS 26 or later | [Build locally](macos/README.md) for the weekly timetable, exam imports and three desktop widgets. |
 
-**Exams keep their published dates.** When you [add exams to a timetable](docs/考试导入与提醒.md), holiday changes can move a class without moving its exam. On Android and Mac, the timetable and widgets highlight classes and exams in progress. [See what changed in 2.2.0](docs/releases/v2.2.0.md).
+[Imported exams](docs/考试导入与提醒.md) retain their published dates when a holiday moves a class. Both platforms highlight current classes and exams on the timetable and in widgets. [Release notes for 2.2.0](docs/releases/v2.2.0.md)
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Light Material timetable on Android with dotted exam cards">
@@ -24,22 +24,31 @@ Crid Next keeps your timetable on your device. Import a schedule from Beijing No
 
 The screenshots use fictional schedules, with amber dots marking exams. In the Mac example, Tuesday’s class moves to Saturday while the exam stays on Tuesday.
 
-## Import your first timetable
+## Importing a timetable
 
-1. In **Plans → New term**, set the dates, teaching weeks and class periods. To try the [sample timetable](examples/timetable.json), use a term of at least 16 weeks with the first four periods defined.
+1. In **Plans → New term**, set the dates, teaching weeks and class periods. The [sample timetable](examples/timetable.json) requires at least 16 weeks and four defined periods. The [user guide](docs/使用指南.md) includes an 18-week example.
 2. Choose **Import** and open a local file, or download the timetable through the [Beijing](https://ss.bnu.edu.cn/) or [Zhuhai](https://jwxt.bnuzh.edu.cn/caslogin) portal. For another school, use the [JSON conversion guide](docs/课表格式.md#english).
 3. Choose **New plan** and review the preview before saving. If a course only lists teaching weeks, check **More → Manage courses** for meetings without an assigned time.
 4. Add a [home screen widget](docs/小组件设计.md) for today or the week. For advance alerts, enable class reminders in Settings and check [notification and background permissions](docs/提醒送达设计.md).
 
 ## Exams, holidays and backups
 
-- **Exams.** Merge the [sample exam table](examples/exams.html) into a plan while keeping the class with the same name. See the [exam guide](docs/考试导入与提醒.md) for campus navigation and rescheduling.
-- **Holidays.** Both apps check official notices first. If a notice is unavailable, the optional **Use calendar as a fallback** setting lets the app check all-day events locally after you grant access. A working weekend alone cannot tell the app which classes to move. See the [holiday rules](docs/官方数据来源.md).
-- **Backups.** Export each plan as JSON and record your term dates and period times separately. Images and PDF files are for viewing or sharing. Review seat numbers and notes before sharing an exam schedule. See [export and restore](docs/导出设计.md).
+| Feature | Behavior and data scope |
+| --- | --- |
+| [Exam imports](docs/考试导入与提醒.md) | Merge the [sample exam table](examples/exams.html) into an existing plan. A class and an exam with the same name remain separate. |
+| [Holiday updates](docs/官方数据来源.md) | Both apps prioritize official notices. If a notice is unavailable, the optional calendar fallback checks all-day events on the device after authorization. The school determines which classes move to a make-up day. |
+| [Backup and restore](docs/导出设计.md) | Export each plan as JSON and record the term dates and period times separately. Images and PDF files support viewing and printing. Review seat numbers and notes before sharing exam schedules. |
 
-## Contribute
+## Contributors and acknowledgments
 
-[Gliese-876](https://github.com/Gliese-876) builds the Android app and maintains the project. [Fangyuanz06](https://github.com/Fangyuanz06) created the Mac app and desktop widgets. Thanks to [ChiHuchen](https://github.com/ChiHuchen) for the Beijing campus timetable samples.
+[Gliese-876](https://github.com/Gliese-876) maintains the project and develops the Android app. The following contributors supported development, testing and data validation.
+
+| Contributor | Contribution |
+| --- | --- |
+| [方缘 (Fangyuanz06)](https://github.com/Fangyuanz06) | Co-authored the project, developed the native [macOS app and desktop widgets](https://github.com/Gliese-876/Crid-Next/pull/1), contributed to early testing and refined [week navigation, active class highlights, widgets and icons](https://github.com/Gliese-876/Crid-Next/pull/3). |
+| [ChiHuchen](https://github.com/ChiHuchen) | Provided list and grid timetable samples from the Beijing campus for [import and field consistency tests](tests/README.md). |
+
+## Issue reporting and licensing
 
 When [reporting a problem](https://github.com/Gliese-876/Crid-Next/issues), include the platform, build source and steps to reproduce it. [Remove personal data and hidden metadata](tests/README.md) before sharing a file. For code changes, start with the [contributing guide](CONTRIBUTING.md).
 

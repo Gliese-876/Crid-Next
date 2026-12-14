@@ -2,19 +2,19 @@
 
 简体中文 · [繁體中文](README.zh-Hant.md) · [English](README.en.md)
 
-Crid Next 是一款本地课表应用。你可以从北京师范大学北京、珠海两校区的教务系统导入课表，在「今天」查下一节课的教室，或在周课表核对单双周、连堂和换教室的安排。
+Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导入北京师范大学北京校区和珠海校区的教务课表与考试安排。周课表按实际授课日期显示单双周课程、连堂课和补课，「今天」页面提供当前课程和下一项安排的时间与地点。
 
 **[下载 Android 2.2.0](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk)** · [Mac 构建与使用](macos/README.md) · [文档目录](docs/README.md)
 
-## 应该用哪个版本
+## 版本与系统要求
 
-| 版本 | 系统 | 从哪里开始 |
+| 版本 | 系统要求 | 安装方式 |
 | --- | --- | --- |
 | Android 2.2.0 | Android 13 及以上 | 在[发行页](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)下载并打开 `Crid-Next-2.2.0.apk`。从 2.1.0 升级时保留原应用，直接覆盖安装。 |
-| Android 2.1.0 | Android 12 | 下载[旧版安装包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)或使用 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。这个版本尚未支持考试导入。 |
+| Android 2.1.0 | Android 12 | 下载[旧版安装包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0)或使用 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。此版本不支持考试导入。 |
 | Mac 源码版 | macOS 26 及以上 | [在本机编译](macos/README.md)，可查看周课表、导入考试和使用三种桌面小组件。 |
 
-**期末考试单独显示。** [把考试安排加到课表](docs/考试导入与提醒.md)后，即使普通课因调休而变动，考试也会保留公布的日期。两端的课表和桌面小组件都会标出正在进行的课程和考试。[查看 2.2.0 更新](docs/releases/v2.2.0.md)
+[考试安排](docs/考试导入与提醒.md)与普通课程分别保存。课程因调休而变更时，考试仍按公布的日期显示。两端的课表和桌面小组件均可标记进行中的课程与考试。[2.2.0 发行说明](docs/releases/v2.2.0.md)
 
 <p>
   <img src="docs/assets/week-material.png" width="165" alt="Android 浅色 Material 周课表，考试卡片带有琥珀色点纹">
@@ -22,25 +22,34 @@ Crid Next 是一款本地课表应用。你可以从北京师范大学北京、�
   <img src="docs/assets/week-macos.png" width="435" alt="Mac 周课表，周二的考试保留，普通课调到周六">
 </p>
 
-上图使用虚构课表。带「考」字的圆点卡片表示考试。在 Mac 示例中，周二的普通课调到周六，考试仍在周二。
+以上截图均采用虚构数据。考试卡片使用琥珀色点纹。macOS 示例中，周二的普通课程调至周六，考试日期保持不变。
 
-## 第一次导入
+## 课表导入
 
-1. 在 Android 的「方案 → 新建学期」中核对开学日期、周数和节次作息。如果还没有课表文件，可以先下载[示例课表](examples/timetable.json)，用包含 16 个教学周和前四节作息的学期试用。
-2. 在「方案 → 导入课表」中选择本地文件，或登录[北京校区](https://ss.bnu.edu.cn/)或[珠海校区](https://jwxt.bnuzh.edu.cn/caslogin)教务系统下载课表。其他学校的课表可按[数据格式](docs/课表格式.md)转换。
-3. 首次导入选择「新建方案」，核对预览再确认。若某门课只列了周次，去「更多 → 管理课程」查看待排安排。
-4. 想在桌面查课，可以添加[今日或本周小组件](docs/小组件设计.md)。要在上课前收到通知，请在「设置」中开启「上课前提醒」，再检查[提醒权限](docs/提醒送达设计.md)。
+1. 在 Android 的「方案 → 新建学期」中设置起止日期、周起始日和节次时间。使用[示例课表](examples/timetable.json)时，学期应至少包含 16 周，并定义前四个节次。完整的 18 周示例见[使用指南](docs/使用指南.md)。
+2. 打开「方案 → 导入课表」，选择本地文件，或从[北京校区](https://ss.bnu.edu.cn/)或[珠海校区](https://jwxt.bnuzh.edu.cn/caslogin)教务系统下载。其他学校的课表可按[课表交换格式](docs/课表格式.md)转换。
+3. 首次导入请选择「新建方案」，核对预览后确认。已知周次但未确定上课时间的记录列于「更多 → 管理课程」。
+4. [桌面小组件](docs/小组件设计.md)可显示今日或本周安排。如需课前通知，请在设置中启用「上课前提醒」，并核对[通知和后台权限](docs/提醒送达设计.md)。
 
-## 期末与换机
+## 考试、调休与备份
 
-- **期末加考。** 把[示例考表](examples/exams.html)合并到已有方案，确认同名课程仍在。真实考表的入口和改期处理见[导入考试](docs/考试导入与提醒.md)。
-- **遇到调休。** 应用会优先核对官方公告。只有开启「从系统日历补充」并授权后，才会在公告不可用时尝试识别全天日程。单独的补班标记无法确定学校要补哪天的课。[查看调休规则](docs/官方数据来源.md)
-- **换设备。** 逐个方案导出 JSON 数据文件，并另记学期日期和节次作息。图片和 PDF 只能用来查看或分享。考试文件可能含座位号，分享前请核对内容。[导出与恢复](docs/导出设计.md)
+| 功能 | 操作与数据范围 |
+| --- | --- |
+| [考试导入](docs/考试导入与提醒.md) | 将[示例考表](examples/exams.html)合并至现有方案。即使课程与考试名称相同，两条记录也会分别保留。 |
+| [调休更新](docs/官方数据来源.md) | 应用优先核对官方公告。仅在公告不可用且用户已授权时，才从系统日历的全天日程补充日期。学校的补课对应关系仍以校方通知为准。 |
+| [备份与恢复](docs/导出设计.md) | 每份方案单独导出为 JSON 文件，并另行记录学期日期和节次作息。图片和 PDF 适合查阅及打印。分享考表前应核对座位号和备注。 |
 
-## 参与项目
+## 贡献者与致谢
 
-[Gliese-876](https://github.com/Gliese-876) 开发 Android 版并维护项目，[方缘（Fangyuanz06）](https://github.com/Fangyuanz06) 开发 Mac 版和桌面小组件。感谢 [ChiHuchen](https://github.com/ChiHuchen) 提供北京校区的课表样例。
+[Gliese-876](https://github.com/Gliese-876) 负责 Android 版开发与项目维护。以下两位参与了项目开发、测试及数据验证。
 
-遇到问题可[提交反馈](https://github.com/Gliese-876/Crid-Next/issues)。请注明平台、安装来源和复现步骤，上传课表前先[清除身份信息和隐藏元数据](tests/README.md)。准备修改代码时，请阅读[贡献指南](CONTRIBUTING.md)。
+| 贡献者 | 贡献内容 |
+| --- | --- |
+| [方缘（Fangyuanz06）](https://github.com/Fangyuanz06) | 项目共同作者。开发原生 [macOS 应用与桌面小组件](https://github.com/Gliese-876/Crid-Next/pull/1)，参与早期测试与改进，并贡献[翻周交互、课程高亮、小组件与图标优化](https://github.com/Gliese-876/Crid-Next/pull/3)。 |
+| [ChiHuchen](https://github.com/ChiHuchen) | 提供北京校区的列表和网格课表样例，用于[导入解析与字段一致性验证](tests/README.md)。 |
 
-原 Flutter 项目 [Crid](https://github.com/Gliese-876/Crid) 已归档。迁移时请重新导入教务课表。Crid Next 中有权授权的原创部分采用 [MIT 许可](LICENSE)，第三方组件、商标和头像的使用范围见[许可说明](LICENSING.md)。
+## 问题反馈与许可
+
+[提交问题](https://github.com/Gliese-876/Crid-Next/issues)时，请注明平台、安装来源和复现步骤。上传课表前请[移除个人信息与隐藏元数据](tests/README.md)。代码贡献流程见[贡献指南](CONTRIBUTING.md)。
+
+原 Flutter 项目 [Crid](https://github.com/Gliese-876/Crid) 已归档，迁移时需重新导入课表。本项目中贡献者有权授权的原创部分采用 [MIT 许可](LICENSE)。第三方组件、商标和头像的使用范围见[许可说明](LICENSING.md)。

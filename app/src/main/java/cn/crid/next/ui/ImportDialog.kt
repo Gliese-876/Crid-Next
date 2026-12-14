@@ -265,7 +265,14 @@ import kotlinx.coroutines.withContext
                                             Text(text.t("文件中的学期：","Semester in file: ")+source,style=MaterialTheme.typography.bodySmall)
                                             ImportCheckOption(label=text.t("确认使用所选学期","Use the selected semester"),checked=acceptSemester,enabled=!busy,onCheckedChange={acceptSemester=it})
                                         }
-                                        if(mode==ImportMode.REPLACE&&selectedPlan!=null)Text(text.t("将替换「${selectedPlan.name}」中的 ${selectedPlan.courses.size} 门课程、${selectedPlan.courses.sumOf {it.lessons.size}} 条授课安排。其他方案不受影响。","This replaces ${selectedPlan.courses.size} courses and ${selectedPlan.courses.sumOf {it.lessons.size}} arrangements in “${selectedPlan.name}”. Other plans are kept."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
+                                        if (mode == ImportMode.REPLACE && selectedPlan != null) {
+                                            val courseCount = selectedPlan.courses.size
+                                            val lessonCount = selectedPlan.courses.sumOf { it.lessons.size }
+                                            Text(text.t(
+                                                "将替换「${selectedPlan.name}」中的 $courseCount 门课程、$lessonCount 条授课安排。其他方案不受影响。",
+                                                replacementNotice(selectedPlan.name, courseCount, lessonCount) + " Other plans are kept."
+                                            ), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                                        }
                                         if (mode == ImportMode.MERGE) Text(
                                             if (examsOnly) text.t("原有课程会保留，考试单独显示。相同的考试安排只添加一次。", "Exams appear separately from existing classes. Identical exams are added only once.", "原有課程會保留，考試單獨顯示。相同的考試安排只新增一次。")
                                             else text.t("保留原有课程，只添加不同的安排。", "Keep existing classes and add distinct arrangements."),
@@ -282,8 +289,14 @@ import kotlinx.coroutines.withContext
                                         Text(text.t("保存后的课表","Timetable after import"),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                                         Text(remember(check.courses, text) { text.planSummary(check.courses, preview = true) })
                                         val unscheduled=check.courses.sumOf {course->course.lessons.count {it.unscheduled}}
-                                        if(unscheduled>0)Text(text.t("$unscheduled 条安排待排时间，周次与教师已保留。","$unscheduled arrangements await a class time. Their weeks and teachers are saved."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                        Text(text.t("${check.duplicates} 条重复 · ${check.conflicts} 处时间冲突","${check.duplicates} duplicates · ${check.conflicts} time conflicts"),style=MaterialTheme.typography.bodySmall)
+                                        if (unscheduled > 0) Text(text.t(
+                                            "$unscheduled 条安排待排时间，周次与教师已保留。",
+                                            if (unscheduled == 1) "One class meeting has no scheduled time. Its weeks and teacher are saved."
+                                            else "$unscheduled class meetings have no scheduled time. Their weeks and teachers are saved."
+                                        ), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(text.t("${check.duplicates} 条重复 · ${check.conflicts} 处时间冲突",
+                                            "${englishCount(check.duplicates, "duplicate")} · ${englishCount(check.conflicts, "time conflict")}"),
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                     if(check.warnings.isNotEmpty())IssueCard(text.t("请核对","Please review"),check.warnings,false,text)
                                     var coursePage by remember(check.courses) {mutableIntStateOf(0)}
@@ -422,7 +435,10 @@ private fun diagnostic(value:String,t:UiText):String {
     if(!t.isEnglish)return t.t(value,value)
     Regex("文件中的学期（(.*)）与目标学期不同，请确认目标学期后重新导入").matchEntire(value)?.let {return "The semester in the file (${it.groupValues[1]}) differs from the selected semester. Confirm the target above."}
     Regex("文件标注的学期为“(.*)”，请核对目标学期").matchEntire(value)?.let {return "The file names the semester “${it.groupValues[1]}”. Check the selected semester."}
-    Regex("将替换“(.*)”中的 (\\d+) 门课程、(\\d+) 项授课安排").matchEntire(value)?.let {return "This replaces ${it.groupValues[2]} courses and ${it.groupValues[3]} arrangements in “${it.groupValues[1]}”."}
+    Regex("将替换“(.*)”中的 (\\d+) 门课程、(\\d+) 项授课安排").matchEntire(value)?.let { match ->
+        val (name, courses, lessons) = match.destructured
+        return replacementNotice(name, courses.toIntOrNull() ?: return value, lessons.toIntOrNull() ?: return value)
+    }
     Regex("(.+)与(.+)存在时间重叠，请核对授课安排").matchEntire(value)?.let {return "${it.groupValues[1]} / ${it.groupValues[2]}: classes overlap in time. Please review both arrangements."}
     Regex("已列出前 50 处时间重叠，共确认 (\\d+) 处").matchEntire(value)?.let {return "Showing the first 50 overlaps; ${it.groupValues[1]} have been confirmed."}
     Regex("授课安排较密集，冲突数量仅为已确认下限（至少 (\\d+) 处）；请继续按日期核对课表").matchEntire(value)?.let {return "This timetable is dense. At least ${it.groupValues[1]} conflicts were confirmed; review each date for any additional overlaps."}
@@ -534,3 +550,6 @@ private fun diagnostic(value:String,t:UiText):String {
         .replace(Regex("第 (\\d+) 节")) {"Period ${it.groupValues[1]}"}
     return output
 }
+
+private fun replacementNotice(plan: String, courses: Int, lessons: Int): String =
+    "This replaces ${englishCount(courses, "course")} and ${englishCount(lessons, "arrangement")} in “$plan”."

@@ -221,7 +221,8 @@ internal fun CourseDetailsSheet(
                     "刪除「$courseName」的全部考試場次？同名課程會保留。",
                 ) else text.t(
                     "从当前课表方案中删除「$courseName」及其全部 ${records.size} 条授课安排，包含所有周次。",
-                    "Remove “$courseName” and all ${records.size} teaching arrangements, across every week, from this timetable plan.",
+                    if (records.size == 1) "Remove “$courseName” and its schedule from this plan?"
+                    else "Remove “$courseName” and all ${records.size} teaching arrangements, across every week, from this timetable plan.",
                 ))
             },
             confirmButton = { motion ->
@@ -456,8 +457,8 @@ internal fun CourseManagerSheet(
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(if (first.isExam) text.t("${lessons.size} 场考试",
-                                    if (lessons.size == 1) "1 exam" else "${lessons.size} exams", "${lessons.size} 場考試")
-                                    else text.t("${lessons.size} 条授课安排", "${lessons.size} teaching arrangements"),
+                                    englishCount(lessons.size, "exam"), "${lessons.size} 場考試")
+                                    else text.t("${lessons.size} 条授课安排", englishCount(lessons.size, "teaching arrangement")),
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 val pending = lessons.count { it.unscheduled }
                                 if (pending > 0) Text(text.t("$pending 条待排时间", "$pending awaiting a time"),

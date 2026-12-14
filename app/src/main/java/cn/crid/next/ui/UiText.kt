@@ -36,16 +36,20 @@ class UiText(language: Language, system: Locale = Locale.getDefault()) {
     }
 }
 
+/** Count a regular English noun or noun phrase. */
+internal fun englishCount(count: Int, singular: String): String =
+    if (count == 1) "1 $singular" else "$count ${singular}s"
+
 internal fun UiText.planSummary(courses: List<Course>, preview: Boolean = false): String {
     val classes = courses.count { !it.isExam }
     val exams = courses.sumOf { if (it.isExam) it.lessons.size else 0 }
-    val courseCount = if (classes == 1) "1 course" else "$classes courses"
+    val courseCount = englishCount(classes, "course")
     if (exams > 0) {
-        val examCount = if (exams == 1) "1 exam" else "$exams exams"
+        val examCount = englishCount(exams, "exam")
         return t("$classes 门课程 · $exams 场考试", "$courseCount · $examCount", "$classes 門課程 · $exams 場考試")
     }
     val lessons = courses.sumOf { it.lessons.size }
     val unit = if (preview) "arrangement" else "lesson"
     return t(if (preview) "$classes 门课程 · $lessons 条授课安排" else "$classes 门课程 · $lessons 项授课安排",
-        "$courseCount · $lessons $unit" + if (lessons == 1) "" else "s")
+        "$courseCount · ${englishCount(lessons, unit)}")
 }

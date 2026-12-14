@@ -69,7 +69,7 @@ class CourseCrudInstrumentedTest {
         assertTrue(course.lessons[1].unscheduled)
         assertEquals("Arrange a laboratory session", course.lessons[1].note)
         assertEquals(repository.state.value, diskState())
-        compose.onNodeWithTag("pending_lessons").assertExists()
+        compose.onNodeWithTag("pending_lessons").assertContentDescriptionContains("1 unscheduled class meeting")
 
         compose.onNodeWithTag("action_more").performClick()
         compose.onNodeWithTag("action_manage_courses").performClick()

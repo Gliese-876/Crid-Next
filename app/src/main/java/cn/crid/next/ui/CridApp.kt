@@ -422,7 +422,17 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                         style = titleStyle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     PageToolbarActions(menuSource) {
                     val actionColors = MaterialTheme.colorScheme
-                    if(pageRoute in listOf("today","week")&&pending.isNotEmpty())PageToolbarButton(onClick={if(pageInteractive){pendingOrigin.capture();pendingOpen=true}},modifier=Modifier.alignBy {it.measuredHeight/2}.size(48.dp).drawBehind {drawCircle(actionColors.primaryContainer.copy(alpha=pendingHighlight.value.coerceIn(0f,1f)))}.modalOrigin(pendingOrigin).testTag(if(pageActive)"pending_lessons" else "pending_lessons_$pageRoute").semantics {contentDescription=text.t("${pending.size} 项待排时间","${pending.size} arrangements awaiting a time")}) {
+                    if (pageRoute in listOf("today", "week") && pending.isNotEmpty()) PageToolbarButton(
+                        onClick = { if (pageInteractive) { pendingOrigin.capture(); pendingOpen = true } },
+                        modifier = Modifier.alignBy { it.measuredHeight / 2 }.size(48.dp)
+                            .drawBehind { drawCircle(actionColors.primaryContainer.copy(alpha = pendingHighlight.value.coerceIn(0f, 1f))) }
+                            .modalOrigin(pendingOrigin)
+                            .testTag(if (pageActive) "pending_lessons" else "pending_lessons_$pageRoute")
+                            .semantics {
+                                contentDescription = text.t("${pending.size} 项待排时间",
+                                    englishCount(pending.size, "unscheduled class meeting"))
+                            }
+                    ) {
                         BadgedBox(badge={Badge {VisualCenterText(pending.size.toString(),Modifier.centerVisualText())}}) {AppGlyph("time",actionColors.onSurface)}
                     }
                     if(pageRoute in listOf("today","week")) {

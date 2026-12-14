@@ -80,7 +80,7 @@ internal fun PlansScreen(state: AppState, text: UiText, onUpdate: (AppState) -> 
             PlanCard(
                 selected = semester.id == selected?.id, modifier = Modifier.fillMaxWidth().testTag("term_card_${semester.id}"),
                 title = semester.name, dates = "${semester.startDate} — ${semester.endDate}",
-                summary = text.t("${semester.weeks} 周 · ${semester.periods.size} 节 / 天", "${semester.weeks} weeks · ${semester.periods.size} periods / day"),
+                summary = text.t("${semester.weeks} 周 · ${semester.periods.size} 节 / 天", "${englishCount(semester.weeks, "week")} · ${englishCount(semester.periods.size, "period")} / day"),
                 onSelect = {
                     val plan = selectedPlan?.takeIf { it.semesterId == semester.id }
                         ?: state.plans.firstOrNull { it.semesterId == semester.id }
@@ -194,7 +194,8 @@ private fun SemesterDialog(original: Semester?, relatedPlans: List<Plan>, text: 
                     { startOrigin.capture(); pickerOrigin = startOrigin; dateField = SemesterField.START }, Modifier.fillMaxWidth().modalOrigin(startOrigin).testTag("semester_start"))
                 SelectionField(fieldLabel(text.t("终止日", "End date"), editor.derivedField == SemesterField.END, text), pickerDateLabel(LocalDate.parse(editor.end ?: initial.endDate), text),
                     { endOrigin.capture(); pickerOrigin = endOrigin; dateField = SemesterField.END }, Modifier.fillMaxWidth().modalOrigin(endOrigin).testTag("semester_end"))
-                SelectionField(fieldLabel(text.t("周数", "Weeks"), editor.derivedField == SemesterField.WEEKS, text), text.t("${editor.weeks} 周", "${editor.weeks} weeks"),
+                SelectionField(fieldLabel(text.t("周数", "Weeks"), editor.derivedField == SemesterField.WEEKS, text),
+                    (editor.weeks ?: initial.weeks).let { text.t("$it 周", englishCount(it, "week")) },
                     { weeksOrigin.capture(); pickerOrigin = weeksOrigin; dateField = SemesterField.WEEKS }, Modifier.fillMaxWidth().modalOrigin(weeksOrigin).testTag("semester_weeks"))
                 Text(text.t("调整任意两项，其余一项会自动更新", "Change any two fields to calculate the third"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(if (weekStartsSunday) text.t("从周日开始，到周六结束", "Start on Sunday and end on Saturday")
@@ -246,7 +247,7 @@ private fun SemesterDialog(original: Semester?, relatedPlans: List<Plan>, text: 
                 if (it != editor.weeks) updateEditor(editor.editWeeks(it))
                 dateField = null
             }, origin = pickerOrigin,
-            format = { text.t("$it 周", "$it weeks") })
+            format = { text.t("$it 周", englishCount(it, "week")) })
         else NativeDatePicker(title = text.t(if (field == SemesterField.START) "起始日" else "终止日", if (field == SemesterField.START) "Start date" else "End date"),
             value = LocalDate.parse(if (field == SemesterField.START) editor.start ?: initial.startDate else editor.end ?: initial.endDate), text = text,
             onDismiss = { dateField = null }, onSelect = {
@@ -406,7 +407,7 @@ internal fun SettingsScreen(
                         notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
                 if (settings.remindersEnabled) SelectionField(text.t("提前分钟数", "Minutes before class", "提前分鐘數"),
-                    text.t("${settings.reminderMinutes} 分钟", "${settings.reminderMinutes} minutes", "${settings.reminderMinutes} 分鐘"),
+                    text.t("${settings.reminderMinutes} 分钟", englishCount(settings.reminderMinutes, "minute"), "${settings.reminderMinutes} 分鐘"),
                     { reminderMinutesOrigin.capture(); choosingReminderMinutes = true },
                     Modifier.fillMaxWidth().modalOrigin(reminderMinutesOrigin).testTag("reminder_minutes"), glyph = "time")
                 SelectionField(text.t("提醒设置", "Reminder settings", "提醒設定"),
@@ -428,7 +429,7 @@ internal fun SettingsScreen(
     if (choosingReminderMinutes && settings.remindersEnabled) NativeNumberPicker(text.t("提前分钟数", "Minutes before class", "提前分鐘數"),
         settings.reminderMinutes, 0, 1440, text, onDismiss = { choosingReminderMinutes = false },
         onSelect = { update(settings.copy(reminderMinutes = it)); choosingReminderMinutes = false }, origin = reminderMinutesOrigin,
-        format = { text.t("$it 分钟", "$it minutes", "$it 分鐘") })
+        format = { text.t("$it 分钟", englishCount(it, "minute"), "$it 分鐘") })
 }
 
 @Composable

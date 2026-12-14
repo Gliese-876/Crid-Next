@@ -456,6 +456,6 @@ private fun editorLessonSummary(lesson: Lesson, semester: Semester, text: UiText
     })
     if (!lesson.unscheduled) add(lessonTimeText(lesson, semester, text))
     if (lesson.location.isNotBlank()) add(lesson.location)
-    if (lesson.date == null) add(text.t("${lesson.weeks.size} 个周次", "${lesson.weeks.size} weeks"))
+    if (lesson.date == null) add(text.t("${lesson.weeks.size} 个周次", englishCount(lesson.weeks.size, "week")))
     if (lesson.teacher.isNotBlank()) add(lesson.teacher)
 }.joinToString(" · ")

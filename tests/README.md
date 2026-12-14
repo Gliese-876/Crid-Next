@@ -41,7 +41,7 @@ swift run --package-path macos CridNextCoreChecks
 | [导入工作簿、考试与备份](../app/src/androidTest/java/cn/crid/next/ScheduleRoundTripInstrumentedTest.kt) | 课表能导出重建，待排、座位号和原始授课记录没有丢失。 |
 | [导出预览与窗口恢复](../app/src/androidTest/java/cn/crid/next/AppLifecycleJourneyInstrumentedTest.kt) | 所选方案被删除后，界面不会擅自换成其他方案。 |
 | [连堂课间与重叠考试](../app/src/androidTest/java/cn/crid/next/ui/LiveScheduleJourneyInstrumentedTest.kt) | 提醒跳转、跨周、今天页、周课表、详情和编辑器采用同一个时间判断。 |
-| [Mac 窗口操作](../macos/scripts/test-window.sh) | 用虚构数据核对导入、翻周、菜单、原生课卡、编辑保存与小组件快照。 |
+| [Mac 窗口操作](../macos/scripts/test-window.sh) | 在模拟教务页面核对校区选择、课表下载与考试时段，取消预览后核对课表未变。随后验证文件导入、翻周、菜单、课卡、编辑保存和小组件快照。 |
 
 ## 教务页面与样例隐私
 

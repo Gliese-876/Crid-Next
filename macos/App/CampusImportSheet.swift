@@ -44,16 +44,13 @@ struct WorksheetPicker: View {
 
 struct CampusImportSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var choosingFile = false
     @State private var issue: String?
-    @State private var portal: ExamPortal?
+    @State private var portal: CampusPortal?
     @State private var importing = false
 
     @State var exams: Bool
-    let importFile: (URL, Bool) -> Void
-    let importTable: (String) async throws -> Void
-    let showError: (String) -> Void
+    let library: TimetableLibrary
 
     // Open the HTTPS form of the CAS link supplied by the Beijing portal.
     private let beijing = URL(string: "https://cas.bnu.edu.cn/cas/login?service=https%3A%2F%2Fss.bnu.edu.cn%2Fwww%2Fpublic%2Fhome%2Fcas-bnu")!
@@ -61,7 +58,7 @@ struct CampusImportSheet: View {
 
     var body: some View {
         if let portal {
-            ExamPortalView(portal: portal, close: { self.portal = nil }, read: importTable)
+            CampusPortalView(portal: portal, exams: exams, library: library) { self.portal = nil }
         } else {
             options
         }
@@ -83,15 +80,15 @@ struct CampusImportSheet: View {
                     if exams {
                         Text("Choose your campus and open the exam schedule. You can also copy the table with its header row and paste it here.")
                     } else {
-                        Text("Sign in to your campus portal in the browser. Export the student timetable as a list or weekly grid.")
+                        Text("Choose your campus and sign in. Export your timetable as a list or weekly grid to preview it here.")
                     }
                 }
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 10) {
-                        Button("Beijing Campus", systemImage: "arrow.up.right") { openPortal(beijing) }
-                        Button("Zhuhai Campus", systemImage: "arrow.up.right") { openPortal(zhuhai) }
+                        Button("Beijing Campus") { portal = CampusPortal(url: beijing) }
+                        Button("Zhuhai Campus") { portal = CampusPortal(url: zhuhai) }
                     }
                     .buttonStyle(.glass)
                 }
@@ -104,7 +101,7 @@ struct CampusImportSheet: View {
                         importing = true
                         Task {
                             defer { importing = false }
-                            do { try await importTable(text) }
+                            do { try await library.importExamTable(text) }
                             catch { issue = error.localizedDescription }
                         }
                     }
@@ -125,23 +122,13 @@ struct CampusImportSheet: View {
         .onChange(of: exams) { issue = nil }
         .fileImporter(isPresented: $choosingFile, allowedContentTypes: TimetableFile.importTypes) { result in
             switch result {
-            case .success(let file): importFile(file, exams)
+            case .success(let file): library.importTimetable(from: file, examsOnly: exams)
             case .failure(let error):
                 dismiss()
-                showError(error.localizedDescription)
+                library.error = error.localizedDescription
             }
         }
         .fileDialogDefaultDirectory(FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first)
-    }
-
-    private func openPortal(_ url: URL) {
-        if exams {
-            portal = ExamPortal(url: url)
-            return
-        }
-        openURL(url) { accepted in
-            issue = accepted ? nil : String(localized: "The campus portal could not be opened in your browser.")
-        }
     }
 }
 

@@ -148,7 +148,7 @@
 "Get BNU Timetable…" = "从北师大教务系统获取课表…";
 "Import from Campus…" = "从教务系统导入…";
 "Get BNU Timetable" = "从北师大教务系统获取课表";
-"Sign in to your campus portal in the browser. Export the student timetable as a list or weekly grid." = "在浏览器登录校区教务系统，打开学生课表，导出列表或周课表。";
+"Choose your campus and sign in. Export your timetable as a list or weekly grid to preview it here." = "选择校区并登录教务系统，导出列表或周课表后即可预览。";
 "Beijing Campus" = "北京校区";
 "Zhuhai Campus" = "珠海校区";
 "Import Downloaded Timetable…" = "导入已下载的课表…";
@@ -238,8 +238,12 @@
 "Save as a New Timetable…" = "另存为新课表…";
 "You can save these exams in a separate timetable." = "可以另建一份课表来保存这些考试。";
 "Show Exams" = "查看考试";
-"Open your university’s exam schedule to continue." = "请打开学校教务系统的考试安排表。";
-"The campus portal could not load. Reload the page or paste the exam table." = "教务系统暂时无法打开，请重新载入，或返回粘贴考试安排表。";
+"This link is outside the campus portal." = "此链接不属于学校教务系统。";
+"The campus portal could not load. Reload the page or open it in your browser." = "教务页面暂时无法载入，请刷新页面或在浏览器中打开。";
+"Open in Browser" = "在浏览器中打开";
+"Open your student timetable, select the term and export the list or weekly grid. A preview will appear here." = "打开「学生课表」，选择学期并导出列表或周课表。导出后，课表预览会自动打开。";
+"Downloading…" = "正在下载…";
+"The download did not finish. Export the file again." = "文件下载未完成，请重新导出。";
 "No exam table is visible. Search for your exams and try again." = "当前页没有可导入的考试安排，请先检索考试。";
 "Back" = "返回";
 "Reload" = "重新载入";

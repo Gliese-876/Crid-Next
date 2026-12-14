@@ -1,6 +1,8 @@
 
 import AppKit
 import SwiftUI
+import WebKit
+
 extension EnvironmentValues {
     @Entry var journeyReduceMotion = false
 }
@@ -81,6 +83,84 @@ final class WindowJourney {
         }
     }
 
+    private static var browser: URL?
+
+    static func openBrowser(_ url: URL) -> Bool {
+        browser = url
+        return true
+    }
+
+    // The isolated test build binds these four controls to Command-1 through Command-4.
+    private enum CampusAction: UInt16 { case beijing = 18, zhuhai, browser, readExams }
+
+    private func press(_ action: CampusAction, in window: NSWindow) async throws {
+        let key = String(action.rawValue - 17)
+        try await wait("Missing campus action: \(action)") {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: action.rawValue)
+            else { return false }
+            return window.performKeyEquivalent(with: event)
+        }
+    }
+
+    private func checkCampus(_ library: TimetableLibrary, in window: NSWindow, exam: String) async throws {
+        library.sheet = .campus(exams: false)
+        try await wait("Campus chooser") { window.attachedSheet?.isVisible == true }
+        guard let sheet = window.attachedSheet else { throw Failure(reason: "Missing campus sheet") }
+        func portal() -> CampusPortal? {
+            window.attachedSheet?.contentView?.tree.compactMap { ($0 as? WKWebView)?.navigationDelegate as? CampusPortal }.first
+        }
+        try await press(.beijing, in: sheet)
+        try await wait("Beijing sign-in must stay in the app") { portal()?.loading == false }
+        guard Self.browser == nil, portal()?.entry.host == "cas.bnu.edu.cn" else { throw Failure(reason: "Unexpected browser launch") }
+        try await press(.browser, in: sheet)
+        try await wait("Browser fallback") { Self.browser?.host == "cas.bnu.edu.cn" && portal() == nil }
+        Self.browser = nil
+        try await press(.zhuhai, in: sheet)
+        try await wait("Zhuhai sign-in must stay in the app") { portal()?.loading == false }
+        guard let campus = portal(), Self.browser == nil, campus.entry.host == "jwxt.bnuzh.edu.cn",
+              !campus.view.configuration.websiteDataStore.isPersistent else { throw Failure(reason: "Unexpected campus or shared session") }
+        try await campus.view.evaluateJavaScript("""
+            const file = new Blob(["<table><tr><th>课程名称</th><th>上课时间地点</th></tr><tr><td>物理</td><td>1周 一[1-2] A</td></tr></table>"],
+                                  {type: "application/vnd.ms-excel"});
+            const link = document.createElement("a");
+            link.href = URL.createObjectURL(file);
+            link.download = "sample.xls";
+            document.body.appendChild(link);
+            link.click();
+            """)
+        try await wait("A WebKit download should produce a preview") { library.sheet?.id != "campus" || campus.issue != nil }
+        guard case .setup(let preview, _, true, _) = library.sheet,
+              preview.plan.courses.first?.name == "物理", library.active == nil, Self.browser == nil else {
+            throw Failure(reason: campus.issue ?? "A campus download must not silently save or open a browser")
+        }
+        library.sheet = nil
+        try await wait("Cancel campus preview") { window.attachedSheet == nil }
+        print("PASS  Campus chooser, browser fallback and WebKit download preview")
+
+        library.sheet = .campus(exams: true)
+        try await wait("Exam chooser") { window.attachedSheet?.isVisible == true }
+        guard let exams = window.attachedSheet else { throw Failure(reason: "Missing exam sheet") }
+        try await press(.zhuhai, in: exams)
+        try await wait("Exam sign-in") { portal()?.loading == false }
+        guard let page = portal() else { throw Failure(reason: "Missing exam portal") }
+        try await press(.readExams, in: exams)
+        try await wait("An empty page must not open a preview") { page.issue != nil }
+        _ = try await page.view.callAsyncJavaScript("document.body.innerHTML = table",
+            arguments: ["table": exam], in: nil, contentWorld: .page)
+        page.issue = nil
+        try await press(.readExams, in: exams)
+        try await wait("Exam preview") { library.sheet?.id == "exams" || page.issue != nil }
+        guard case .exams(let draft, _, _) = library.sheet, let course = draft.plan.courses.first, course.isExam,
+              let sitting = course.lessons.first, sitting.startTime == "08:30", sitting.endTime == "09:30",
+              sitting.location == "Room B", sitting.note.contains("007"),
+              library.active == nil, Self.browser == nil else { throw Failure(reason: page.issue ?? "Missing exam or seat") }
+        library.sheet = nil
+        try await wait("Cancel exam preview") { window.attachedSheet == nil }
+        print("PASS  Exam page, missing table, seat and cancellation")
+    }
+
     private func exercise(_ library: TimetableLibrary) async throws {
         let date = ScheduleDate.format(Self.monday, calendar: Self.calendar)
         let course = Course(name: "Physics", lessons: [Lesson(weekday: 1, startPeriod: 1, endPeriod: 2,
@@ -88,13 +168,14 @@ final class WindowJourney {
         let longTitle = String(repeating: "Autumn semester timetable ", count: 6)
         let data = try PlanCodec.encode(PlanPackage(name: longTitle, courses: [course]))
         let html = """
-        <table><tr><th>考试科目</th><th>考试日期</th><th>考试时段</th><th>考试地点</th><th>座位号</th></tr>
+        <table id="keywords"><tr><th>考试科目</th><th>考试日期</th><th>考试时段</th><th>考试地点</th><th>座位号</th></tr>
         <tr><td>Physics</td><td>\(date)</td><td>08:30-09:30</td><td>Room B</td><td>007</td></tr></table>
         """
         try await wait("Window did not open") { NSApp.windows.contains { $0.isVisible && $0.contentView != nil } }
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let root = window.contentView else { throw Failure(reason: "Missing timetable window") }
         try await checkActionsMenu(in: window)
+        try await checkCampus(library, in: window, exam: html)
         let exam = Data(html.utf8)
         for (name, input) in [("A.json", data), ("exams.html", exam), ("exams.html", exam)] {
             let url = Self.directory.appending(path: name)

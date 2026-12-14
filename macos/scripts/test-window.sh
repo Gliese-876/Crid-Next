@@ -45,6 +45,17 @@ sed -i '' -e '/private var library = TimetableLibrary()/a\
 ' "$src/CridNextApp.swift"
 grep -q 'await journey.run(library)' "$src/CridNextApp.swift"
 cp scripts/WindowJourney.swift "$src"
+# Exercise WebKit and file downloads without visiting a live sign-in page.
+sed -i '' -e 's|view.load(URLRequest(url: entry))|view.loadHTMLString("<html><body>Campus</body></html>", baseURL: entry)|' \
+    -e '/Button("Open in Browser"/s/$/.keyboardShortcut("3")/' \
+    -e '/Button("Import Exams from This Page"/s/$/.keyboardShortcut("4")/' \
+    -e 's|NSWorkspace.shared.open(portal.entry)|WindowJourney.openBrowser(portal.entry)|' "$src/CampusPortal.swift"
+sed -i '' -e '/Button("Beijing Campus"/s/$/.keyboardShortcut("1")/' \
+    -e '/Button("Zhuhai Campus"/s/$/.keyboardShortcut("2")/' "$src/CampusImportSheet.swift"
+if grep -Eq 'view\.load\(URLRequest|NSWorkspace\.shared\.open|openURL' "$src/CampusPortal.swift" "$src/CampusImportSheet.swift"; then
+    echo 'The portal test must stay offline.' >&2
+    exit 1
+fi
 if grep -Eq 'forApp\(|loadActive\(|containerURL|applicationSupportDirectory|getpwuid_r|WidgetCenter\.shared|EKEventStore' "$src"/*.swift; then
     echo 'Test isolation failed. Check storage and calendar dependencies.' >&2
     exit 1

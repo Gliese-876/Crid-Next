@@ -95,7 +95,7 @@ struct TimetableFile: FileDocument {
         case worksheets(Data, filename: String, names: [String])
     }
 
-    static func read(from url: URL) throws -> ImportResult {
+    static func read(from url: URL, campusFilename: String? = nil) throws -> ImportResult {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let file = try FileHandle(forReadingFrom: url)
@@ -103,13 +103,13 @@ struct TimetableFile: FileDocument {
         var data = try file.read(upToCount: 4096) ?? Data()
         let prefix = data.dropFirst(data.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0)
         let first = prefix.first(where: { ![0x20, 0x09, 0x0D, 0x0A].contains($0) })
-        let isJSON = url.pathExtension.lowercased() == "json" || first == 0x7B
+        let isJSON = campusFilename == nil && (url.pathExtension.lowercased() == "json" || first == 0x7B)
         // The JSON codec applies Android's text limit after UTF-8 decoding.
         let maxBytes = isJSON ? 30_000_003 : CampusSpreadsheet.maxBytes
         data.append(try file.read(upToCount: maxBytes + 1 - data.count) ?? Data())
         guard data.count <= maxBytes else { throw EditorError.oversizedFile }
         if isJSON { return .timetable(try PlanCodec.decode(data), nil, []) }
-        let filename = url.deletingPathExtension().lastPathComponent
+        let filename = campusFilename ?? url.deletingPathExtension().lastPathComponent
         do {
             let campus = try CampusTimetableParser.parse(data, filename: filename)
             return .timetable(campus.plan, campus.suggestedTerm, campus.warnings)
@@ -190,8 +190,7 @@ private struct TimetableWindow: View {
                 TermEditor(timetable: timetable, isNew: isNew, fromImport: fromImport,
                            importWarnings: warnings, save: library.save)
             case .campus(let exams):
-                CampusImportSheet(exams: exams, importFile: library.importTimetable,
-                                  importTable: library.importExamTable, showError: { library.error = $0 })
+                CampusImportSheet(exams: exams, library: library)
             case .exams(let new, let addition, let warnings):
                 ExamReviewSheet(timetable: new, addition: addition, warnings: warnings) {
                     library.sheet = .setup(new, isNew: true, fromImport: true, warnings: warnings)

@@ -112,16 +112,26 @@ final class TimetableLibrary {
         Task {
             defer { readingImport = false }
             do {
-                let imported = try await Task.detached(priority: .userInitiated) { try TimetableFile.read(from: url) }.value
-                switch imported {
-                case .timetable(let plan, let term, let warnings):
-                    try presentImported(plan, term: term, warnings: warnings, examsOnly: examsOnly)
-                case .worksheets(let data, let filename, let names):
-                    sheet = .worksheets(data, filename: filename, names: names, examsOnly: examsOnly)
-                }
+                try await readImport(from: url, examsOnly: examsOnly)
             } catch {
                 self.error = error.localizedDescription
             }
+        }
+    }
+
+    func readImport(from url: URL, examsOnly: Bool, campusFilename: String? = nil) async throws {
+        let imported = try await Task.detached(priority: .userInitiated) {
+            try TimetableFile.read(from: url, campusFilename: campusFilename)
+        }.value
+        try Task.checkCancellation()
+        if campusFilename != nil {
+            guard case .campus = sheet else { return }
+        }
+        switch imported {
+        case .timetable(let plan, let term, let warnings):
+            try presentImported(plan, term: term, warnings: warnings, examsOnly: examsOnly)
+        case .worksheets(let data, let filename, let names):
+            sheet = .worksheets(data, filename: filename, names: names, examsOnly: examsOnly)
         }
     }
 

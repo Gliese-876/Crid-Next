@@ -73,11 +73,20 @@ final class WindowJourney {
               sheet.performKeyEquivalent(with: enter) else { throw Failure(reason: "No default action for the active sheet") }
     }
 
+    private func checkActionsMenu(in window: NSWindow) async throws {
+        try await wait("The toolbar actions menu must remain visible and square") {
+            guard let menu = window.toolbar?.visibleItems?.last(where: { $0.label == "Timetable Actions" }),
+                  menu.isEnabled, let size = menu.view?.bounds.size else { return false }
+            return size.height > 0 && abs(size.width - size.height) * window.backingScaleFactor < 1
+        }
+    }
+
     private func exercise(_ library: TimetableLibrary) async throws {
         let date = ScheduleDate.format(Self.monday, calendar: Self.calendar)
         let course = Course(name: "Physics", lessons: [Lesson(weekday: 1, startPeriod: 1, endPeriod: 2,
                                                             date: date, location: "Room A", teacher: "Private teacher")])
-        let data = try PlanCodec.encode(PlanPackage(name: "A", courses: [course]))
+        let longTitle = String(repeating: "Autumn semester timetable ", count: 6)
+        let data = try PlanCodec.encode(PlanPackage(name: longTitle, courses: [course]))
         let html = """
         <table><tr><th>考试科目</th><th>考试日期</th><th>考试时段</th><th>考试地点</th><th>座位号</th></tr>
         <tr><td>Physics</td><td>\(date)</td><td>08:30-09:30</td><td>Room B</td><td>007</td></tr></table>
@@ -85,6 +94,7 @@ final class WindowJourney {
         try await wait("Window did not open") { NSApp.windows.contains { $0.isVisible && $0.contentView != nil } }
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let root = window.contentView else { throw Failure(reason: "Missing timetable window") }
+        try await checkActionsMenu(in: window)
         let exam = Data(html.utf8)
         for (name, input) in [("A.json", data), ("exams.html", exam), ("exams.html", exam)] {
             let url = Self.directory.appending(path: name)
@@ -107,6 +117,7 @@ final class WindowJourney {
             throw Failure(reason: "Widget must prioritize the exam without exposing private data")
         }
         try await wait("Timetable window not ready") { board != nil }
+        try await checkActionsMenu(in: window)
         func isWeek(_ n: Int) -> Bool { library.engine?.weekNumber(on: library.viewingDate) == n }
         func sliding() -> Bool { root.tree.contains { $0.layer?.animation(forKey: "weekTravel") != nil } }
         func swipe(_ direction: CGFloat) throws {

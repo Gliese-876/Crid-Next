@@ -257,25 +257,26 @@ private struct TimetableWindow: View {
             Button("Import Timetable…", systemImage: "square.and.arrow.down") { library.showingImporter = true }
             Button("Import Exams…", systemImage: "checklist") { library.sheet = .campus(exams: true) }
         } label: {
-            HStack(spacing: 7) {
-                Image(systemName: "calendar").accessibilityHidden(true)
-                Group {
-                    if let timetable = library.active { Text(timetable.plan.name) }
-                    else { Text("Timetables") }
+            Label {
+                if let timetable = library.active {
+                    // A long plan name must not push the toolbar actions into overflow.
+                    Text(timetable.plan.name)
+                        .lineLimit(1)
+                        .frame(maxWidth: 190, alignment: .leading)
+                } else {
+                    Text("Timetables")
                 }
-                .lineLimit(1)
-                .frame(maxWidth: 190, alignment: .leading)
+            } icon: {
+                Image(systemName: "calendar")
             }
+            .labelStyle(.titleAndIcon)
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 5)
         .help("Switch Timetable")
         .disabled(library.storageIssue != nil || library.readingImport)
     }
 
     private var actionsMenu: some View {
-        Menu {
+        Menu("Timetable Actions", systemImage: "ellipsis") {
             if library.storageIssue == nil {
                 Button("Import Timetable…", systemImage: "square.and.arrow.down") { library.showingImporter = true }
                 Button("Import Exams…", systemImage: "checklist") { library.sheet = .campus(exams: true) }
@@ -291,13 +292,8 @@ private struct TimetableWindow: View {
                 Divider()
             }
             SettingsLink { Label("App Settings…", systemImage: "gearshape") }
-        } label: {
-            Label("Timetable Actions", systemImage: "ellipsis")
         }
-        .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize(horizontal: true, vertical: false)
-        .padding(.horizontal, 5)
         .help("Timetable Actions")
         .disabled(library.readingImport)
     }

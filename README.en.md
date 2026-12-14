@@ -39,14 +39,15 @@ The screenshots use fictional schedules, with amber dots marking exams. In the M
 | [Holiday updates](docs/官方数据来源.md) | Both apps prioritize official notices. If a notice is unavailable, the optional calendar fallback checks all-day events on the device after authorization. The school determines which classes move to a make-up day. |
 | [Backup and restore](docs/导出设计.md) | Export each plan as JSON and record the term dates and period times separately. Images and PDF files support viewing and printing. Review seat numbers and notes before sharing exam schedules. |
 
-## Contributors and acknowledgments
+## Authors
 
-[Gliese-876](https://github.com/Gliese-876) maintains the project and develops the Android app. The following contributors supported development, testing and data validation.
+[Gliese-876](https://github.com/Gliese-876) and [方缘 (Fangyuanz06)](https://github.com/Fangyuanz06) are the co-authors of Crid Next.
 
-| Contributor | Contribution |
-| --- | --- |
-| [方缘 (Fangyuanz06)](https://github.com/Fangyuanz06) | Co-authored the project, developed the native [macOS app and desktop widgets](https://github.com/Gliese-876/Crid-Next/pull/1), contributed to early testing and refined [week navigation, active class highlights, widgets and icons](https://github.com/Gliese-876/Crid-Next/pull/3). |
-| [ChiHuchen](https://github.com/ChiHuchen) | Provided list and grid timetable samples from the Beijing campus for [import and field consistency tests](tests/README.md). |
+Gliese-876 develops the Android app and maintains the project. Fangyuanz06 develops the [native macOS app and desktop widgets](https://github.com/Gliese-876/Crid-Next/pull/1), contributed to early testing and improved [week navigation, current class indicators, widgets and icons](https://github.com/Gliese-876/Crid-Next/pull/3).
+
+## Special thanks
+
+[ChiHuchen](https://github.com/ChiHuchen) provided Beijing campus timetables in both list and grid formats for [import and field consistency tests](tests/README.md).
 
 ## Issue reporting and licensing
 

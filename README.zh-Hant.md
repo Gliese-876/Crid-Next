@@ -39,14 +39,15 @@ Crid Next 是適用於 Android 與 macOS 的本機課表應用程式，支援匯
 | [調休更新](docs/官方数据来源.md) | 應用程式優先核對官方公告。僅在公告無法取得且使用者已授權時，才從系統行事曆的全天行程補充日期。補課對應日期仍以校方通知為準。 |
 | [備份與還原](docs/导出设计.md) | 每份方案分別匯出為 JSON 檔案，並另行記錄學期日期及節次時間。圖片與 PDF 適合查閱和列印。分享考表前應核對座位號碼和備註。 |
 
-## 貢獻者與致謝
+## 專案作者
 
-[Gliese-876](https://github.com/Gliese-876) 負責 Android 版開發與專案維護。以下兩位參與專案開發、測試與資料驗證。
+[Gliese-876](https://github.com/Gliese-876) 與 [方缘（Fangyuanz06）](https://github.com/Fangyuanz06) 共同開發 Crid Next。
 
-| 貢獻者 | 貢獻內容 |
-| --- | --- |
-| [方缘（Fangyuanz06）](https://github.com/Fangyuanz06) | 專案共同作者。開發原生 [macOS 應用程式與桌面小工具](https://github.com/Gliese-876/Crid-Next/pull/1)，參與早期測試與改進，並貢獻[週次切換、課程醒目標示、小工具與圖示改進](https://github.com/Gliese-876/Crid-Next/pull/3)。 |
-| [ChiHuchen](https://github.com/ChiHuchen) | 提供北京校區的清單與格狀課表範例，用於[匯入解析與欄位一致性驗證](tests/README.md)。 |
+Gliese-876 負責 Android 版開發與專案維護。方缘負責[原生 macOS 應用程式與桌面小工具](https://github.com/Gliese-876/Crid-Next/pull/1)的開發，參與早期測試與改進，並改良了[週次切換、課程醒目標示、小工具與圖示](https://github.com/Gliese-876/Crid-Next/pull/3)。
+
+## 特別鳴謝
+
+感謝 [ChiHuchen](https://github.com/ChiHuchen) 提供北京校區的清單與格狀課表範例，作為[匯入解析及欄位一致性驗證](tests/README.md)的依據。
 
 ## 問題回報與授權
 

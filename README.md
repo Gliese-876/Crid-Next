@@ -39,14 +39,15 @@ Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导
 | [调休更新](docs/官方数据来源.md) | 应用优先核对官方公告。仅在公告不可用且用户已授权时，才从系统日历的全天日程补充日期。学校的补课对应关系仍以校方通知为准。 |
 | [备份与恢复](docs/导出设计.md) | 每份方案单独导出为 JSON 文件，并另行记录学期日期和节次作息。图片和 PDF 适合查阅及打印。分享考表前应核对座位号和备注。 |
 
-## 贡献者与致谢
+## 项目作者
 
-[Gliese-876](https://github.com/Gliese-876) 负责 Android 版开发与项目维护。以下两位参与了项目开发、测试及数据验证。
+[Gliese-876](https://github.com/Gliese-876) 与 [方缘（Fangyuanz06）](https://github.com/Fangyuanz06) 共同开发 Crid Next。
 
-| 贡献者 | 贡献内容 |
-| --- | --- |
-| [方缘（Fangyuanz06）](https://github.com/Fangyuanz06) | 项目共同作者。开发原生 [macOS 应用与桌面小组件](https://github.com/Gliese-876/Crid-Next/pull/1)，参与早期测试与改进，并贡献[翻周交互、课程高亮、小组件与图标优化](https://github.com/Gliese-876/Crid-Next/pull/3)。 |
-| [ChiHuchen](https://github.com/ChiHuchen) | 提供北京校区的列表和网格课表样例，用于[导入解析与字段一致性验证](tests/README.md)。 |
+Gliese-876 负责 Android 版开发与项目维护。方缘负责[原生 macOS 应用与桌面小组件](https://github.com/Gliese-876/Crid-Next/pull/1)的开发，参与早期测试与改进，并优化了[翻周交互、课程高亮、小组件与图标](https://github.com/Gliese-876/Crid-Next/pull/3)。
+
+## 特别鸣谢
+
+感谢 [ChiHuchen](https://github.com/ChiHuchen) 提供北京校区的列表与网格课表样例，为[导入解析和字段一致性验证](tests/README.md)提供依据。
 
 ## 问题反馈与许可
 

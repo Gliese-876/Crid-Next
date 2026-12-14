@@ -251,20 +251,34 @@ internal class TimetableGroup(val courses: List<DisplayCourse>) {
 
     private fun countConflicts(): Int {
         val overlapping = BooleanArray(courses.size)
-        courses.forEachIndexed { index, course ->
-            for (otherIndex in index + 1 until courses.size) {
-                val other = courses[otherIndex]
-                val overlaps = course.occurrences.any { first ->
-                    first.isActual && other.occurrences.any { second ->
-                        second.isActual && first.date == second.date &&
-                            first.start < second.end && second.start < first.end
-                    }
-                }
-                if (overlaps) {
-                    overlapping[index] = true
-                    overlapping[otherIndex] = true
-                }
+        var latest = -1
+        var furthest: Occurrence? = null
+        // In start order, any other earlier interval still in progress
+        // already overlapped the one ending last. Mark each course only once.
+        fun visit(index: Int, item: Occurrence) {
+            if (!item.isActual) return
+            val previous = furthest
+            if (previous != null && item.date == previous.date && item.start < previous.end && latest != index) {
+                overlapping[latest] = true
+                overlapping[index] = true
             }
+            if (previous == null || item.date != previous.date || item.end > previous.end) {
+                latest = index
+                furthest = item
+            }
+        }
+
+        if (occurrences.size == courses.size) {
+            // displayCourses and its exam/class partitions retain date and start order.
+            occurrences.forEachIndexed { index, item -> visit(index, item) }
+        } else {
+            // A combined card may span a real break. Compare the source records.
+            val records = ArrayList<IndexedValue<Occurrence>>(occurrences.size)
+            courses.forEachIndexed { index, course ->
+                for (item in course.occurrences) if (item.isActual) records.add(IndexedValue(index, item))
+            }
+            records.sortWith(compareBy({ it.value.date }, { it.value.start }))
+            for ((index, item) in records) visit(index, item)
         }
         return overlapping.count { it }
     }

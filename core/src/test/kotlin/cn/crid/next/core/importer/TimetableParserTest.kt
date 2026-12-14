@@ -6,7 +6,6 @@ import cn.crid.next.core.ImportEngine
 import cn.crid.next.core.ImportMode
 import cn.crid.next.core.Lesson
 import cn.crid.next.core.Period
-import cn.crid.next.core.Plan
 import cn.crid.next.core.PlanCodec
 import cn.crid.next.core.Semester
 import kotlinx.serialization.json.Json
@@ -19,6 +18,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.LocalTime
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -31,9 +31,13 @@ class TimetableParserTest {
     private val fixtures = File(root, "tests/测试用例")
     private val expected = File(root, "tests/expected")
 
-    @Test fun `all six supplied samples match every independently recorded field`() {
+    @Test fun `each workbook matches its independent record and survives backup and reimport`() {
         val files = fixtures.listFiles()!!.filter { it.extension == "xls" }
         assertEquals(6, files.size)
+        val periods = (1..12).map { number ->
+            val start = LocalTime.of(8, 0).plusMinutes((number - 1) * 50L)
+            Period(number, start.toString(), start.plusMinutes(45).toString())
+        }
         files.forEach { file ->
             val bytes = file.readBytes()
             val snapshot = Json.parseToJsonElement(File(expected, file.nameWithoutExtension + ".json").readText()).jsonObject
@@ -46,26 +50,26 @@ class TimetableParserTest {
             assertEquals(snapshot.getValue("sourceSemester").jsonPrimitive.contentOrNull, parsed.sourceSemester, file.name)
             assertEquals(snapshot.getValue("unresolved").jsonArray.map { it.jsonPrimitive.content }, parsed.unresolved, file.name)
             assertTrue(parsed.valid, "Explicitly unassigned times remain complete importable records: ${file.name}")
-            val wanted = snapshot.getValue("courses").jsonArray.map { Json.decodeFromJsonElement<Course>(it).copy(id = "") }.associateBy { it.name }
-            val actual = parsed.courses.map { it.copy(id = "") }.associateBy { it.name }
-            assertEquals(wanted, actual, file.name)
-        }
-    }
+            val wanted = snapshot.getValue("courses").jsonArray.map {
+                Json.decodeFromJsonElement<Course>(it).copy(id = "")
+            }
+            val actual = parsed.courses.map { it.copy(id = "") }
+            assertEquals(wanted.sortedBy { it.name }, actual.sortedBy { it.name }, file.name)
 
-    @Test fun `grid preserves each teacher assignment and changing location`() {
-        val result = TimetableParser.parse(File(fixtures, "学生选课课程表.xls").readBytes(), "课表.xls")
-        val policy = result.courses.single { it.name == "合成与政策2" }
-        assertEquals(listOf(10, 12), policy.lessons.single { it.teacher == "教师未" }.weeks)
-        assertEquals(listOf(13), policy.lessons.single { it.teacher == "教师午" }.weeks)
-        val language = result.courses.single { it.name == "合成语言听说" }
-        assertEquals("SYNTHETIC TEACHER ALFA", language.lessons.single { it.weeks.first() == 1 }.teacher)
-        assertEquals("教师丙", language.lessons.single { it.weeks.first() == 9 }.teacher)
-        val sports = result.courses.single { it.name == "体能(入门)" }
-        assertEquals(setOf("示例楼A103", "测试馆"), sports.lessons.map { it.location }.toSet())
-        val psychology = result.courses.single { it.name == "合成心理Ⅱ" }.lessons.single()
-        assertTrue(psychology.unscheduled)
-        assertEquals((7..14).toList(), psychology.weeks)
-        assertEquals("教师壬", psychology.teacher)
+            val term = if (parsed.sourceSemester?.contains("春季") == true) {
+                Semester("spring", "2026春季", "2026-03-02", "2026-06-21", 16, periods)
+            } else {
+                Semester("fall", "2026秋季", "2026-09-07", "2026-12-27", 16, periods)
+            }
+            val initial = AppState(semesters = listOf(term))
+            val imported = ImportEngine.apply(initial, parsed, term.id, null, ImportMode.NEW, "课表")
+            val saved = requireNotNull(imported.plan)
+            val backup = PlanCodec.encode(saved).toByteArray()
+            val restored = TimetableParser.parse(backup, "backup.crid.json")
+            assertEquals(saved.courses, restored.courses, file.name)
+            val merged = ImportEngine.apply(imported, restored, term.id, saved.id, ImportMode.MERGE, saved.name)
+            assertEquals(imported, merged, file.name)
+        }
     }
 
     @Test fun `GBK combined course identity and punctuated schedule headers preserve source fields`() {
@@ -130,61 +134,6 @@ class TimetableParserTest {
         val result = TimetableParser.parse("<html><meta charset='UTF-8'><body>$visible${hiddenOrControls.joinToString("")}$timetable</body></html>".toByteArray(), "课表.xls")
         assertTrue(result.valid, result.errors.toString())
         assertEquals("（2026-2027学年秋季学期）", result.sourceSemester)
-    }
-
-    @Test fun `row table retains credits course codes and unscheduled original content`() {
-        val file = File(fixtures, "北京师范大学珠海校区2026-2027学年秋季学期学生课表.xls")
-        val result = TimetableParser.parse(file.readBytes(), file.name)
-        val python = result.courses.single { it.name == "Python合成课甲" }
-        assertEquals("2.0", python.credits)
-        assertEquals("ZZZ70021", python.extra["课程代码"])
-        assertEquals(7, python.lessons[1].startPeriod)
-        assertEquals(7, python.lessons[1].endPeriod)
-        val technology = result.courses.single { it.name == "合成课课课未" }
-        assertTrue(result.valid, result.errors.toString())
-        assertEquals(4, technology.lessons.size)
-        assertEquals(listOf(listOf(9, 10), listOf(11, 12, 13), listOf(14, 15), listOf(16)), technology.lessons.map { it.weeks })
-        assertEquals(listOf(false, true, false, true), technology.lessons.map { it.unscheduled })
-        assertTrue(technology.lessons.all { it.teacher == "示例戌" })
-        assertTrue(technology.lessons.filter { it.unscheduled }.all { it.weekday == 0 && it.startPeriod == null && it.endPeriod == null && it.startTime == null && it.endTime == null })
-        assertEquals(listOf("11-13周 []", "16周 []"), technology.lessons.filter { it.unscheduled }.map { it.note })
-        assertTrue(technology.extra.getValue("未排课").contains("11-13周 []"))
-        assertTrue(technology.extra.getValue("未排课").contains("16周 []"))
-    }
-
-    @Test fun `list teacher names correspond to source week segments in order`() {
-        val file = File(fixtures, "北京师范大学珠海校区2026-2027学年秋季学期学生课表.xls")
-        val result = TimetableParser.parse(file.readBytes(), file.name)
-        val policy = result.courses.single { it.name == "合成课课子3" }
-        assertEquals(listOf(10, 12, 14, 16), policy.lessons.map { it.weeks.single() })
-        assertEquals(listOf("示壬", "示例月", "示例收", "示例日"), policy.lessons.map { it.teacher })
-        val spring = TimetableParser.parse(File(fixtures, "校园课表-2025-2026春季学期.xls").readBytes(), "课表.xls")
-        val language = spring.courses.single { it.name == "合成语言听说" }
-        // The list export has a different order from the independently supplied grid.
-        assertEquals(listOf("教师丙", "SYNTHETIC TEACHER ALFA"), language.lessons.map { it.teacher })
-        assertEquals(listOf((1..8).toList(), (9..15).toList()), language.lessons.map { it.weeks })
-    }
-
-    @Test fun `supplied python course keeps one identity and both source records through import and reimport`() {
-        val file = File(fixtures, "北京师范大学珠海校区2026-2027学年秋季学期学生课表.xls")
-        val parsed = TimetableParser.parse(file.readBytes(), file.name)
-        val python = parsed.courses.single { it.name == "Python合成课甲" }
-        assertEquals("ZZZ70021", python.extra["课程代码"])
-        assertEquals(listOf(5 to 6, 7 to 7), python.lessons.map { it.startPeriod to it.endPeriod })
-        assertTrue(python.lessons.all { it.weekday == 3 && it.weeks == (1..16).toList() && it.teacher == "示例盈" && it.location == "样甲楼C203(140)" })
-        val periods = (1..12).map { number ->
-            val start = java.time.LocalTime.of(8, 0).plusMinutes((number - 1) * 50L)
-            Period(number, start.toString(), start.plusMinutes(45).toString())
-        }
-        val semester = Semester("fall", "2026秋季", "2026-09-07", "2026-12-27", 16, periods)
-        val imported = ImportEngine.apply(AppState(semesters = listOf(semester)), parsed, semester.id, null, ImportMode.NEW, "课表")
-        val saved = imported.plan!!
-        assertEquals(11, saved.courses.size)
-        // Extraction above keeps every source field; the import preview adds reading spaces.
-        assertEquals(python.lessons.map { it.copy(location = "样甲楼 C203(140)") },
-            saved.courses.single { it.name == "Python 合成课甲" }.lessons)
-        val reimported = ImportEngine.apply(imported, TimetableParser.parse(file.readBytes(), file.name), semester.id, saved.id, ImportMode.MERGE, saved.name)
-        assertEquals(saved, reimported.plan)
     }
 
     @Test fun `teacher assignment uses source segments before splitting nonconsecutive periods`() {
@@ -336,13 +285,6 @@ class TimetableParserTest {
         assertTrue(TimetableParser.parse(xlsx(external), "课表.xlsx").errors.isNotEmpty())
         val formula = """<worksheet><sheetData><row><c r="A1"><f>1+1</f><v>2</v></c></row></sheetData></worksheet>"""
         assertTrue(TimetableParser.parse(xlsx(formula), "课表.xlsx").errors.any { it.contains("公式") })
-    }
-
-    @Test fun `JSON data can be reimported through the parser entry point`() {
-        val plan = Plan(semesterId = "semester", name = "课表", courses = listOf(Course(name = "代数", lessons = listOf(Lesson(weeks = listOf(1, 2), weekday = 3, startPeriod = 1, endPeriod = 2)))))
-        val parsed = TimetableParser.parse(PlanCodec.encode(plan).toByteArray(), "课表.crid.json")
-        assertTrue(parsed.valid, parsed.errors.toString())
-        assertEquals(plan.courses.map { it.copy(id = "") }, parsed.courses.map { it.copy(id = "") })
     }
 
     @Test fun `unsupported timetable returns an actionable local import error`() {

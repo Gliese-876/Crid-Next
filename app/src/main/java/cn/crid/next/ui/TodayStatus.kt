@@ -15,8 +15,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
-import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,19 +26,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import cn.crid.next.core.Occurrence
 import cn.crid.next.core.courseLocationSpacing
 import cn.crid.next.core.courseNameSpacing
 import cn.crid.next.core.displayCourses
-import kotlinx.coroutines.delay
-import java.time.Clock
+import cn.crid.next.core.isInProgress
+import cn.crid.next.core.upcoming
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZonedDateTime
 
 internal enum class TodayCoursePhase { BEFORE_CLASS, IN_CLASS, BREAK, FINISHED, EMPTY, PAST_DAY, FUTURE_DAY }
 
@@ -64,7 +59,8 @@ internal class DayAgenda(
     private val date: LocalDate, occurrences: List<Occurrence>,
     followingDay: () -> List<Occurrence> = { emptyList() },
 ) {
-    val items = displayCourses(occurrences.filter { it.date == date && it.isActual }).map { it.representative }
+    private val cards = displayCourses(occurrences.filter { it.date == date && it.isActual })
+    val items = cards.map { it.representative }
     private val examCount = items.count { it.course.isExam }
     private val following by lazy(LazyThreadSafetyMode.NONE) {
         val future = displayCourses(followingDay().filter { it.date > date && it.isActual })
@@ -74,53 +70,41 @@ internal class DayAgenda(
         }.map { it.representative }.examsFirst()
     }
 
-    fun status(today: LocalDate, now: LocalTime): TodayCourseStatus {
-        val current = if (date == today) items.filter { now >= it.start && now < it.end } else emptyList()
-        // Items are chronological. Once the last session starts we can show the following day.
-        val nextIndex = when {
-            date < today -> -1
-            date > today -> if (items.isEmpty()) -1 else 0
-            else -> items.indexOfFirst { it.start > now }
-        }
-        val next = when {
-            nextIndex >= 0 -> {
-                var end = nextIndex + 1
-                while (end < items.size && items[end].start == items[nextIndex].start) end++
-                items.subList(nextIndex, end).examsFirst()
+    fun status(today: LocalDate, now: LocalTime, localClock: ZonedDateTime? = null): TodayCourseStatus {
+        val current = mutableListOf<Occurrence>()
+        val upcoming = mutableListOf<Occurrence>()
+        // A card spanning a break can resume after a different class starts.
+        // Compare actual starts before choosing the next group.
+        if (date >= today) for (card in cards) {
+            val item = card.representative
+            if (upcoming.isNotEmpty() && item.start > upcoming.first().start) break
+            if (date == today && card.isInProgress(today, now)) {
+                current += item
+                continue
             }
-            date == today -> following
-            else -> emptyList()
+            val candidate = if (date > today) item else card.upcoming(today, now) ?: continue
+            if (upcoming.isNotEmpty() && candidate.start < upcoming.first().start) upcoming.clear()
+            if (upcoming.isEmpty() || candidate.start == upcoming.first().start) upcoming += candidate
         }
+        val next = if (upcoming.isEmpty() && date == today) following else upcoming.examsFirst()
         val phase = when {
             items.isEmpty() -> TodayCoursePhase.EMPTY
             date < today -> TodayCoursePhase.PAST_DAY
             date > today -> TodayCoursePhase.FUTURE_DAY
             current.isNotEmpty() -> TodayCoursePhase.IN_CLASS
-            nextIndex < 0 -> TodayCoursePhase.FINISHED
-            nextIndex > 0 -> TodayCoursePhase.BREAK
+            upcoming.isEmpty() -> TodayCoursePhase.FINISHED
+            items.first().start <= now -> TodayCoursePhase.BREAK
             else -> TodayCoursePhase.BEFORE_CLASS
         }
-        val minutes = if (date == today && nextIndex >= 0) {
+        val minutes = if (date == today && upcoming.isNotEmpty()) {
             // Round up so the final seconds before a lesson never read as zero minutes.
-            val wait = Duration.between(now, items[nextIndex].start)
+            val start = upcoming.first().start
+            // A clock change between now and class can add or remove a wall-clock hour.
+            val wait = if (localClock == null) Duration.between(now, start)
+                else Duration.between(localClock, localClock.with(start))
             (wait.seconds + 59L + if (wait.nano > 0) 1L else 0L) / 60L
         } else null
         return TodayCourseStatus(phase, date, today, items.size, current.examsFirst(), next, minutes, examCount)
-    }
-}
-
-/** Refresh immediately after returning to the app, then at each clock-minute boundary. */
-@Composable
-internal fun rememberScheduleClock(clock: Clock = Clock.systemDefaultZone()): State<LocalDateTime> {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    return produceState(LocalDateTime.now(clock), lifecycle, clock) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                val now = LocalDateTime.now(clock)
-                value = now
-                delay(60_000L - now.second * 1_000L - now.nano / 1_000_000L)
-            }
-        }
     }
 }
 
@@ -128,8 +112,7 @@ internal fun TodayCourseStatus.title(text: UiText): String = when (phase) {
     TodayCoursePhase.BEFORE_CLASS -> if (next.firstOrNull()?.course?.isExam == true)
         text.t("考试尚未开始", "Upcoming exam", "考試尚未開始")
         else text.t("今日课程尚未开始", "Classes haven't started yet", "今日課程尚未開始")
-    TodayCoursePhase.IN_CLASS -> if (current.firstOrNull()?.course?.isExam == true)
-        text.t("正在考试", "Exam in progress", "正在考試") else text.t("正在上课", "In class", "正在上課")
+    TodayCoursePhase.IN_CLASS -> text.inProgressLabel(current.firstOrNull()?.course?.isExam == true)
     TodayCoursePhase.BREAK -> if (next.firstOrNull()?.course?.isExam == true)
         text.t("下一场是考试", "Exam up next", "下一場是考試") else text.t("课间休息", "Between classes", "課間休息")
     TodayCoursePhase.FINISHED -> if (examCount > 0) text.t("今天的安排已结束", "All done for today", "今天的安排已結束")
@@ -163,6 +146,15 @@ private fun TodayCourseStatus.countLabel(text: UiText): String {
     val exams = if (examCount == 1) "1 exam" else "$examCount exams"
     if (total == examCount) return text.t("$total 场考试", exams, "$total 場考試")
     return text.t("$total 项安排，含 $examCount 场考试", "$total events, including $exams", "$total 項安排，含 $examCount 場考試")
+}
+
+private fun List<Occurrence>.additionalLabel(text: UiText, shown: Int, ongoing: Boolean): String {
+    val count = size - shown
+    val exams = any { it.course.isExam }
+    val unit = if (exams) text.t("项安排", if (count == 1) "event" else "events", "項安排")
+        else text.t("门课", if (count == 1) "class" else "classes", "門課")
+    return if (ongoing) text.t("另有 $count ${unit}同时进行", "$count more $unit in progress", "另有 $count ${unit}同時進行")
+        else text.t("同时还有 $count $unit", "$count more $unit at the same time", "同時還有 $count $unit")
 }
 
 internal fun todayWaitLabel(minutes: Long, text: UiText): String {
@@ -208,7 +200,7 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
             status.current.take(2).forEachIndexed { index, occurrence ->
                 StatusCourse(occurrence, "today_current_$index", text, onSelect)
             }
-            if (status.current.size > 2) Text(text.t("另有 ${status.current.size - 2} 门课同时进行", "${status.current.size - 2} more classes in progress", "另有 ${status.current.size - 2} 門課同時進行"),
+            if (status.current.size > 2) Text(status.current.additionalLabel(text, 2, ongoing = true),
                 modifier = Modifier.fillMaxWidth().testTag("today_current_more"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (status.next.isNotEmpty()) {
@@ -228,7 +220,7 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
                             style = MaterialTheme.typography.labelLarge,
                             color = if (showBadge) colors.onPrimary else accent)
                     }
-                    if (status.next.size > 1) Text(text.t("同时还有 ${status.next.size - 1} 门课", "${status.next.size - 1} more classes at the same time", "同時還有 ${status.next.size - 1} 門課"),
+                    if (status.next.size > 1) Text(status.next.additionalLabel(text, 1, ongoing = false),
                         modifier = Modifier.fillMaxWidth().testTag("today_next_more"), style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

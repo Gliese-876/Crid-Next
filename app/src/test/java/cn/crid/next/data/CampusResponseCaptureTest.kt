@@ -24,7 +24,7 @@ class CampusResponseCaptureTest {
         val bytes = "<html><table><tr><td>课程名称</td></tr></table></html>".toByteArray()
         val downloader = CampusDownload(cache(), { url ->
             requests++
-            Response(url, body = if (requests == 1) bytes else byteArrayOf(),
+            CampusResponse(url, body = if (requests == 1) bytes else byteArrayOf(),
                 headers = mapOf("Content-Disposition" to "attachment; filename=timetable.xls", "Content-Type" to "application/vnd.ms-excel"))
         })
         val result = downloader.intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Downloaded
@@ -49,7 +49,7 @@ class CampusResponseCaptureTest {
 
     @Test fun ordinaryHtmlUsesTheOriginalResponseWithoutAnotherGet() {
         var requests = 0
-        val response = Response(URL(export), body = "<p>Please sign in</p>".toByteArray(), headers = mapOf("Content-Type" to "text/html; charset=GBK"))
+        val response = CampusResponse(URL(export), body = "<p>Please sign in</p>".toByteArray(), headers = mapOf("Content-Type" to "text/html; charset=GBK"))
         val result = CampusDownload(cache(), { requests++; response }).intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Page
         assertEquals("text/html", result.mime)
         assertEquals("GBK", result.encoding)
@@ -58,7 +58,7 @@ class CampusResponseCaptureTest {
         assertTrue(response.disconnected)
         assertEquals(1, requests)
         assertFalse(cache().exists())
-        val json = CampusDownload(cache(), { Response(it, body = "{\"error\":\"login\"}".toByteArray(), headers = mapOf("Content-Type" to "application/json")) })
+        val json = CampusDownload(cache(), { CampusResponse(it, body = "{\"error\":\"login\"}".toByteArray(), headers = mapOf("Content-Type" to "application/json")) })
             .intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Page
         assertEquals("application/json", json.mime)
         assertEquals("{\"error\":\"login\"}", json.stream.bufferedReader().use { it.readText() })
@@ -68,7 +68,7 @@ class CampusResponseCaptureTest {
         for (mime in listOf("application/octet-stream", "application/download", "application/force-download", "text/csv")) {
             var requests = 0
             val bytes = "timetable file".toByteArray()
-            val result = CampusDownload(cache(), { url -> requests++; Response(url, body = bytes, headers = mapOf("Content-Type" to mime)) })
+            val result = CampusDownload(cache(), { url -> requests++; CampusResponse(url, body = bytes, headers = mapOf("Content-Type" to mime)) })
                 .intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Downloaded
             assertArrayEquals(bytes, result.file.readBytes())
             assertEquals(1, requests)
@@ -78,7 +78,7 @@ class CampusResponseCaptureTest {
     @Test fun redirectIsGivenBackToWebViewBeforeFetchingTheNextOrigin() {
         var requests = 0
         val location = "https://cas.bnuzh.edu.cn/cas/login"
-        val result = CampusDownload(cache(), { url -> requests++; Response(url, status = 302, headers = mapOf("Location" to location.replace("https://", "http://"))) })
+        val result = CampusDownload(cache(), { url -> requests++; CampusResponse(url, status = 302, headers = mapOf("Location" to location.replace("https://", "http://"))) })
             .intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Redirect
         assertEquals(location, result.url)
         assertEquals(1, requests)
@@ -87,13 +87,13 @@ class CampusResponseCaptureTest {
 
     @Test fun unsafeRedirectNeverReachesWebView() {
         assertThrows(CampusDownloadException::class.java) {
-            CampusDownload(cache(), { url -> Response(url, status = 302, headers = mapOf("Location" to "https://attacker.test/timetable.xls")) })
+            CampusDownload(cache(), { url -> CampusResponse(url, status = 302, headers = mapOf("Location" to "https://attacker.test/timetable.xls")) })
                 .intercept(request(), CampusDownloadCancellation())
         }
     }
 
     @Test fun iframeRefererAndAcceptAreRetainedWithoutUntrustedHeaders() {
-        val response = Response(URL(export), body = byteArrayOf(1), headers = mapOf("Content-Type" to "application/vnd.ms-excel"))
+        val response = CampusResponse(URL(export), body = byteArrayOf(1), headers = mapOf("Content-Type" to "application/vnd.ms-excel"))
         CampusDownload(cache(), { response }).intercept(request().copy(requestHeaders = request().requestHeaders + mapOf("Authorization" to "not-forwarded")), CampusDownloadCancellation())
         assertEquals("$page?semester=1", response.getRequestProperty("Referer"))
         assertEquals("text/html,*/*", response.getRequestProperty("Accept"))
@@ -103,33 +103,33 @@ class CampusResponseCaptureTest {
     @Test fun compressedFileIsDecompressedAndComparedUsingDecodedLength() {
         val bytes = "<html>课表</html>".toByteArray()
         val zipped = ByteArrayOutputStream().also { buffer -> GZIPOutputStream(buffer).use { it.write(bytes) } }.toByteArray()
-        val response = Response(URL(export), body = zipped, headers = mapOf("Content-Type" to "application/vnd.ms-excel",
+        val response = CampusResponse(URL(export), body = zipped, headers = mapOf("Content-Type" to "application/vnd.ms-excel",
             "Content-Encoding" to "gzip", "Content-Length" to zipped.size.toString()))
         val file = (CampusDownload(cache(), { response }).intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Downloaded).file
         assertArrayEquals(bytes, file.readBytes())
     }
 
     @Test fun anHttpErrorKeepsItsBodyAndStatusForThePage() {
-        val response = Response(URL(export), status = 403, body = "<p>Access denied</p>".toByteArray(), headers = mapOf("Content-Type" to "text/html"))
+        val response = CampusResponse(URL(export), status = 403, body = "<p>Access denied</p>".toByteArray(), headers = mapOf("Content-Type" to "text/html"))
         val result = CampusDownload(cache(), { response }).intercept(request(), CampusDownloadCancellation()) as CampusTransfer.Page
         assertEquals(403, result.status)
         assertEquals("<p>Access denied</p>", result.stream.bufferedReader().use { it.readText() })
         assertFalse(cache().exists())
     }
+}
 
-    private class Response(url: URL, private val status: Int = 200, private val body: ByteArray = byteArrayOf(),
-        private val headers: Map<String, String> = emptyMap()) : HttpURLConnection(url) {
-        var disconnected = false
-        override fun connect() = Unit
-        override fun disconnect() { disconnected = true }
-        override fun usingProxy() = false
-        override fun getResponseCode() = status
-        override fun getResponseMessage() = if (status >= 400) "Error" else "OK"
-        override fun getHeaderField(name: String?) = headers.entries.firstOrNull { it.key.equals(name, true) }?.value
-        override fun getHeaderFields(): Map<String, List<String>> = headers.mapValues { listOf(it.value) }
-        override fun getContentType() = getHeaderField("Content-Type")
-        override fun getContentLengthLong() = getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-        override fun getInputStream(): InputStream = ByteArrayInputStream(body)
-        override fun getErrorStream(): InputStream = ByteArrayInputStream(body)
-    }
+internal class CampusResponse(url: URL, private val status: Int = 200, private val body: ByteArray = byteArrayOf(),
+    private val headers: Map<String, String> = emptyMap()) : HttpURLConnection(url) {
+    var disconnected = false
+    override fun connect() = Unit
+    override fun disconnect() { disconnected = true }
+    override fun usingProxy() = false
+    override fun getResponseCode() = status
+    override fun getResponseMessage() = if (status >= 400) "Error" else "OK"
+    override fun getHeaderField(name: String?) = headers.entries.firstOrNull { it.key.equals(name, true) }?.value
+    override fun getHeaderFields(): Map<String, List<String>> = headers.mapValues { listOf(it.value) }
+    override fun getContentType() = getHeaderField("Content-Type")
+    override fun getContentLengthLong() = getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+    override fun getInputStream(): InputStream = ByteArrayInputStream(body)
+    override fun getErrorStream(): InputStream = ByteArrayInputStream(body)
 }

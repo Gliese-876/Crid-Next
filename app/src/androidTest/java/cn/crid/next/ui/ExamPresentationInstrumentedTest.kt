@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import cn.crid.next.core.Course
 import cn.crid.next.core.Language
@@ -42,7 +41,7 @@ class ExamPresentationInstrumentedTest {
         compose.setContent {
             MaterialTheme {
                 WeekEventBlock(group, UiText(Language.EN), if (wide) 160.dp else 44.dp, 160.dp,
-                    rememberTextMeasurer(), Modifier.statusBarsPadding(), null) { part, _ ->
+                    rememberWeekTileMetrics(), Modifier.statusBarsPadding(), null) { part, _ ->
                     selected = part.courses.single().representative
                 }
             }
@@ -69,7 +68,7 @@ class ExamPresentationInstrumentedTest {
         compose.setContent {
             MaterialTheme(colorScheme = rememberAppColorScheme(dark = glass, liquidGlass = glass)) {
                 CompositionLocalProvider(LocalLiquidGlassDark provides true.takeIf { glass }) {
-                    val measurer = rememberTextMeasurer()
+                    val measurer = rememberWeekTileMetrics()
                     Column(Modifier.statusBarsPadding()) {
                         Row {
                             for (item in listOf(regular, exam)) {

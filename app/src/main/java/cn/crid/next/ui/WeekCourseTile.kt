@@ -4,7 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -15,7 +15,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.Stable
+import androidx.collection.LruCache
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,9 +29,48 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.crid.next.core.OccurrenceStatus
+import cn.crid.next.core.PreparedSchedule
 import cn.crid.next.core.courseLocationSpacing
 import cn.crid.next.core.courseNameSpacing
 import cn.crid.next.core.courseTextSpacing
+
+/** Share measurement counts across adjacent weeks without keeping entire
+ * paragraphs, courses or schedules in the text layout cache. */
+@Stable
+internal class WeekTileMetrics(private val measurer: TextMeasurer, title: TextStyle, detail: TextStyle) {
+    class Styles(title: TextStyle, detail: TextStyle, compact: Boolean) {
+        val name = title.copy(fontSize = if (compact) 11.sp else 14.sp,
+            lineHeight = if (compact) 14.sp else 18.sp, fontWeight = FontWeight.Bold)
+        val active = name.copy(fontWeight = FontWeight.ExtraBold)
+        val secondary = detail.copy(fontSize = if (compact) 10.sp else 12.sp,
+            lineHeight = if (compact) 13.sp else 16.sp)
+    }
+
+    val compact = Styles(title, detail, true)
+    val regular = Styles(title, detail, false)
+    private data class Request(val value: String, val width: Int, val style: TextStyle)
+    // Bounded even when every week contains different rooms and long titles.
+    private val counts = LruCache<Request, Int>(320)
+
+    fun lines(value: String, style: TextStyle, width: Int): Int {
+        if (value.isBlank()) return 0
+        val key = Request(value, width, style)
+        counts[key]?.let { return it }
+        val lines = measurer.measure(value, style, constraints = Constraints(maxWidth = width)).lineCount
+        if (value.length <= 128) counts.put(key, lines)
+        return lines
+    }
+}
+
+@Composable
+internal fun rememberWeekTileMetrics(schedule: PreparedSchedule? = null): WeekTileMetrics {
+    val measurer = rememberTextMeasurer(cacheSize = 0)
+    val typography = MaterialTheme.typography
+    val locales = LocalConfiguration.current.locales
+    return remember(schedule, measurer, typography, locales) {
+        WeekTileMetrics(measurer, typography.bodyMedium, typography.bodySmall)
+    }
+}
 
 private data class TileText(val title: String, val room: String, val teacher: String, val description: String)
 
@@ -65,7 +109,7 @@ private fun TimetableGroup.tileText(text: UiText, out: Boolean, rest: Boolean): 
 /** A stacked pair needs explicit start times because its vertical positions no longer imply them. */
 @Composable
 internal fun WeekEventBlock(
-    group: TimetableGroup, text: UiText, width: Dp, height: Dp, measurer: TextMeasurer,
+    group: TimetableGroup, text: UiText, width: Dp, height: Dp, measurer: WeekTileMetrics,
     modifier: Modifier, selectedOrigin: ModalOrigin?, onClick: (TimetableGroup, ModalOrigin) -> Unit,
 ) {
     val mixed = group.courses.size > 1 && group.courses.any { it.representative.course.isExam } &&
@@ -102,7 +146,7 @@ internal fun WeekEventBlock(
 /** The shared axis already provides both dimensions, so tiles need no subcomposition to measure themselves. */
 @Composable
 internal fun WeekCourseTile(
-    group: TimetableGroup, text: UiText, width: Dp, height: Dp, measurer: TextMeasurer,
+    group: TimetableGroup, text: UiText, width: Dp, height: Dp, measurer: WeekTileMetrics,
     modifier: Modifier, selectedOrigin: ModalOrigin?, showTime: Boolean = false, onClick: (ModalOrigin) -> Unit,
 ) {
     val origin = rememberModalOrigin()
@@ -112,6 +156,9 @@ internal fun WeekCourseTile(
         else status in group.representative.statuses
     val out = has(OccurrenceStatus.OUT_OF_WEEK)
     val rest = has(OccurrenceStatus.HOLIDAY)
+    val clock = LocalScheduleClock.current
+    val ongoing = if (clock == null || group.representative.date != clock.today) null
+        else group.previewOrder.firstOrNull { it.occurrences.any(clock.current::includes) }
     val palette = courseTilePalette(group.representative.course, out, rest)
     val badge = group.representative.badge?.takeIf { it == EventBadgeKind.EXAM || has(OccurrenceStatus.MAKEUP) }
     val labels = remember(group, text, showTime) {
@@ -120,29 +167,32 @@ internal fun WeekCourseTile(
     }
     val radius = if (width < 64.dp) 8.dp else 12.dp
     val frame = modifier.fillMaxWidth().height(height).modalOrigin(origin).clip(RoundedCornerShape(radius))
-        .courseTileBackground(palette, highlight, radius, out, rest)
+        .courseTileBackground(palette, highlight, radius, out, rest, ongoing != null)
         .examPattern(badge == EventBadgeKind.EXAM)
         .clickable(onClick = hapticClick { origin.capture(); onClick(origin) })
-        .semantics { contentDescription = labels.description }
-    TileContent(labels, palette.content, width, height, measurer, frame, group.takeIf { grouped }, text, badge)
+        .semantics {
+            contentDescription = labels.description
+            if (ongoing != null) {
+                val active = ongoing.representative.course
+                stateDescription = text.inProgressLabel(active.isExam) + if (grouped) " · ${active.name}" else ""
+            }
+        }
+    TileContent(labels, palette.content, width, height, measurer, frame, group.takeIf { grouped }, text, badge, ongoing != null)
 }
 
 @Composable
 private fun TileContent(
-    labels: TileText, color: Color, width: Dp, height: Dp, measurer: TextMeasurer, modifier: Modifier, group: TimetableGroup?,
-    text: UiText, badge: EventBadgeKind?,
+    labels: TileText, color: Color, width: Dp, height: Dp, measurer: WeekTileMetrics, modifier: Modifier, group: TimetableGroup?,
+    text: UiText, badge: EventBadgeKind?, ongoing: Boolean,
 ) {
     val density = LocalDensity.current
     val narrow = width < 88.dp
     val inset = if (narrow) 3.dp else 8.dp
-    val typography = MaterialTheme.typography
-    val title = typography.bodyMedium.copy(fontSize = if (narrow) 11.sp else 14.sp,
-        lineHeight = if (narrow) 14.sp else 18.sp, fontWeight = FontWeight.Bold)
-    val detail = typography.bodySmall.copy(fontSize = if (narrow) 10.sp else 12.sp, lineHeight = if (narrow) 13.sp else 16.sp)
+    val styles = if (narrow) measurer.compact else measurer.regular
+    val title = if (ongoing) styles.active else styles.name
+    val detail = styles.secondary
     val textWidth = with(density) { (width.roundToPx() - 2 * inset.roundToPx()).coerceAtLeast(1) }
-    val constraints = Constraints(maxWidth = textWidth)
-    fun lineCount(value: String, style: TextStyle) =
-        if (value.isBlank()) 0 else measurer.measure(value, style, constraints = constraints).lineCount
+    fun lineCount(value: String, style: TextStyle) = measurer.lines(value, style, textWidth)
     val titleHeight = with(density) { title.lineHeight.toDp().value }
     val detailHeight = with(density) { detail.lineHeight.toDp().value }
     val footer = if (group == null) 0f else with(density) { 12.sp.toDp().value.coerceAtLeast(11f) + 3f }
@@ -158,11 +208,11 @@ private fun TileContent(
     val lines = courseTileLines(titleLines, roomLines, teacherLines, titleHeight, detailHeight, available)
     Column(modifier.padding(horizontal = inset, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (badge != null) EventBadge(badge, text, compactBadge)
-        Text(labels.title, Modifier.testTag("course_name"), style = title, maxLines = lines.title, overflow = TextOverflow.Ellipsis, color = color)
-        if (lines.location > 0) Text(labels.room, Modifier.testTag("course_location"), style = detail,
-            maxLines = lines.location, overflow = TextOverflow.Ellipsis, color = color)
-        if (lines.teacher > 0) Text(labels.teacher, Modifier.testTag("course_teacher"), style = detail,
-            maxLines = lines.teacher, overflow = TextOverflow.Ellipsis, color = color.copy(alpha = .82f))
+        BasicText(labels.title, Modifier.testTag("course_name"), style = title, maxLines = lines.title, overflow = TextOverflow.Ellipsis, color = { color })
+        if (lines.location > 0) BasicText(labels.room, Modifier.testTag("course_location"), style = detail,
+            maxLines = lines.location, overflow = TextOverflow.Ellipsis, color = { color })
+        if (lines.teacher > 0) BasicText(labels.teacher, Modifier.testTag("course_teacher"), style = detail,
+            maxLines = lines.teacher, overflow = TextOverflow.Ellipsis, color = { color.copy(alpha = .82f) })
         if (group != null) {
             val conflict = group.hasConflict
             Row(Modifier.testTag(if (conflict) "course_conflict" else "course_arrangements"),

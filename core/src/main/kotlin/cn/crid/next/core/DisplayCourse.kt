@@ -1,5 +1,30 @@
 package cn.crid.next.core
 
+import java.time.LocalDate
+import java.time.LocalTime
+
+/** Use the displayed date, including on make-up days. End times are exclusive. */
+fun Occurrence.isInProgress(date: LocalDate, now: LocalTime): Boolean =
+    isActual && this.date == date && start <= now && now < end
+
+/** Joining consecutive period cards must not turn their intervening break into class time. */
+fun DisplayCourse.isInProgress(date: LocalDate, now: LocalTime): Boolean =
+    occurrences.any { it.isInProgress(date, now) }
+
+/** During an internal break the next meeting starts later than the beginning of its card. */
+fun DisplayCourse.upcoming(date: LocalDate, now: LocalTime): Occurrence? {
+    if (!isActual || representative.date != date || representative.end <= now) return null
+    if (representative.start > now) return representative
+    var next: Occurrence? = null
+    for (item in occurrences) {
+        if (item.isInProgress(date, now)) return null
+        if (item.isActual && item.date == date && item.start > now && (next == null || item.start < next.start)) {
+            next = item
+        }
+    }
+    return next
+}
+
 /**
  * A course card at one position on the displayed day. The underlying teaching
  * records stay intact so that each teacher, room and week remains attributable.

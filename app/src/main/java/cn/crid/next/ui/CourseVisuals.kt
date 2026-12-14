@@ -3,6 +3,9 @@ package cn.crid.next.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -49,6 +53,21 @@ import cn.crid.next.core.Occurrence
 import cn.crid.next.core.OccurrenceStatus
 
 internal fun UiText.examLabel() = t("考试", "Exam", "考試")
+
+internal fun UiText.inProgressLabel(exam: Boolean) = if (exam)
+    t("正在考试", "Exam in progress", "正在考試") else t("正在上课", "In class", "正在上課")
+
+@Composable
+internal fun InProgressBadge(text: UiText, exam: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.background(colors.primary, RoundedCornerShape(50))
+        .padding(horizontal = 8.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(colors.onPrimary, RoundedCornerShape(50)))
+        Text(text.inProgressLabel(exam), modifier = Modifier.testTag("in_progress"), style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold, color = colors.onPrimary)
+    }
+}
 
 /** The importer puts the seat on the first line, leaving any subsequent notes intact. */
 internal fun Lesson.examSeat(): String? = if (note.startsWith("座位号："))
@@ -160,7 +179,7 @@ internal fun rememberCourseHighlight(selected: Boolean): State<Float>? {
 /** Animation invalidates drawing only; text measurement and the course composition stay untouched. */
 @Composable
 internal fun Modifier.courseTileBackground(palette: CourseTilePalette, highlight: State<Float>?,
-    radius: Dp, outOfWeek: Boolean, holiday: Boolean): Modifier {
+    radius: Dp, outOfWeek: Boolean, holiday: Boolean, ongoing: Boolean = false): Modifier {
     val wideColor = currentWindowColorState().active
     val density = LocalDensity.current
     val outline = remember(outOfWeek, density.density) {
@@ -168,12 +187,20 @@ internal fun Modifier.courseTileBackground(palette: CourseTilePalette, highlight
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx()))) } else null
     }
     return drawWithCache {
-        val fillBrush = wideColorBrushFor(courseTileFill(palette, highlight?.value ?: 0f), wideColor)
+        val base = courseTileFill(palette, highlight?.value ?: 0f)
+        val fillBrush = wideColorBrushFor(if (ongoing) lerp(base, palette.outline, .08f) else base, wideColor)
         val corner = CornerRadius(radius.toPx())
+        val stroke = if (ongoing) Stroke(2.dp.toPx()) else null
         onDrawBehind {
             drawRect(fillBrush)
             if (holiday) drawHolidayHatch(palette.hatch)
             if (outline != null) drawRoundRect(palette.outline, cornerRadius = corner, style = outline)
+            if (stroke != null && size.minDimension > stroke.width) {
+                val inset = stroke.width / 2
+                drawRoundRect(palette.content, Offset(inset, inset),
+                    Size(size.width - stroke.width, size.height - stroke.width),
+                    CornerRadius((corner.x - inset).coerceAtLeast(0f)), style = stroke)
+            }
         }
     }
 }

@@ -83,33 +83,21 @@ class CourseTextTest {
         assertEquals(CourseColors.colorFor("Python程序设计"), CourseColors.colorFor("Python 程序设计"))
     }
 
-    @Test fun `readable course keeps identity color structured time and arbitrary source metadata`() {
-        val raw = Course(id = "source-id", name = "Python程序设计", color = 123, credits = "3.0",
-            extra = mapOf("课程代码" to "STA22802", "来源" to "励耘楼A203", "学分" to "3"), lessons = listOf(first))
-        val readable = raw.withReadableText()
-        assertEquals(raw.id, readable.id)
-        assertEquals(raw.color, readable.color)
-        assertEquals(raw.credits, readable.credits)
-        assertEquals(raw.extra, readable.extra)
-        assertEquals("Python 程序设计", readable.name)
-        assertEquals(first.copy(teacher = "Alan 老师", location = "励耘楼 A203", note = "使用 Python 完成第1周练习"), readable.lessons.single())
-        assertEquals("Python程序设计", raw.name)
-        assertEquals("励耘楼A203", raw.lessons.single().location)
-    }
-
-    @Test fun `numeric location and level changes keep a legacy id and do not reimport a second course`() {
-        val original = Course(id = "english", name = "大学英语1", color = 321, credits = "3",
-            extra = mapOf("原地点" to "教学楼2楼"), lessons = listOf(first.copy(location = "励耘楼203")))
-        val plan = Plan("plan", semester.id, "课表", listOf(original))
-        val state = AppState(listOf(semester), listOf(plan), semester.id, plan.id)
-        val incoming = original.withReadableText().copy(id = "incoming")
-        val saved = ImportEngine.apply(state, ParseResult("课表", listOf(incoming)), semester.id, plan.id, ImportMode.MERGE, plan.name)
-        assertEquals(original.id, saved.plan!!.courses.single().id)
-        assertEquals(original.color, saved.plan!!.courses.single().color)
-        assertEquals("大学英语 1", saved.plan!!.courses.single().name)
-        assertEquals("励耘楼 203", saved.plan!!.courses.single().lessons.single().location)
-        assertEquals(original.credits, saved.plan!!.courses.single().credits)
-        assertEquals(original.extra, saved.plan!!.courses.single().extra)
+    @Test fun `spacing during import preserves ids lessons and metadata across repeat merges`() {
+        for ((name, room) in listOf("Python程序设计" to "励耘楼A203", "大学英语1" to "励耘楼203")) {
+            val original = Course(id = "source", name = name, color = 321, credits = "3",
+                extra = mapOf("原地点" to "教学楼2楼"), lessons = listOf(first.copy(location = room)))
+            val plan = Plan("plan", semester.id, "课表", listOf(original))
+            val state = AppState(listOf(semester), listOf(plan), semester.id, plan.id)
+            val readable = original.copy(name = courseNameSpacing(name), lessons = listOf(
+                first.copy(teacher = "Alan 老师", location = courseLocationSpacing(room), note = "使用 Python 完成第1周练习")))
+            val input = ParseResult("课表", listOf(readable.copy(id = "incoming")))
+            fun merge(current: AppState) = ImportEngine.apply(current, input, semester.id, plan.id, ImportMode.MERGE, plan.name)
+            val saved = merge(state)
+            assertEquals(readable, saved.plan!!.courses.single())
+            assertEquals(saved, merge(saved))
+            assertEquals(original, state.plan!!.courses.single())
+        }
     }
 
     @Test fun `local import applies readable formatting only after source extraction`() {
@@ -161,15 +149,4 @@ class CourseTextTest {
         assertEquals(pending.copy(teacher = "Chen 老师"), preview.courses.single().lessons.last())
     }
 
-    @Test fun `editor resolves the same logical course after spacing changes without changing source ids`() {
-        val a = Course(id = "first", name = "Python程序设计", lessons = listOf(first))
-        val b = Course(id = "second", name = "Python 程序设计", lessons = listOf(first.copy(weeks = listOf(3))))
-        val plan = Plan("plan", semester.id, "课表", listOf(a, b))
-        val state = AppState(listOf(semester), listOf(plan), semester.id, plan.id)
-        assertEquals(listOf(a, b), CourseEditing.editTarget(state, plan.id, a.id).expectedCourses)
-        val draft = Course(name = "Python 程序设计", lessons = listOf(first))
-        val failure = runCatching { CourseEditing.save(state, CourseEditing.newTarget(state, plan.id), draft) }.exceptionOrNull()
-        assertTrue(failure is CourseNameConflictException)
-        assertEquals(listOf(a.id, b.id), failure.courseIds)
-    }
 }

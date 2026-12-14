@@ -4,7 +4,6 @@ import android.app.Activity
 import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -15,6 +14,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,7 +34,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -42,16 +41,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.core.view.HapticFeedbackConstantsCompat
-import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -66,7 +61,6 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.LocalTime
-import kotlin.math.abs
 
 private enum class MoreAction { MANAGE, IMPORT, EXPORT }
 
@@ -92,7 +86,7 @@ private data class CourseSelection(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsumed: () -> Unit = {}, initialRoute: String = "today", navigationToken: Int = 0, incomingDate: String? = null) {
+fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsumed: () -> Unit = {}, initialRoute: String = "today", navigationToken: Int = 0, incomingDate: String? = null, clock: java.time.Clock? = null) {
     val state by repository.state.collectAsState()
     val calendar by repository.holidays.collectAsState()
     val schedule by rememberPreparedSchedule(state, calendar)
@@ -169,6 +163,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
             }
         }
     }
+    val animate = LocalMotionEnabled.current
     val navigateTo:(String)->Unit={destination ->
         val page=pageRoutes.indexOf(destination)
         if(page>=0) {
@@ -182,7 +177,10 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
             route=destination
             pagerNavigation?.cancel()
             pagerNavigation=scope.launch {
-                try {pagerState.animateScrollToPage(page,animationSpec=AppMotion.pageSpring())}
+                try {
+                    if (animate) pagerState.animateScrollToPage(page, animationSpec = AppMotion.pageSpring())
+                    else pagerState.scrollToPage(page)
+                }
                 finally {if(navigationRequest==request)requestedPage=null}
             }
         }
@@ -200,18 +198,35 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
             if(!scrolling&&pending==null)route=pageRoutes[page]
         }
     }
-    val now by rememberScheduleClock()
-    val today=now.toLocalDate()
-    val todayDate=todayDateOverride?.let(LocalDate::parse) ?: today
+    val showingLessons = currentRoute == "today" || currentRoute == "week" || managingCourses ||
+        selected != null || editorTarget != null
+    val previewDate = remember(todayDateOverride) { todayDateOverride?.let(LocalDate::parse) }
+    val live = rememberScheduleClock(clock, if (showingLessons) schedule else null,
+        countdown = currentRoute == "today", preview = previewDate)
+    val today = live.today
+    val todayDate = previewDate ?: today
     val weekDate = rememberSaveable {
         val start = if (initialRoute == "timetable" || initialRoute == "week") launchDate else null
         mutableLongStateOf((start ?: today).toEpochDay())
+    }
+    var lastDay by rememberSaveable { mutableLongStateOf(today.toEpochDay()) }
+    LaunchedEffect(today) {
+        // Follow midnight, resume and zone changes only when the previous week was live.
+        // A browsed week and an explicit reminder date are independent of that choice.
+        if (lastDay != today.toEpochDay()) {
+            fun first(date: LocalDate) = ScheduleEngine.weekStart(date, state.settings.weekStartsSunday)
+            val previous = first(LocalDate.ofEpochDay(lastDay))
+            if (first(today) != previous && first(LocalDate.ofEpochDay(weekDate.longValue)) == previous) {
+                weekDate.longValue = today.toEpochDay()
+            }
+            lastDay = today.toEpochDay()
+        }
     }
     val selectTab: (String) -> Unit = { destination ->
         // A drag may preview a tab before the pager commits to it.
         if (destination == "week" && navigationRoute == destination &&
             (requestedPage != null || !pagerState.isScrollInProgress)) {
-            weekDate.longValue = LocalDate.now().toEpochDay()
+            weekDate.longValue = today.toEpochDay()
         } else {
             navigateTo(destination)
         }
@@ -260,7 +275,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
         lastHandledDate=incomingDate
         when(initialRoute) {
             "import" -> openImport(null)
-            "timetable", "week" -> {navigateTo("week");weekDate.longValue = (launchDate ?: LocalDate.now()).toEpochDay()}
+            "timetable", "week" -> {navigateTo("week");weekDate.longValue = (launchDate ?: today).toEpochDay()}
             "today" -> {navigateTo("today");todayDateOverride=launchDate?.toString()}
             "plans", "settings" -> navigateTo(initialRoute)
         }
@@ -276,7 +291,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     val updateAppearance: ((Settings) -> Settings) -> Unit = { change ->
         save { current -> current.copy(settings = change(current.settings)) }
     }
-    CompositionLocalProvider(LocalButtonHapticsEnabled provides state.settings.hapticFeedbackEnabled) {
+    CompositionLocalProvider(LocalButtonHapticsEnabled provides state.settings.hapticFeedbackEnabled, LocalScheduleClock provides live) {
     WideColorDisplayProvider {
     MaterialExpressiveTheme(
         colorScheme = baseScheme,
@@ -464,7 +479,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                     Box(frame.fillMaxSize()) {
                     CompositionLocalProvider(LocalFloatingNavigationPadding provides floatingClearance) {
                         when(pageRoute) {
-                            "today" -> TodayScreen(state,calendar,todayDate,today,now.toLocalTime(),text,
+                            "today" -> TodayScreen(state,calendar,todayDate,today,live.value.toLocalTime(),text,
                                 {navigateTo("plans")},{openImport(null)},selectedOrigin,agendaScroll,schedule,selectCourse)
                             "week" -> WeekScreen(state,schedule,weekDate,today,text,
                                 {navigateTo("plans")},{openImport(null)},selectedOrigin,selectCourse)
@@ -620,8 +635,11 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     onSelect: (Occurrence, ModalOrigin) -> Unit,
 ) {
     val semester = state.semester
-    val agenda = remember(schedule, date) {
-        DayAgenda(date, schedule?.occurrences(date).orEmpty()) {
+    val live = LocalScheduleClock.current
+    val agenda = remember(schedule, date, today, live) {
+        val events = if (live != null && live.schedule === schedule && date == today) live.occurrences
+            else schedule?.occurrences(date).orEmpty()
+        DayAgenda(date, events) {
             schedule?.nextTeachingDayAfter(date).orEmpty()
         }
     }
@@ -632,7 +650,8 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             .padding(start = 14.dp, end = 14.dp, top = LocalFloatingToolbarPadding.current),
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
             if(!missingSchedule(state,text,onPlans,onImport)) {
-                val status = remember(agenda, today, now) { agenda.status(today, now) }
+                val localClock = live?.instant
+                val status = remember(agenda, today, now, localClock) { agenda.status(today, now, localClock) }
                 val term = requireNotNull(semester)
                 val week = remember(term, date, state.settings.weekStartsSunday) {
                     ScheduleEngine.weekNumber(term, date, state.settings.weekStartsSunday)
@@ -642,14 +661,16 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                     Box(Modifier.widthIn(max=480.dp).fillMaxWidth().padding(vertical=16.dp).testTag("today_rest_illustration")) {
                         AppIllustration(IllustrationScene.REST,Modifier.height(180.dp))
                     }
-                } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) { TodayAgenda(agenda, term.periods, text, selectedOrigin, onSelect) }
+                } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {
+                    TodayAgenda(agenda, term.periods, text, selectedOrigin, remember(agenda, status.current) { status.current }, onSelect)
+                }
             }
             Spacer(Modifier.height(12.dp + LocalFloatingNavigationPadding.current))
         }
     }
 }
 
-@Composable private fun WeekSwitcher(state:AppState,first:LocalDate,text:UiText,onWeek:(Int)->Unit,onCurrent:()->Unit) {
+@Composable private fun WeekSwitcher(state:AppState,first:LocalDate,text:UiText,motion:WeekMotion,onWeek:(Int)->Unit,onCurrent:()->Unit) {
     val last = first.plusDays(6)
     val week = remember(state.semester, first, state.settings.weekStartsSunday) {
         state.semester?.let { semester ->
@@ -660,7 +681,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     }
     val glass = LocalLiquidGlassDark.current != null && LocalGlassBackground.current != null
     val background = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface
-    Box(Modifier.fillMaxWidth().background(background).weekSwipe(onWeek)
+    Box(Modifier.fillMaxWidth().background(background).weekSwipe(motion, onWeek)
         .padding(horizontal=14.dp).padding(bottom=4.dp).testTag("week_switcher"), contentAlignment = Alignment.Center) {
         val maxWidth = 220.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
         val width = if (glass) Modifier.widthIn(max = maxWidth).fillMaxWidth().testTag("week_glass_controls")
@@ -697,10 +718,11 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     val first = remember(date.longValue, state.settings.weekStartsSunday) {
         ScheduleEngine.weekStart(LocalDate.ofEpochDay(date.longValue), state.settings.weekStartsSunday)
     }
+    val motion = rememberWeekMotion(first)
     val changeWeek: (Int) -> Unit = { date.longValue += it * 7L }
     val scrollState = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
-        WeekSwitcher(state, first, text, changeWeek) { date.longValue = LocalDate.now().toEpochDay() }
+        WeekSwitcher(state, first, text, motion, changeWeek) { date.longValue = today.toEpochDay() }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp)
             .padding(bottom = if (schedule == null) LocalFloatingNavigationPadding.current else 0.dp)) {
             if (missingSchedule(state, text, onPlans, onImport)) return@BoxWithConstraints
@@ -709,39 +731,19 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             val columns = remember(maxWidth, fontScale) { timetableColumns(maxWidth.value, 7, fontScale) }
             val periods = requireNotNull(state.semester).periods
             val prepared = requireNotNull(schedule)
-            val tileMeasurer = rememberTextMeasurer(cacheSize = 64)
+            val tileMeasurer = rememberWeekTileMetrics(prepared)
             val breaks = state.settings.timetableBreakDisplay
             val axes = remember(periods, breaks, fontScale, density.density) {
                 WeekAxisCache(periods, breaks, fontScale, density.density)
             }
             WithTimetableDigits {
-                WeekPages(first) { displayFirst ->
+                WeekPages(first, motion) { displayFirst ->
                     val dates = remember(displayFirst) { List(7) { displayFirst.plusDays(it.toLong()) } }
                     WeekGrid(dates, today, prepared, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
-                        bodyScrollState = scrollState, onWeekSwipe = changeWeek)
+                        bodyScrollState = scrollState, motion = motion, onWeekSwipe = changeWeek)
                 }
             }
         }
-    }
-}
-
-/** Only the two fixed week controls own this gesture; the course body belongs to the pager. */
-@Composable private fun Modifier.weekSwipe(onWeek:(Int)->Unit):Modifier {
-    val hostView = LocalView.current
-    val hapticsEnabled = LocalButtonHapticsEnabled.current
-    val latestOnWeek by rememberUpdatedState<(Int) -> Unit> { direction ->
-        if (hapticsEnabled) ViewCompat.performHapticFeedback(hostView, HapticFeedbackConstantsCompat.SEGMENT_TICK)
-        onWeek(direction)
-    }
-    val minimumDrag=with(LocalDensity.current) {32.dp.toPx()}
-    return pointerInput(minimumDrag) {
-        var distance=0f
-        detectHorizontalDragGestures(
-            onDragStart={distance=0f},
-            onHorizontalDrag={change,amount -> change.consume();distance+=amount},
-            onDragEnd={if(abs(distance)>=minimumDrag)latestOnWeek(if(distance<0)1 else -1);distance=0f},
-            onDragCancel={distance=0f},
-        )
     }
 }
 
@@ -764,12 +766,15 @@ private fun TodayDate(date: LocalDate, text: UiText) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun WeekGrid(
-    dates: List<LocalDate>, today: LocalDate, schedule: PreparedSchedule, tileMeasurer: TextMeasurer,
+    dates: List<LocalDate>, today: LocalDate, schedule: PreparedSchedule, tileMeasurer: WeekTileMetrics,
     columns: TimetableColumns, axes: WeekAxisCache, text: UiText,
     selectedOrigin: ModalOrigin?, onSelect: (Occurrence, ModalOrigin) -> Unit,
-    bodyScrollState: ScrollState, onWeekSwipe: (Int) -> Unit,
+    bodyScrollState: ScrollState, motion: WeekMotion, onWeekSwipe: (Int) -> Unit,
 ) {
-    val days = remember(schedule, dates) { dates.map(schedule::occurrences) }
+    val live = LocalScheduleClock.current
+    val days = remember(schedule, dates, today, live) {
+        dates.map { date -> if (date == today && live != null && live.schedule === schedule) live.occurrences else schedule.occurrences(date) }
+    }
     val isEmpty=days.all {it.isEmpty()}
     val fontScale = axes.fontScale
     val periods = axes.periods
@@ -807,9 +812,21 @@ private fun TodayDate(date: LocalDate, text: UiText) {
         val scrollState=rememberScrollState()
         val gridModifier=if(columns.scrolls)Modifier.horizontalScroll(scrollState).testTag("narrow_grid_scroll") else Modifier
         Column(gridModifier.width(columns.contentWidth.dp).fillMaxHeight()) {
-            Row(Modifier.width(columns.contentWidth.dp).height(headerHeight).background(headerColor).weekSwipe(onWeekSwipe).testTag("week_grid_header"),horizontalArrangement=Arrangement.spacedBy(columns.gap.dp)) {
-                Box(Modifier.width(columns.timeWidth.dp).fillMaxHeight(),contentAlignment=Alignment.TopCenter) {
+            Row(Modifier.width(columns.contentWidth.dp).height(headerHeight).background(headerColor).weekSwipe(motion, onWeekSwipe).testTag("week_grid_header"),horizontalArrangement=Arrangement.spacedBy(columns.gap.dp)) {
+                Column(Modifier.width(columns.timeWidth.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(text.t("节次","Period"),fontSize=10.sp,lineHeight=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                    if (today in dates && live != null && live.current.isNotEmpty()) {
+                        val exam = live.current.any { it.course.isExam }
+                        Spacer(Modifier.height(6.dp))
+                        Text(if (exam) text.t("考试中", "Exam", "考試中") else text.t("上课中", "Now", "上課中"),
+                            modifier = Modifier.testTag("week_in_progress")
+                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
+                                .padding(horizontal = 3.dp, vertical = 3.dp)
+                                .semantics { contentDescription = text.inProgressLabel(exam) },
+                            fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 10.sp),
+                            softWrap = false, maxLines = 1, color = MaterialTheme.colorScheme.onPrimary)
+                    }
                 }
                 dates.forEachIndexed {index,date ->
                     val rests=restDays[index]
@@ -903,6 +920,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                     Surface(onClick=hapticClick { selectedGroup=null;groupOrigin?.let {onSelect(item,it)} },shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.fillMaxWidth()) {
                         Column(Modifier.examPattern(item.course.isExam).padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                             item.badge?.let { EventBadge(it, text) }
+                            if (live != null && course.occurrences.any { live.current.includes(it) }) InProgressBadge(text, item.course.isExam)
                             Text(courseNameSpacing(item.course.name),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
                             Text("${item.start}–${item.end}",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
                             if(item.lesson.location.isNotBlank())Text(courseLocationSpacing(item.lesson.location),style=MaterialTheme.typography.bodyMedium)

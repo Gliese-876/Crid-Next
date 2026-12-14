@@ -72,7 +72,7 @@ internal fun AnimatedOverflowMenu(
     val dark = LocalLiquidGlassDark.current
     val glass = backdrop != null && dark != null
     val connected = source.takeIf { glass }
-    val motion = !glass || LocalGlassMotion.current.motionEnabled
+    val motion = LocalMotionEnabled.current && (!glass || LocalGlassMotion.current.motionEnabled)
     val state = remember { MutableTransitionState(false) }
     var popupReady by remember(connected) { mutableStateOf(false) }
     state.targetState = expanded && (connected == null || popupReady)
@@ -178,7 +178,7 @@ internal fun AnimatedOverflowMenu(
                 }
             }
         }
-        BoxWithConstraints(hitArea.then(firstFrame).padding(gutter)) {
+        BoxWithConstraints(hitArea.motionFrameRate().then(firstFrame).padding(gutter)) {
             val frame = modifier.widthIn(max = (maxWidth - margin * 2).coerceAtLeast(1.dp))
                 .heightIn(max = (maxHeight - margin * 2).coerceAtLeast(1.dp))
             val shell = if (connected == null) {

@@ -2,6 +2,7 @@ package cn.crid.next
 
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.crid.next.core.*
 import cn.crid.next.core.importer.TimetableParser
@@ -105,7 +106,11 @@ class CourseCrudInstrumentedTest {
         assertEquals(repository.state.value, diskState())
         compose.onNodeWithTag("edit_course").performScrollTo().performClick()
         replace("editor_credits", "4.5")
-        compose.onNodeWithTag("editor_save").performClick()
+        // The IME animates outside Compose's test clock. Verify the edit and
+        // wait for the save target to return to its resting position before tapping.
+        compose.onNodeWithTag("editor_credits").assertTextContains("4.5")
+        Espresso.closeSoftKeyboard()
+        compose.onNodeWithTag("editor_save").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(10_000) { repository.state.value.plan!!.courses.single { it.id == before.id }.credits == "4.5" }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("course_editor").fetchSemanticsNodes().isEmpty() }
         assertEquals(before.copy(credits = "4.5"), repository.state.value.plan!!.courses.single { it.id == before.id })

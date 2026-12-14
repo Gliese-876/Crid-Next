@@ -1,10 +1,7 @@
 package cn.crid.next.platform
 
-import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.SystemClock
 import android.os.ParcelFileDescriptor
@@ -12,7 +9,6 @@ import android.util.SizeF
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ListView
 import android.widget.RemoteViews
@@ -29,7 +25,6 @@ import cn.crid.next.core.Lesson
 import cn.crid.next.core.Plan
 import cn.crid.next.core.Semester
 import cn.crid.next.core.Settings
-import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.*
@@ -51,7 +46,7 @@ class WidgetEmptyStateInstrumentedTest {
         for (language in listOf(Language.ZH_CN, Language.ZH_TW, Language.EN)) for (dark in listOf(false, true)) {
             for ((size, weekly) in sizes) {
                 val empty = state(language = language)
-                val root = inflate(views(size, weekly, empty, dark), size)
+                val root = inflateWidget(views(size, weekly, empty, dark), size)
                 val profile = "${if (weekly) "week" else "today"}-${size.width.toInt()}x${size.height.toInt()}-${language.name}-${if (dark) "dark" else "light"}"
                 capture(root, "empty-$profile")
                 assertEmpty(root, if (weekly) R.string.platform_no_week_classes else R.string.platform_no_today_classes, language)
@@ -86,7 +81,7 @@ class WidgetEmptyStateInstrumentedTest {
         assertEquals("Widgets must use the actual system font setting", 2f, large.resources.configuration.fontScale, .001f)
         for (language in listOf(Language.ZH_CN, Language.ZH_TW, Language.EN)) {
             for ((size, weekly) in sizes + listOf(SizeF(245f, 560f) to true, SizeF(360f, 320f) to false)) {
-                val root = inflate(views(size, weekly, state(language = language), renderContext = large), size, large)
+                val root = inflateWidget(views(size, weekly, state(language = language), renderContext = large), size, large)
                 assertEquals("RemoteViews must inflate with the actual system font setting", 2f, root.resources.configuration.fontScale, .001f)
                 val profile = "empty-font2-${if (weekly) "week" else "today"}-${size.width.toInt()}x${size.height.toInt()}-${language.name}"
                 capture(root, profile)
@@ -96,7 +91,7 @@ class WidgetEmptyStateInstrumentedTest {
             }
             val finishedSize = SizeF(240f, 240f)
             val finished = state(listOf(course("morning", today, "08:00", "09:00")), language)
-            val root = inflate(views(finishedSize, state = finished, renderContext = large), finishedSize, large)
+            val root = inflateWidget(views(finishedSize, state = finished, renderContext = large), finishedSize, large)
             val profile = "finished-font2-240x240-${language.name}"
             capture(root, profile)
             assertEmpty(root, R.string.platform_classes_finished, language)
@@ -108,7 +103,7 @@ class WidgetEmptyStateInstrumentedTest {
         val tall = SizeF(180f, 360f)
         for (language in listOf(Language.ZH_CN, Language.ZH_TW, Language.EN)) {
             val populated = state(listOf(course("morning", today, "08:00", "09:00")), language)
-            val root = inflate(views(square, state = populated), square)
+            val root = inflateWidget(views(square, state = populated), square)
             val squareProfile = "finished-today-square-${language.name}"
             capture(root, squareProfile)
             assertEmpty(root, R.string.platform_classes_finished, language)
@@ -292,16 +287,8 @@ class WidgetEmptyStateInstrumentedTest {
         PlatformText.context(renderContext, state.settings.language), 971400, weekly, size, state,
         HolidayCalendar(), dark, today, LocalTime.of(10, 0))
 
-    private fun inflate(remote: RemoteViews, size: SizeF, renderContext: Context = context): View {
-        val host = AppWidgetHostView(renderContext)
-        val root = remote.apply(renderContext, host)
-        host.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        measure(root, size)
-        return root
-    }
-
     private fun mount(activity: MainActivity, size: SizeF, weekly: Boolean, state: AppState): View {
-        val root = inflate(views(size, weekly, state, renderContext = activity), size, activity)
+        val root = inflateWidget(views(size, weekly, state, renderContext = activity), size, activity)
         activity.addContentView(root.parent as View, root.widgetLayoutParams(size))
         measure(root, size)
         return root
@@ -313,14 +300,8 @@ class WidgetEmptyStateInstrumentedTest {
         (root.parent as View).measureWidgetHost(size)
     }
 
-    private fun courseNames(root: View): List<String> {
-        fun collect(view: View): List<String> = buildList {
-            if (view.visibility != View.VISIBLE) return@buildList
-            if (view.id == R.id.widget_course_name && view is TextView) add(view.text.toString())
-            if (view is ViewGroup) repeat(view.childCount) { addAll(collect(view.getChildAt(it))) }
-        }
-        return collect(root)
-    }
+    private fun courseNames(root: View): List<String> = widgetDescendants(root)
+        .filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }.map { it.text.toString() }
 
     private fun bounds(root: View, child: View): Rect = Rect(0, 0, child.width, child.height).also {
         (root as ViewGroup).offsetDescendantRectToMyCoords(child, it)
@@ -342,17 +323,7 @@ class WidgetEmptyStateInstrumentedTest {
             assertTrue("$label must receive pointer down", dispatch(root, down, down, MotionEvent.ACTION_DOWN, x, y))
             dispatch(root, down, down + 32, MotionEvent.ACTION_UP, x, y)
         }
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        var actualRoute: String? = null
-        var actualDate: String? = null
-        do {
-            instrumentation.waitForIdleSync()
-            scenario.onActivity { actualRoute = it.intent.getStringExtra("route"); actualDate = it.intent.getStringExtra("date") }
-            if (actualRoute == route && actualDate == date.toString()) return
-            SystemClock.sleep(30)
-        } while (SystemClock.uptimeMillis() < deadline)
-        assertEquals("$label route", route, actualRoute)
-        assertEquals("$label date", date.toString(), actualDate)
+        awaitWidgetIntent(scenario, route, date, label)
     }
 
     private fun dispatch(root: View, down: Long, time: Long, action: Int, x: Float, y: Float): Boolean {
@@ -367,16 +338,8 @@ class WidgetEmptyStateInstrumentedTest {
         }
     }
 
-    private fun capture(root: View, name: String) {
-        val directory = File(requireNotNull(context.getExternalFilesDir(null)), "qa-v1.14.1/widgets")
-        assertTrue(directory.isDirectory || directory.mkdirs())
-        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        try {
-            root.draw(Canvas(bitmap))
-            File(directory, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            File(directory, "$name.txt").writeText(emptyDiagnostics(root, name))
-        } finally { bitmap.recycle() }
-    }
+    private fun capture(root: View, name: String) =
+        captureWidget(root, name, "qa-v1.14.1/widgets", emptyDiagnostics(root, name))
 
     private fun course(id: String, date: LocalDate, start: String, end: String) = Course(id, id, lessons = listOf(
         Lesson(date = date.toString(), startTime = start, endTime = end, teacher = "Teacher", location = "North building 201")))

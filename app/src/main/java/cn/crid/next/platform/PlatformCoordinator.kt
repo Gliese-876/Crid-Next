@@ -75,18 +75,28 @@ object PlatformCoordinator {
                     ScheduleEngine.occurrences(semester, plan, today, state.settings, holidays)
                 else -> emptyList()
             }
-            scheduleNextRefresh(context, nextRefreshAt(now, zone, events, ReminderScheduler.status.value?.recheckAt()))
+            val refresh = nextRefreshAt(now, zone, events, ReminderScheduler.status.value?.recheckAt())
+            scheduleNextRefresh(context, refresh.time, exact = widgets != null && refresh.atClassBoundary)
         }
         if (ids != null && widgets != null) CourseWidgets.update(context, ids, state, holidays, widgets)
     }
 
-    private fun scheduleNextRefresh(context: Context, next: Instant) {
+    private fun scheduleNextRefresh(context: Context, next: Instant, exact: Boolean) {
         val pending = PendingIntent.getBroadcast(context, 8102,
             Intent(context, ScheduleRefreshReceiver::class.java).setAction(ACTION_DATE_REFRESH),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        // A successful reminder replaces this check before it runs. If a vendor discards the
-        // wakeup, the existing non-waking alarm gives us another chance while the device is active.
-        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, next.toEpochMilli(), pending)
+        // Only an installed widget needs its active marker to change at the lesson boundary.
+        // Keep this separate from waking reminders and leave midnight and recovery checks inexact.
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (exact && ReminderDelivery.exactAlarmsAllowed(context)) {
+            try {
+                alarms.setExact(AlarmManager.RTC, next.toEpochMilli(), pending)
+                return
+            } catch (_: SecurityException) {
+                // The permission may have changed since the check.
+            }
+        }
+        alarms.set(AlarmManager.RTC, next.toEpochMilli(), pending)
     }
 
     internal fun receive(receiver: BroadcastReceiver, context: Context, block: suspend () -> Unit) {

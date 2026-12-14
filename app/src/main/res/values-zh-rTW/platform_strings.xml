@@ -18,11 +18,11 @@
     <string name="platform_light">淺色</string>
     <string name="platform_dark">深色</string>
     <string name="platform_save">儲存</string>
-    <string name="platform_more_courses">還有 %1$d 節課 · 開啟課表查看</string>
+    <string name="platform_more_courses">還有 %1$d 項 · 開啟課表</string>
     <string name="platform_widget_today_description">隨時查看今天的課程</string>
     <string name="platform_widget_week_description">瀏覽本週課程安排</string>
     <string name="platform_widget_week_resize">請放大小工具</string>
-    <string name="platform_widget_more_day_classes">另有 %1$d 節課</string>
+    <string name="platform_widget_more_day_classes">另有 %1$d 項</string>
     <string name="platform_class_now">正在上課</string>
     <string name="platform_class_next">接下來</string>
     <string name="platform_classes_finished">今日課程已結束</string>
@@ -30,7 +30,11 @@
     <string name="platform_widget_other_courses">另有 %1$d 項 · 查看今天</string>
     <string name="platform_widget_day_off">無課</string>
     <string name="platform_widget_day_entries">共%1$d項</string>
-    <string name="platform_widget_actual_count">%1$d 節課</string>
-    <string name="platform_widget_total_count">%1$d 項安排 · 開啟課表</string>
-    <string name="platform_widget_week_count">%1$d 節課 · %2$d 項安排 · 查看本週</string>
+    <plurals name="platform_widget_events">
+        <item quantity="other">%1$d 項安排</item>
+    </plurals>
+    <string name="platform_events_finished">今天的安排已結束</string>
+    <string name="platform_widget_scheduled_total">實際 %1$d 項 · 共 %2$d 項</string>
+    <string name="platform_widget_total_count">%1$s · 開啟課表</string>
+    <string name="platform_widget_week_count">%1$s · 查看本週</string>
 </resources>

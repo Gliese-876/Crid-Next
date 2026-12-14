@@ -52,7 +52,7 @@ internal fun AppBottomSheet(
     // the native sheet keeps its drag, nested scrolling, scrim and motion behavior.
     val topInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top)
     val contentInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-    val base = Modifier.windowInsetsPadding(topInsets)
+    val base = Modifier.motionFrameRate().windowInsetsPadding(topInsets)
     val window = rememberModalGlassWindow(opaque = false)
     val page = window?.underlay
     val dark = LocalLiquidGlassDark.current

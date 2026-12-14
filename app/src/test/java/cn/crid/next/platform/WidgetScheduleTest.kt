@@ -23,59 +23,42 @@ class WidgetScheduleTest {
         fun at(value: String) = today.atTime(LocalTime.parse(value)).atZone(zone).toInstant()
         val events = schedule.occurrences(today)
         assertEquals(2, events.size)
-        assertEquals(1, schedule.courses(today).size)
         assertSame(events, schedule.occurrences(today))
-        assertEquals(at("08:45"), nextRefreshAt(at("08:00"), zone, events, null))
-        assertEquals(at("09:00"), nextRefreshAt(at("08:45"), zone, events, null))
-        assertEquals(at("08:46"), nextRefreshAt(at("08:45"), zone, events, at("08:46")))
-        assertEquals(at("09:45"), nextRefreshAt(at("09:00"), zone, events, at("10:00")))
+        assertEquals(WidgetRefresh(at("08:45"), true), nextRefreshAt(at("08:00"), zone, events, null))
+        assertEquals(WidgetRefresh(at("09:00"), true), nextRefreshAt(at("08:45"), zone, events, null))
+        assertEquals(WidgetRefresh(at("08:46")), nextRefreshAt(at("08:45"), zone, events, at("08:46")))
+        assertEquals(WidgetRefresh(at("09:45"), true), nextRefreshAt(at("09:00"), zone, events, at("10:00")))
         val holiday = events.map { it.copy(statuses = setOf(OccurrenceStatus.HOLIDAY)) }
         val midnight = today.plusDays(1).atStartOfDay(zone).toInstant()
-        assertEquals(midnight, nextRefreshAt(at("07:00"), zone, holiday, null))
-        assertEquals(midnight, nextRefreshAt(at("09:45"), zone, events, null))
+        assertEquals(WidgetRefresh(midnight), nextRefreshAt(at("07:00"), zone, holiday, null))
+        assertEquals(WidgetRefresh(midnight), nextRefreshAt(at("09:45"), zone, events, null))
     }
 
     @Test fun midnightRefreshUsesTheNextLocalDayDuringDaylightSavingChanges() {
         val zone = ZoneId.of("America/New_York")
         for (day in listOf(LocalDate.parse("2026-03-08"), LocalDate.parse("2026-11-01"))) {
             val now = day.atStartOfDay(zone).toInstant()
-            assertEquals(day.plusDays(1).atStartOfDay(zone).toInstant(), nextRefreshAt(now, zone, emptyList(), null))
+            assertEquals(WidgetRefresh(day.plusDays(1).atStartOfDay(zone).toInstant()), nextRefreshAt(now, zone, emptyList(), null))
         }
-    }
-
-    @Test fun repeatedWidgetVariantsReuseTheSameGroupedDay() {
-        val schedule = WidgetSchedule(state, HolidayCalendar())
-        val courses = schedule.courses(today)
-        assertEquals(1, courses.size)
-        assertEquals(LocalTime.of(8, 0), courses.single().start)
-        assertEquals(LocalTime.of(9, 45), courses.single().end)
-        assertSame(courses, schedule.courses(today))
-        val tomorrow = schedule.courses(today.plusDays(1))
-        assertTrue(tomorrow.isEmpty())
-        assertSame(tomorrow, schedule.courses(today.plusDays(1)))
-    }
-
-    @Test fun aRunningExamTakesTheCompactSlotUntilItEnds() {
-        val exam = Course("exam", "Class", isExam = true, lessons = listOf(
-            Lesson(date = today.toString(), startTime = "08:30", endTime = "09:30", location = "B202")))
-        val schedule = WidgetSchedule(state.copy(plans = listOf(plan.copy(courses = plan.courses + exam))), HolidayCalendar())
-        assertEquals(2, schedule.courses(today).size)
-        assertEquals("c", schedule.focus(today, LocalTime.of(8, 29), 1).single().course.id)
-        assertEquals(listOf("exam", "c"), schedule.focus(today, LocalTime.of(8, 30), 2).map { it.course.id })
-        assertEquals("c", schedule.focus(today, LocalTime.of(9, 30), 1).single().course.id)
+        // After the clocks move back, the second 01:30 is still ahead.
+        val sunday = LocalDate.parse("2026-11-01")
+        val repeated = WidgetSchedule(state, HolidayCalendar()).occurrences(today).first().copy(
+            date = sunday, start = LocalTime.of(1, 30), end = LocalTime.of(1, 50))
+        val now = sunday.atTime(1, 15).atZone(zone).withLaterOffsetAtOverlap().toInstant()
+        assertEquals(WidgetRefresh(now.plusSeconds(900), true), nextRefreshAt(now, zone, listOf(repeated), null))
     }
 
     @Test fun nextRefreshUsesChangedHolidayAndPlanWithoutReusingOldCourses() {
-        val original = WidgetSchedule(state, HolidayCalendar()).courses(today).single()
+        val original = WidgetSchedule(state, HolidayCalendar()).occurrences(today).first()
         val holiday = HolidayCalendar(days = listOf(HolidayDay(today.toString(), "Rest", statutory = true)))
-        val holidayCourses = WidgetSchedule(state, holiday).courses(today)
+        val holidayCourses = WidgetSchedule(state, holiday).occurrences(today)
         assertTrue(original.isActual)
-        assertFalse(holidayCourses.single().isActual)
+        assertTrue(holidayCourses.size == 2 && holidayCourses.none { it.isActual })
         val editedPlan = plan.copy(courses = listOf(plan.courses.single().copy(
             lessons = lessons.map { it.copy(location = "B202") })))
-        val edited = WidgetSchedule(state.copy(plans = listOf(editedPlan)), HolidayCalendar()).courses(today).single()
+        val edited = WidgetSchedule(state.copy(plans = listOf(editedPlan)), HolidayCalendar()).occurrences(today).first()
         assertEquals("A101", original.lesson.location)
         assertEquals("B202", edited.lesson.location)
-        assertTrue(WidgetSchedule(state.copy(plans = emptyList()), HolidayCalendar()).courses(today).isEmpty())
+        assertTrue(WidgetSchedule(state.copy(plans = emptyList()), HolidayCalendar()).occurrences(today).isEmpty())
     }
 }

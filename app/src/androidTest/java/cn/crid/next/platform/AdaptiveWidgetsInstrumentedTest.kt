@@ -11,13 +11,10 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.os.Parcel
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ListView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -54,9 +51,9 @@ class AdaptiveWidgetsInstrumentedTest {
         val hosts = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f), SizeF(180f, 200f),
             SizeF(140f, 140f), SizeF(180f, 180f))
         for (dark in listOf(false, true)) for (size in hosts) {
-            val frame = inflate(views(size, dark = dark), size)
+            val frame = inflateWidget(views(size, dark = dark), size)
             assertSurfaceShape(frame, size, square = true)
-            val list = visibleViewport(frame)
+            val list = widgetViewport(frame)
             val card = requireNotNull(list.getChildAt(0)).findViewById<View>(R.id.widget_course_body)
             for (id in listOf(R.id.widget_course_time, R.id.widget_course_name, R.id.widget_course_location)) {
                 val text = card.findViewById<TextView>(id)
@@ -77,7 +74,7 @@ class AdaptiveWidgetsInstrumentedTest {
         val selected = CourseWidgets.responsiveSizes(options, weekly = false)
         assertTrue("Reported near-square host dimensions must be preserved: $selected", selected.containsAll(squares))
         assertTrue(selected.size <= 16)
-        val frame = inflate(views(path.first()), path.first())
+        val frame = inflateWidget(views(path.first()), path.first())
         val host = AppWidgetHostView(context)
         measure(host, path.first())
         host.updateAppWidget(RemoteViews(selected.associateWith { views(it) }))
@@ -95,19 +92,19 @@ class AdaptiveWidgetsInstrumentedTest {
             }
             for ((mode, rendered) in listOf("reapply" to frame, "responsive-map" to current)) {
                 assertSurfaceShape(rendered, size, square = size in squares)
-                assertEquals("$mode retained wrong content at $size", expectedNames, courseNames(allRows(rendered)))
+                assertEquals("$mode retained wrong content at $size", expectedNames, courseNames(widgetRows(rendered)))
                 capture(rendered, "square-$mode-${size.width.toInt()}x${size.height.toInt()}")
             }
         }
-        val week = inflate(views(smallWeek, weekly = true), smallWeek)
+        val week = inflateWidget(views(smallWeek, weekly = true), smallWeek)
         assertSurfaceShape(week, smallWeek, square = false)
     }
 
     @Test fun narrowFourByTwoHostsRetainAReadableSingleColumn() = onMain {
         for (size in listOf(SizeF(245f, 140f), SizeF(280f, 160f))) {
-            val root = inflate(views(size), size)
-            assertEquals(listOf("Next course"), courseNames(allRows(root)))
-            assertTrue(allRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
+            val root = inflateWidget(views(size), size)
+            assertEquals(listOf("Next course"), courseNames(widgetRows(root)))
+            assertTrue(widgetRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
             capture(root, "today-${size.width.toInt()}x${size.height.toInt()}-narrow-host")
         }
     }
@@ -126,12 +123,13 @@ class AdaptiveWidgetsInstrumentedTest {
                 } }) }) }
             for (size in listOf(SizeF(300f, 140f), SizeF(320f, 140f), SizeF(300f, 160f), SizeF(320f, 160f), SizeF(300f, 180f), wideToday)) {
                 for (dark in listOf(false, true)) {
-                    val root = inflate(views(size, state = state, dark = dark, renderContext = normal), size, normal)
+                    val root = inflateWidget(views(size, state = state, dark = dark, renderContext = normal), size, normal)
                     capture(root, "today-${size.width.toInt()}x${size.height.toInt()}-${language.name.lowercase()}-${theme(dark)}-dense")
                     val title = root.findViewById<TextView>(R.id.widget_title)
-                    assertEquals(20f, title.textSize / normal.resources.displayMetrics.scaledDensity, .01f)
+                    assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                        20f, normal.resources.displayMetrics), title.textSize, .01f)
                     assertTrue((0 until title.layout.lineCount).all { title.layout.getEllipsisCount(it) == 0 })
-                    val list = visibleViewport(root)
+                    val list = widgetViewport(root)
                     val pair = requireNotNull(list.getChildAt(0))
                     assertColumns(pair)
                     assertEquals(names, courseNames(listOf(pair)))
@@ -168,7 +166,7 @@ class AdaptiveWidgetsInstrumentedTest {
     @Test fun twoHundredPercentFontAtFourByTwoShowsACompleteResizePromptThenRecovers() = onMain {
         val large = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = 2f })
         for (size in listOf(SizeF(300f, 140f), SizeF(320f, 160f), wideToday)) {
-            val root = inflate(views(size, renderContext = large), size, large)
+            val root = inflateWidget(views(size, renderContext = large), size, large)
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_list).visibility)
             val prompt = root.findViewById<TextView>(R.id.widget_empty)
             assertEquals(View.VISIBLE, prompt.visibility)
@@ -179,9 +177,9 @@ class AdaptiveWidgetsInstrumentedTest {
             val supported = SizeF(size.width, 280f)
             views(supported, renderContext = large).reapply(large, root)
             measure(root.parent as View, supported)
-            val list = visibleViewport(root)
+            val list = widgetViewport(root)
             assertEquals(View.VISIBLE, list.visibility)
-            assertTrue(allRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
+            assertTrue(widgetRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
             val first = requireNotNull(list.getChildAt(0))
             listOf(R.id.widget_course_time, R.id.widget_course_name).forEach { id ->
                 assertFullyVisible(list, first.findViewById(id))
@@ -218,28 +216,28 @@ class AdaptiveWidgetsInstrumentedTest {
             plan.copy(courses = plan.courses.filterNot { it.id == "later" })
         }) }
         val size = SizeF(320f, 160f)
-        val root = inflate(views(size, state = singleState), size)
+        val root = inflateWidget(views(size, state = singleState), size)
         val viewport = root.findViewById<ViewGroup>(R.id.widget_compact)
         val card = viewport.findViewById<View>(R.id.widget_course_0)
         assertEquals(viewport.width, card.width)
         assertEquals(viewport.height, card.height)
         assertEquals(View.GONE, viewport.findViewById<View>(R.id.widget_column_second).visibility)
-        assertEquals(listOf("Next course"), courseNames(allRows(root)))
+        assertEquals(listOf("Next course"), courseNames(widgetRows(root)))
         capture(root, "today-filled-single-320x160")
     }
 
     @Test fun compactWideTodayShowsTwoUpcomingCoursesFullyOnTheFirstScreen() = onMain {
         for (dark in listOf(false, true)) {
-            val narrow = inflate(views(smallToday, dark = dark), smallToday)
-            assertEquals(listOf("Next course"), courseNames(allRows(narrow)))
-            assertNull(allRows(narrow).single().findViewById<View>(R.id.widget_columns))
+            val narrow = inflateWidget(views(smallToday, dark = dark), smallToday)
+            assertEquals(listOf("Next course"), courseNames(widgetRows(narrow)))
+            assertNull(widgetRows(narrow).single().findViewById<View>(R.id.widget_columns))
 
-            val root = inflate(views(wideToday, dark = dark), wideToday)
-            val list = visibleViewport(root)
+            val root = inflateWidget(views(wideToday, dark = dark), wideToday)
+            val list = widgetViewport(root)
             val pair = requireNotNull(list.getChildAt(0))
             assertColumns(pair)
             assertEquals(listOf("Next course", "Later course"), courseNames(listOf(pair)))
-            assertFalse(texts(pair).contains("Finished course"))
+            assertFalse(widgetTexts(pair).contains("Finished course"))
             for (columnId in listOf(R.id.widget_column_first, R.id.widget_column_second)) {
                 val column = pair.findViewById<ViewGroup>(columnId)
                 assertFullyVisible(list, column.findViewById(R.id.widget_course_time))
@@ -260,9 +258,9 @@ class AdaptiveWidgetsInstrumentedTest {
         }) }
         val normal = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = 1f })
         for (dark in listOf(false, true)) {
-            val root = inflate(views(wideToday, state = state, dark = dark, renderContext = normal), wideToday, normal)
+            val root = inflateWidget(views(wideToday, state = state, dark = dark, renderContext = normal), wideToday, normal)
             capture(root, "today-360x180-two-line-details-${theme(dark)}")
-            val list = visibleViewport(root)
+            val list = widgetViewport(root)
             val pair = requireNotNull(list.getChildAt(0))
             assertColumns(pair)
             assertEquals(names, courseNames(listOf(pair)))
@@ -293,38 +291,38 @@ class AdaptiveWidgetsInstrumentedTest {
 
     @Test fun tallTodayShowsTheWholeDayAndKeepsTheUnpairedFinalCourseOnce() = onMain {
         for (dark in listOf(false, true)) {
-            val root = inflate(views(tallToday, dark = dark), tallToday)
-            val rows = allRows(root)
+            val root = inflateWidget(views(tallToday, dark = dark), tallToday)
+            val rows = widgetRows(root)
             assertEquals(2, rows.size)
             rows.forEach(::assertColumns)
             assertEquals(listOf("Finished course", "Next course", "Later course"), courseNames(rows))
             assertEquals(0, rows.last().findViewById<ViewGroup>(R.id.widget_column_second).childCount)
-            val list = visibleViewport(root)
-            assertEquals(3, descendants(list).filterIsInstance<TextView>().count { it.id == R.id.widget_course_name })
-            descendants(list).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }
+            val list = widgetViewport(root)
+            assertEquals(3, widgetDescendants(list).filterIsInstance<TextView>().count { it.id == R.id.widget_course_name })
+            widgetDescendants(list).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }
                 .forEach { assertFullyVisible(list, it) }
             assertLocationBeforeTeacher(rows)
             capture(root, "today-480x400-${theme(dark)}")
         }
         val narrowTall = SizeF(180f, 360f)
-        val root = inflate(views(narrowTall), narrowTall)
-        assertEquals(listOf("Finished course", "Next course", "Later course"), courseNames(allRows(root)))
-        assertTrue(allRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
+        val root = inflateWidget(views(narrowTall), narrowTall)
+        assertEquals(listOf("Finished course", "Next course", "Later course"), courseNames(widgetRows(root)))
+        assertTrue(widgetRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
     }
 
     @Test fun wideWeekUsesTwoDayColumnsWithReadableFirstCardsAndUniqueDates() = onMain {
         for (size in listOf(wideWeek, SizeF(600f, 480f))) for (dark in listOf(false, true)) {
-            val root = inflate(views(size, weekly = true, dark = dark), size)
-            val rows = allRows(root)
+            val root = inflateWidget(views(size, weekly = true, dark = dark), size)
+            val rows = widgetRows(root)
             assertEquals(4, rows.size)
             rows.forEach(::assertColumns)
             assertTrue(rows.none { it.findViewById<View>(R.id.widget_week_grid) != null })
             assertEquals(dayNames, courseNames(rows))
-            val headers = rows.flatMap(::descendants).filter { it.id in dayIds }
+            val headers = rows.flatMap(::widgetDescendants).filter { it.id in dayIds }
             assertEquals(7, headers.size)
             assertEquals(dayIds.toSet(), headers.map { it.id }.toSet())
             assertLocationBeforeTeacher(rows)
-            val list = visibleViewport(root)
+            val list = widgetViewport(root)
             val firstPair = requireNotNull(list.getChildAt(0))
             assertEquals(dayNames.take(2), courseNames(listOf(firstPair)))
             for (columnId in listOf(R.id.widget_column_first, R.id.widget_column_second)) {
@@ -342,8 +340,8 @@ class AdaptiveWidgetsInstrumentedTest {
         val state = weekState(mondayCount = 5)
         val localized = PlatformText.context(context, Language.EN)
         for ((size, shown) in listOf(wideWeek to 3, SizeF(600f, 480f) to 4)) {
-            val root = inflate(views(size, weekly = true, state = state), size)
-            val firstPair = allRows(root).first()
+            val root = inflateWidget(views(size, weekly = true, state = state), size)
+            val firstPair = widgetRows(root).first()
             val monday = firstPair.findViewById<ViewGroup>(R.id.widget_column_first)
             val tuesday = firstPair.findViewById<ViewGroup>(R.id.widget_column_second)
             assertEquals(List(shown) { "Monday course ${it + 1}" }, courseNames(listOf(monday)))
@@ -354,25 +352,54 @@ class AdaptiveWidgetsInstrumentedTest {
             assertNull(tuesday.findViewById<View>(R.id.widget_day_more_1))
             val footer = root.findViewById<TextView>(R.id.widget_footer)
             assertEquals(View.VISIBLE, footer.visibility)
-            assertEquals(localized.getString(R.string.platform_widget_week_count, 11, 11), footer.text.toString())
+            assertEquals("11 events · View week", footer.text.toString())
         }
         val emptyDayState = weekState().let { it.copy(plans = it.plans.map { plan ->
             plan.copy(courses = plan.courses.filterNot { course -> course.id == "day-1" })
         }) }
-        val root = inflate(views(wideWeek, weekly = true, state = emptyDayState), wideWeek)
-        val freeDay = allRows(root).first().findViewById<TextView>(R.id.widget_day_1)
+        val root = inflateWidget(views(wideWeek, weekly = true, state = emptyDayState), wideWeek)
+        val freeDay = widgetRows(root).first().findViewById<TextView>(R.id.widget_day_1)
         assertTrue(freeDay.text.toString().contains(localized.getString(R.string.platform_widget_day_off)))
+    }
+
+    @Test fun denseCalendarStillShowsCurrentClassesAndExamAfterHostResize() = onMain {
+        val exam = course("exam", "Algebra", today, "10:00", "11:00", location = "C208").copy(isExam = true)
+        val busy = state(buildList {
+            for (date in listOf(today.minusDays(2), today)) repeat(40) { index ->
+                add(course("$date-$index", "Past $index", date, "08:00", "09:00"))
+            }
+            add(course("live", "Algebra", today, "09:15", "11:30", location = "A101"))
+            add(exam)
+            add(course("next", "Networks", today, "11:45", "12:30"))
+        })
+        val root = inflateWidget(views(smallWeek, weekly = true, state = busy), smallWeek)
+        for ((size, weekly) in listOf(smallWeek to true, wideWeek to true, tallToday to false, wideToday to false)) {
+            views(size, weekly = weekly, state = busy).reapply(context, root)
+            measure(root, size)
+            val cards = widgetRows(root)
+            val labels = courseNames(cards)
+            assertEquals(2, labels.count { it.contains("Algebra") })
+            val indicators = cards.flatMap(::widgetDescendants).filter { it.id == R.id.widget_course_active }
+            assertEquals(2, indicators.count { it.visibility == View.VISIBLE })
+            if (size == wideToday) {
+                assertTrue(labels.first().contains("Exam"))
+            } else {
+                assertTrue(labels.contains("Networks"))
+                assertTrue(root.findViewById<TextView>(R.id.widget_current).text.toString().contains("C208"))
+            }
+        }
+        capture(root, "current-dense-pair")
     }
 
     @Test fun doubledFontKeepsSingleColumnsUntilTwoReadableColumnsFit() = onMain {
         val large = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = 2f })
         for ((size, weekly) in listOf(SizeF(360f, 280f) to false, SizeF(480f, 560f) to true)) {
-            val root = inflate(views(size, weekly, renderContext = large), size, large)
+            val root = inflateWidget(views(size, weekly, renderContext = large), size, large)
             assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_list).visibility)
-            val rows = allRows(root)
+            val rows = widgetRows(root)
             assertTrue(rows.none { it.findViewById<View>(R.id.widget_columns) != null })
             assertEquals(if (weekly) dayNames else listOf("Next course"), courseNames(rows))
-            rows.flatMap(::descendants).filterIsInstance<TextView>()
+            rows.flatMap(::widgetDescendants).filterIsInstance<TextView>()
                 .filter { it.id == R.id.widget_course_name || it.id == R.id.widget_course_time }
                 .forEach { assertTrue(it.measuredHeight > 0) }
         }
@@ -382,15 +409,15 @@ class AdaptiveWidgetsInstrumentedTest {
         for (weekly in listOf(false, true)) {
             val small = if (weekly) smallWeek else smallToday
             val wide = if (weekly) wideWeek else wideToday
-            val root = inflate(views(small, weekly), small)
-            val expectedSmall = courseNames(allRows(root))
+            val root = inflateWidget(views(small, weekly), small)
+            val expectedSmall = courseNames(widgetRows(root))
             views(wide, weekly).reapply(context, root)
             measure(root.parent as View, wide)
-            assertTrue(allRows(root).any { it.findViewById<View>(R.id.widget_columns) != null })
+            assertTrue(widgetRows(root).any { it.findViewById<View>(R.id.widget_columns) != null })
             views(small, weekly).reapply(context, root)
             measure(root.parent as View, small)
-            assertEquals(expectedSmall, courseNames(allRows(root)))
-            assertTrue(allRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
+            assertEquals(expectedSmall, courseNames(widgetRows(root)))
+            assertTrue(widgetRows(root).none { it.findViewById<View>(R.id.widget_columns) != null })
 
             val host = AppWidgetHostView(context)
             measure(host, small)
@@ -402,7 +429,7 @@ class AdaptiveWidgetsInstrumentedTest {
                 host.requestLayout()
                 measure(host, size)
                 val current = requireNotNull(host.findViewById<View>(R.id.widget_root))
-                val rows = allRows(current)
+                val rows = widgetRows(current)
                 assertEquals("Framework map selected the wrong column count at $size", paired,
                     rows.any { it.findViewById<View>(R.id.widget_columns) != null })
                 assertEquals(if (paired && !weekly) listOf("Next course", "Later course") else expectedSmall,
@@ -433,14 +460,14 @@ class AdaptiveWidgetsInstrumentedTest {
                 val root = requireNotNull(host.findViewById<View>(R.id.widget_root))
                 capture(root, "today-reported-map-${reported.size}-${size.width.toInt()}x${size.height.toInt()}")
                 assertEquals("Responsive map omitted courses for a reported host size $size; selected $selected",
-                    expectedNames, courseNames(allRows(root)))
-                val list = visibleViewport(root)
+                    expectedNames, courseNames(widgetRows(root)))
+                val list = widgetViewport(root)
                 assertEquals("All expected courses must be present on the first screen at $size",
                     expectedNames, courseNames(listOf(list)))
-                descendants(list).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }
+                widgetDescendants(list).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }
                     .forEach { assertFullyVisible(list, it) }
                 assertEquals("Reported wide layout must select two columns, while narrow remains one", size == wideToday,
-                    allRows(root).any { it.findViewById<View>(R.id.widget_columns) != null })
+                    widgetRows(root).any { it.findViewById<View>(R.id.widget_columns) != null })
             }
         }
     }
@@ -458,7 +485,7 @@ class AdaptiveWidgetsInstrumentedTest {
         host.requestLayout()
         measure(host, size)
         val root = requireNotNull(host.findViewById<View>(R.id.widget_root))
-        val rows = allRows(root)
+        val rows = widgetRows(root)
         assertNotNull(rows.first().findViewById<View>(R.id.widget_week_grid))
         assertEquals(dayNames, courseNames(rows))
         assertTrue(rows.none { it.findViewById<View>(R.id.widget_columns) != null })
@@ -482,7 +509,7 @@ class AdaptiveWidgetsInstrumentedTest {
                         assertTrue(card.hasOnClickListeners())
                         assertTrue(card.performClick())
                     }
-                    awaitIntent(scenario, "today", today)
+                    awaitWidgetIntent(scenario, "today", today)
                 }
                 for ((headerId, date) in listOf(R.id.widget_day_0 to today.minusDays(2), R.id.widget_day_1 to today.minusDays(1))) {
                     scenario.onActivity {
@@ -490,7 +517,7 @@ class AdaptiveWidgetsInstrumentedTest {
                         assertTrue(day.hasOnClickListeners())
                         assertTrue(day.performClick())
                     }
-                    awaitIntent(scenario, "timetable", date)
+                    awaitWidgetIntent(scenario, "timetable", date)
                 }
                 for ((cardId, date) in listOf(R.id.widget_course_0 to today.minusDays(2), R.id.widget_course_1 to today.minusDays(1))) {
                     scenario.onActivity {
@@ -498,7 +525,7 @@ class AdaptiveWidgetsInstrumentedTest {
                         assertTrue(card.hasOnClickListeners())
                         assertTrue(card.performClick())
                     }
-                    awaitIntent(scenario, "timetable", date)
+                    awaitWidgetIntent(scenario, "timetable", date)
                 }
             } finally {
                 scenario.onActivity { it.intent = Intent(startingIntent) }
@@ -548,8 +575,8 @@ class AdaptiveWidgetsInstrumentedTest {
                     val rendered = requireNotNull(host.findViewById<View>(R.id.widget_root))
                     if (scenario == "same-profile") {
                         assertTrue("Equivalent large hosts must share a rich layout", selected.size <= 2)
-                        assertTrue(allRows(rendered).all { it.findViewById<View>(R.id.widget_columns) != null })
-                        assertEquals(if (weekly) 35 else 36, courseNames(allRows(rendered)).size)
+                        assertTrue(widgetRows(rendered).all { it.findViewById<View>(R.id.widget_columns) != null })
+                        assertEquals(if (weekly) 35 else 36, courseNames(widgetRows(rendered)).size)
                     }
                 } finally { parcel.recycle() }
             }
@@ -567,16 +594,8 @@ class AdaptiveWidgetsInstrumentedTest {
         HolidayCalendar(), dark, today, now,
     )
 
-    private fun inflate(remote: RemoteViews, size: SizeF, renderContext: Context = context): View {
-        val host = AppWidgetHostView(renderContext)
-        val root = remote.apply(renderContext, host)
-        host.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        measure(host, size)
-        return root
-    }
-
     private fun mount(activity: MainActivity, size: SizeF, weekly: Boolean, id: Int): View {
-        val root = inflate(views(size, weekly, renderContext = activity, id = id), size, activity)
+        val root = inflateWidget(views(size, weekly, renderContext = activity, id = id), size, activity)
         val host = root.parent as AppWidgetHostView
         activity.addContentView(host, host.widgetLayoutParams(size))
         measure(host, size)
@@ -585,24 +604,8 @@ class AdaptiveWidgetsInstrumentedTest {
 
     private fun measure(view: View, size: SizeF) = view.measureWidgetHost(size)
 
-    private fun visibleViewport(root: View): ViewGroup {
-        val compact = root.findViewById<ViewGroup>(R.id.widget_compact)
-        return if (compact.visibility == View.VISIBLE) compact else root.findViewById(R.id.widget_list)
-    }
-
-    private fun allRows(root: View): List<View> {
-        val list = visibleViewport(root)
-        if (list !is ListView) return List(list.childCount) { list.getChildAt(it) }
-        val adapter = requireNotNull(list.adapter)
-        return List(adapter.count) { index -> adapter.getView(index, null, list).also {
-            it.measure(View.MeasureSpec.makeMeasureSpec(list.width.coerceAtLeast(1), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-            it.layout(0, 0, it.measuredWidth, it.measuredHeight)
-        } }
-    }
-
     private fun attachedFirstRow(root: View): View {
-        val list = visibleViewport(root)
+        val list = widgetViewport(root)
         return requireNotNull(list.getChildAt(0)).also {
             assertTrue(it.isAttachedToWindow)
             assertSame(list, it.parent)
@@ -647,7 +650,7 @@ class AdaptiveWidgetsInstrumentedTest {
     }
 
     private fun assertLocationBeforeTeacher(rows: List<View>) {
-        rows.flatMap(::descendants).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_teacher }.forEach { teacher ->
+        rows.flatMap(::widgetDescendants).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_teacher }.forEach { teacher ->
             val location = (teacher.parent as ViewGroup).findViewById<TextView>(R.id.widget_course_location)
             assertEquals(View.VISIBLE, teacher.visibility)
             assertEquals(View.VISIBLE, location.visibility)
@@ -669,53 +672,11 @@ class AdaptiveWidgetsInstrumentedTest {
         if (!allowEllipsis) assertTrue("Text is ellipsized: ${text.text}", (0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
     }
 
-    private fun descendants(view: View): List<View> = buildList {
-        if (view.visibility != View.VISIBLE) return@buildList
-        add(view)
-        if (view is ViewGroup) repeat(view.childCount) { addAll(descendants(view.getChildAt(it))) }
-    }
-
-    private fun texts(view: View) = descendants(view).filterIsInstance<TextView>().map { it.text.toString() }
-    private fun courseNames(rows: List<View>) = rows.flatMap(::descendants).filterIsInstance<TextView>()
+    private fun courseNames(rows: List<View>) = rows.flatMap(::widgetDescendants).filterIsInstance<TextView>()
         .filter { it.id == R.id.widget_course_name }.map { it.text.toString() }
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"
 
-    private fun capture(root: View, name: String) {
-        val directory = File(requireNotNull(context.getExternalFilesDir(null)), "qa-v1.14/widgets-adaptive")
-        assertTrue(directory.isDirectory || directory.mkdirs())
-        val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
-        try {
-            root.draw(Canvas(bitmap))
-            File(directory, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-            val list = visibleViewport(root)
-            File(directory, "$name.txt").writeText("pixels=${root.width}x${root.height}\n" +
-                "fontScale=${root.resources.configuration.fontScale}\ncollectionRows=${if (list is ListView) list.adapter.count else list.childCount}\n" +
-                "headingHeightPx=${root.findViewById<View>(R.id.widget_heading).height};listHeightPx=${list.height}\n" +
-                "visibleChildren=${list.childCount}\nvisibleText=${texts(list).joinToString(" | ")}\n" +
-                descendants(list).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }.joinToString("\n") {
-                    "name=${it.text};widthPx=${it.width};heightPx=${it.height};lineHeightPx=${it.lineHeight};" +
-                        "cardHeightPx=${(it.parent.parent as View).height};lines=${it.layout.lineCount};ellipsis=" +
-                        (0 until it.layout.lineCount).sumOf { line -> it.layout.getEllipsisCount(line) }
-                } + "\n")
-        } finally { bitmap.recycle() }
-    }
-
-    private fun awaitIntent(scenario: ActivityScenario<MainActivity>, route: String, date: LocalDate) {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        var actualRoute: String? = null
-        var actualDate: String? = null
-        do {
-            instrumentation.waitForIdleSync()
-            scenario.onActivity {
-                actualRoute = it.intent.getStringExtra("route")
-                actualDate = it.intent.getStringExtra("date")
-            }
-            if (actualRoute == route && actualDate == date.toString()) return
-            SystemClock.sleep(30)
-        } while (SystemClock.uptimeMillis() < deadline)
-        assertEquals("PendingIntent route", route, actualRoute)
-        assertEquals("PendingIntent date", date.toString(), actualDate)
-    }
+    private fun capture(root: View, name: String) = captureWidget(root, name, "qa-v1.14/widgets-adaptive")
 
     private fun course(id: String, name: String, date: LocalDate, start: String, end: String,
         teacher: String = "Teacher", location: String = "North building 201") = Course(id, name,

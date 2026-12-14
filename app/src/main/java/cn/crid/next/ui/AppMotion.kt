@@ -135,7 +135,9 @@ internal fun AnimatedAppDialog(
     // locals, so inspect the caller's current environment before crossing that window boundary.
     val sourceConfiguration=LocalConfiguration.current
     val glassWindow = rememberModalGlassWindow(opaque = fullScreen)
-    val arrival = remember { Animatable(0f) }
+    val animate = LocalMotionEnabled.current
+    val canAnimate by rememberUpdatedState(animate)
+    val arrival = remember { Animatable(if (animate) 0f else 1f) }
     val predictiveBack = remember { Animatable(0f) }
     val motionScope = rememberCoroutineScope()
     val sourceBounds = remember { origin?.snapshot() }
@@ -149,13 +151,16 @@ internal fun AnimatedAppDialog(
             finish = { action -> if (exitAction == null) exitAction = action },
         )
     }
-    LaunchedEffect(exitAction,destinationBounds!=null) {
+    LaunchedEffect(exitAction, destinationBounds != null) {
         if(destinationBounds==null)return@LaunchedEffect
         val action = exitAction
         // Let Animatable interrupt its own previous animation so it captures the current
         // velocity first. Cancelling the effect's animation would reset that velocity to zero.
         motionScope.launch {
-            if (action == null) arrival.animateTo(1f, AppMotion.enterSpring(fullScreen))
+            if (!canAnimate) {
+                arrival.snapTo(if (action == null) 1f else 0f)
+                action?.invoke()
+            } else if (action == null) arrival.animateTo(1f, AppMotion.enterSpring(fullScreen))
             else {
                 arrival.animateTo(0f, AppMotion.exitSpring())
                 action()
@@ -182,6 +187,9 @@ internal fun AnimatedAppDialog(
         val window = remember(view) {
             generateSequence(view.parent) { it.parent }.filterIsInstance<DialogWindowProvider>().firstOrNull()?.window
         }
+        LaunchedEffect(animate) {
+            if (!animate) predictiveBack.snapTo(0f)
+        }
         val coversWindow by remember(fullScreen) { derivedStateOf { fullScreen && arrival.value >= .999f && predictiveBack.value == 0f } }
         val scaleAt = remember(validSource, fullScreen) { { extent: Size ->
             val p = arrival.value * (1f - predictiveBack.value.coerceIn(0f, 1f) * .18f)
@@ -202,10 +210,10 @@ internal fun AnimatedAppDialog(
         val callback = remember(window) {
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackStarted(backEvent: BackEventCompat) {
-                    if (!latestNavigatesContent) scope.launch { predictiveBack.snapTo(backEvent.progress) }
+                    if (canAnimate && !latestNavigatesContent) scope.launch { predictiveBack.snapTo(backEvent.progress) }
                 }
                 override fun handleOnBackProgressed(backEvent: BackEventCompat) {
-                    if (!latestNavigatesContent) scope.launch { predictiveBack.snapTo(backEvent.progress) }
+                    if (canAnimate && !latestNavigatesContent) scope.launch { predictiveBack.snapTo(backEvent.progress) }
                 }
                 override fun handleOnBackCancelled() {
                     scope.launch { predictiveBack.animateTo(0f, AppMotion.pageSpring()) }
@@ -228,7 +236,7 @@ internal fun AnimatedAppDialog(
             else window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             onDispose { callback.remove() }
         }
-        Box(Modifier.fillMaxSize().asWindowSource(glassWindow),contentAlignment=Alignment.Center) {
+        Box(Modifier.fillMaxSize().motionFrameRate().asWindowSource(glassWindow),contentAlignment=Alignment.Center) {
             if(!fullScreen)Spacer(Modifier.matchParentSize().pointerInput(dismissEnabled,exitAction,properties.dismissOnClickOutside) {
                 detectTapGestures {if(dismissEnabled && properties.dismissOnClickOutside)dialogScope.dismiss()}
             })

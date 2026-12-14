@@ -80,6 +80,8 @@ internal fun CourseDetailsSheet(
 ) {
     val course = relatedCourses.firstOrNull() ?: return
     val exam = course.isExam
+    val clock = LocalScheduleClock.current
+    val ongoing = if (clock != null && (occurrence == null || occurrence.date == clock.today)) clock.current else emptyList()
     val deleteAction = if (exam) text.t("删除考试", "Delete exam", "刪除考試") else text.t("删除课程", "Delete course")
     val courseName = courseNameSpacing(course.name)
     val records = remember(relatedCourses) {
@@ -192,6 +194,7 @@ internal fun CourseDetailsSheet(
                         actionsEnabled = !actionBusy,
                         selectedOccurrence = inlineOccurrence,
                         exam = exam,
+                        ongoing = ongoing.any { it.course.id == source.courseId && it.lesson == source.lesson },
                     )
                 }
                 val extras = relatedCourses.flatMap { it.extra.entries }.filter { it.value.isNotBlank() }.groupBy({ it.key }, { it.value })
@@ -305,6 +308,7 @@ internal fun TeachingRecord(
     actionsEnabled: Boolean = true,
     selectedOccurrence: Occurrence? = null,
     exam: Boolean = false,
+    ongoing: Boolean = false,
 ) {
     val hasActions = onEdit != null || onDelete != null
     Surface(color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Focused),
@@ -313,6 +317,7 @@ internal fun TeachingRecord(
         Column(Modifier.examPattern(exam).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (hasActions) 8.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (ongoing) InProgressBadge(text, exam)
                 if (!lesson.unscheduled) {
                     val day = selectedOccurrence?.let { text.date(it.date) } ?: lessonDayText(lesson, text)
                     Text(day.orEmpty(), modifier = (if (selectedOccurrence != null) Modifier.testTag("course_occurrence_date") else Modifier)
@@ -385,6 +390,8 @@ internal fun CourseManagerSheet(
     semester: Semester? = null,
 ) {
     val groups = remember(courses) { courses.groupBy { it.identityKey() }.values.toList() }
+    val current = LocalScheduleClock.current?.current.orEmpty()
+    val ongoing = remember(current) { current.groupBy({ it.course.identityKey() }, { it.lesson }) }
     val addCourseOrigin = rememberModalOrigin()
     AppBottomSheet(onDismissRequest = onDismiss, sheetState = rememberCourseSheetState()) {
         WindowColorProvider {
@@ -419,16 +426,24 @@ internal fun CourseManagerSheet(
                 groups.forEachIndexed { index, related ->
                     val first = related.first()
                     val lessons = remember(related) { related.flatMap { it.lessons } }
-                    val previews = remember(lessons, semester, text) {
+                    val active = ongoing[first.identityKey()].orEmpty()
+                    val previews = remember(lessons, semester, text, active) {
                         // Two rows are visible. A third distinct summary is enough to offer “View all”.
-                        courseArrangementPreviews(lessons, semester, text, limit = 3)
+                        val ordered = if (active.isEmpty()) lessons else active + lessons
+                        courseArrangementPreviews(ordered, semester, text, limit = 3)
                     }
                     Surface(onClick = hapticClick { onSelectCourse(first) }, modifier = Modifier.fillMaxWidth().testTag("managed_course_$index"),
                         shape = appCardShape(), color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Focused),
                         contentColor = MaterialTheme.colorScheme.onSurface) {
                         Column(Modifier.examPattern(first.isExam).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (first.isExam) ExamBadge(text)
-                            Text(courseNameSpacing(first.name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            if (first.isExam || active.isNotEmpty()) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (first.isExam) ExamBadge(text)
+                                    if (active.isNotEmpty()) InProgressBadge(text, first.isExam)
+                                }
+                            }
+                            Text(courseNameSpacing(first.name), style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (active.isNotEmpty()) FontWeight.Bold else FontWeight.SemiBold)
                             previews.take(2).forEachIndexed { previewIndex, preview ->
                                 Column(Modifier.fillMaxWidth().testTag("managed_course_${index}_arrangement_$previewIndex"),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)) {

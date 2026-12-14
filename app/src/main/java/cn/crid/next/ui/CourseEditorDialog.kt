@@ -60,6 +60,11 @@ internal fun CourseEditorDialog(
         return
     }
     var confirmDiscard by rememberSaveable(sessionId) { mutableStateOf(false) }
+    val current = LocalScheduleClock.current?.current.orEmpty()
+    val ongoing = remember(current, frozenTarget, state.selectedPlanId) {
+        if (frozenTarget.planId != state.selectedPlanId) emptyList()
+        else current.filter { live -> frozenTarget.expectedCourses.any { it.id == live.course.id } }.map { it.lesson }
+    }
     var expandedLesson by rememberSaveable(sessionId) { mutableStateOf(draft.lessons.getOrNull(initialLessonIndex ?: 0)?.rowId) }
     var initialFocus by rememberSaveable(sessionId) { mutableStateOf(initialLessonIndex != null) }
     val close = { model.clear(); onDismiss() }
@@ -135,7 +140,7 @@ internal fun CourseEditorDialog(
                     draft.lessons.forEachIndexed { index, entry ->
                         key(entry.rowId) {
                             EditorLessonCard(entry, index, semester, text, !model.busy, expandedLesson == entry.rowId,
-                                exam = draft.isExam,
+                                exam = draft.isExam, ongoing = entry.lesson in ongoing,
                                 focus = initialFocus && expandedLesson == entry.rowId, onFocused = { initialFocus = false },
                                 onToggle = { expandedLesson = if (expandedLesson == entry.rowId) null else entry.rowId },
                                 onChange = { change -> model.editLesson(entry.rowId, change) },
@@ -269,7 +274,7 @@ internal fun editorValidationError(draft: EditorDraft, semester: Semester, text:
 @Composable
 private fun EditorLessonCard(
     entry: EditorLesson, index: Int, semester: Semester, text: UiText, enabled: Boolean, expanded: Boolean,
-    exam: Boolean, focus: Boolean, onFocused: () -> Unit,
+    exam: Boolean, ongoing: Boolean, focus: Boolean, onFocused: () -> Unit,
     onToggle: () -> Unit, onChange: ((Lesson) -> Lesson) -> Unit, onRemove: () -> Unit,
 ) {
     val lesson = entry.lesson
@@ -308,6 +313,7 @@ private fun EditorLessonCard(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(onClick = hapticClick(onToggle), modifier = Modifier.fillMaxWidth().bringIntoViewRequester(bringIntoView).testTag("editor_lesson_toggle_$index")) {
                 Column(alignByVisualCenter(Modifier.weight(1f)), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (ongoing) InProgressBadge(text, exam)
                     VisualCenterText(if (exam) text.t("考试 ${index + 1}", "Exam session ${index + 1}", "考試 ${index + 1}")
                         else text.t("授课安排 ${index + 1}", "Arrangement ${index + 1}"), style = MaterialTheme.typography.titleMedium)
                     VisualCenterText(editorLessonSummary(lesson, semester, text), style = MaterialTheme.typography.bodySmall,

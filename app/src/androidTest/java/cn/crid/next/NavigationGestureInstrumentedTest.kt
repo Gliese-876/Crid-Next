@@ -171,6 +171,19 @@ class NavigationGestureInstrumentedTest {
     }
 
     @Test fun bothFixedWeekRowsChangeExactlyOneWeekWithoutPagingAndIgnoreCancelledDrags() {
+        // Holding a partial swipe exposes a neighbouring week before release.
+        val initial = weekLabel()
+        node("week_switcher").performTouchInput {
+            down(Offset(width * .8f, centerY))
+            moveTo(Offset(width * .52f, centerY), delayMillis = 130)
+        }
+        compose.waitForIdle()
+        val headers = compose.onAllNodesWithTag("week_grid_header", useUnmergedTree = true)
+            .fetchSemanticsNodes().map { it.positionInRoot.x }
+        assertTrue("The grid should track a live drag", headers.size == 2 && headers.min() < 0f)
+        node("week_switcher").performTouchInput { cancel() }
+        compose.waitForIdle()
+        assertEquals(initial, weekLabel())
         listOf("week_switcher", "week_grid_header").forEach { tag ->
             val before = weekLabel()
             node(tag).performTouchInput { swipeLeft(durationMillis = 500) }

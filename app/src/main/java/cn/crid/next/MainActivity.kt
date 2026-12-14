@@ -23,6 +23,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.view.doOnPreDraw
 import cn.crid.next.data.AppRepository
 import cn.crid.next.platform.PlatformCoordinator
+import cn.crid.next.ui.AppMotionHost
 import cn.crid.next.ui.CridApp
 import cn.crid.next.ui.LocalWindowGlassOrientation
 import cn.crid.next.ui.WindowGlassOrientation
@@ -78,11 +79,13 @@ class MainActivity : ComponentActivity() {
                 }
             } else {
                 CompositionLocalProvider(LocalWindowGlassOrientation provides orientation) {
-                    CridApp(loaded, incoming, {
-                        incoming = null
-                        // A handled share must not reopen its preview after configuration recreation.
-                        setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).putExtra("route", route))
-                    }, route, navigationToken, incomingDate)
+                    AppMotionHost {
+                        CridApp(loaded, incoming, {
+                            incoming = null
+                            // A handled share must not reopen its preview after configuration recreation.
+                            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).putExtra("route", route))
+                        }, route, navigationToken, incomingDate)
+                    }
                 }
                 DisposableEffect(view, loaded) {
                     val firstDraw = view.doOnPreDraw {

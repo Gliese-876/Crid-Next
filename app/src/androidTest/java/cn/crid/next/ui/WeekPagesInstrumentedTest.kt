@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,18 +29,21 @@ class WeekPagesInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val monday = LocalDate.of(2026, 9, 7)
     private var date by mutableStateOf(monday)
+    private var motionEnabled by mutableStateOf(true)
     private var selected: LocalDate? = null
     private val live = mutableSetOf<LocalDate>()
 
     private fun install() {
         compose.activity.setContent {
             Box(Modifier.size(240.dp).testTag("viewport")) {
-                WeekPages(date) { week ->
-                    DisposableEffect(week) {
-                        live += week
-                        onDispose { live -= week }
+                CompositionLocalProvider(LocalMotionEnabled provides motionEnabled) {
+                    WeekPages(date) { week ->
+                        DisposableEffect(week) {
+                            live += week
+                            onDispose { live -= week }
+                        }
+                        Box(Modifier.fillMaxSize().testTag(week.toString()).clickable { selected = week })
                     }
-                    Box(Modifier.fillMaxSize().testTag(week.toString()).clickable { selected = week })
                 }
             }
         }
@@ -100,6 +104,12 @@ class WeekPagesInstrumentedTest {
         compose.mainClock.advanceTimeBy(1_200)
         checkSettled()
         compose.onNodeWithTag(monday.plusWeeks(4).toString()).assertDoesNotExist()
+        turn(2, 64)
+        compose.runOnUiThread { motionEnabled = false }
+        compose.mainClock.advanceTimeBy(48)
+        checkSettled()
+        turn(0, 48)
+        checkSettled()
     }
 
     @Test fun modalOriginUsesTheLatestLayoutAndForgetsItsSourceWhenRemoved() {

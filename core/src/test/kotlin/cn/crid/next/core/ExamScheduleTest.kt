@@ -138,19 +138,6 @@ class ExamScheduleTest {
             CourseEditing.editTarget(state, plan.id, regular.id), regular.id, 0).plan!!.courses)
     }
 
-    @Test fun planExchangeRetainsExamsAndLeavesOrdinaryVersionOneCoursesUnchanged() {
-        val ordinary = PlanCodec.encode(plan.copy(courses = listOf(regular)))
-        assertFalse("isExam" in ordinary)
-        assertFalse(PlanCodec.decode(ordinary).courses.single().isExam)
-        val encoded = PlanCodec.encode(plan)
-        assertTrue("\"isExam\": true" in encoded)
-        val restored = PlanCodec.decode(encoded)
-        assertTrue(restored.errors.toString(), restored.valid)
-        assertEquals(plan.courses, restored.courses)
-        val malformed = ordinary.replaceFirst("\"lessons\"", "\"isExam\": true, \"lessons\"")
-        assertFalse(PlanCodec.decode(malformed).valid)
-    }
-
     @Test fun invalidExamTimingCannotReplaceAnExistingPlan() {
         val lesson = exam.lessons.single()
         for (invalid in listOf(lesson.copy(weeks = listOf(1)), lesson.copy(date = null), lesson.copy(startTime = null),

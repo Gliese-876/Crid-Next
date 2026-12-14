@@ -100,18 +100,29 @@ class GlassPageJourneysInstrumentedTest {
         node("nav_settings").performClick()
         node("settings_list").performScrollToNode(hasTestTag("about_entry"))
         node("about_entry").performClick()
-        node("about_content").performScrollToNode(hasTestTag("about_license"))
         assertTrue(bounds("about_content").top < bounds("about_back").bottom)
-        val entry = bounds("about_license")
-        node("about_license").performClick()
-        val back = bounds("about_document_back")
-        assertTrue(bounds("about_document_content").top < back.bottom)
-        node("about_document_content").performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        assertTrue(offset("about_document_content") > 0f)
-        assertEquals(back, bounds("about_document_back"))
-        node("about_document_back").performClick()
-        assertEquals(entry, bounds("about_license"))
+        // The MIT text fits a large landscape window. Also open the longer
+        // notices so every form factor exercises scrolling under the header.
+        for (tag in listOf("about_license", "about_notices")) {
+            node("about_content").performScrollToNode(hasTestTag(tag))
+            val entry = bounds(tag)
+            node(tag).performClick()
+            val back = bounds("about_document_back")
+            val page = node("about_document_content")
+            assertTrue(bounds("about_document_content").top < back.bottom)
+            node("about_license_text").assertIsDisplayed()
+            val range = page.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+            if (tag == "about_notices" || range.maxValue() > 0f) {
+                page.performTouchInput { swipeUp() }
+                compose.waitForIdle()
+                assertTrue("Scroll $tag", offset("about_document_content") > 0f)
+            } else {
+                assertTrue(bounds("about_license_text").bottom <= bounds("about_document_content").bottom)
+            }
+            assertEquals(back, bounds("about_document_back"))
+            node("about_document_back").performClick()
+            assertEquals(entry, bounds(tag))
+        }
         node("about_back").performClick()
         node("settings_list").assertIsDisplayed()
     }

@@ -45,14 +45,11 @@ enum ScheduleDate {
     }
 
     static func weekNumber(fromWeekStart anchor: Date, to date: Date, calendar: Calendar) -> Int {
-        // Compare local day numbers, using each date's own UTC offset. A spring
-        // transition can make a seven-day week shorter than 168 elapsed hours.
-        let zone = calendar.timeZone
-        func localDay(_ instant: Date) -> Int {
-            let local = instant.timeIntervalSinceReferenceDate + Double(zone.secondsFromGMT(for: instant))
-            return Int(floor(local / 86_400))
-        }
-        return (localDay(date) - localDay(anchor)) / 7 + 1
+        // Use wall-clock noon on both dates to avoid short days that start after midnight.
+        let anchorNoon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: anchor) ?? anchor
+        let dateNoon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
+        let days = calendar.dateComponents([.day], from: anchorNoon, to: dateNoon).day ?? 0
+        return days / 7 + 1
     }
 
     private struct DateFields {
@@ -104,8 +101,13 @@ enum ScheduleTime {
         return hour * 60 + minute
     }
 
+    private static let padded = (0..<60).map { $0 < 10 ? "0" + String($0) : String($0) }
+
     static func format(_ minutes: Int) -> String {
-        String(format: "%02ld:%02ld", minutes / 60, minutes % 60)
+        guard (0...1_440).contains(minutes) else {
+            return String(format: "%02ld:%02ld", minutes / 60, minutes % 60)
+        }
+        return padded[minutes / 60] + ":" + padded[minutes % 60]
     }
 }
 
@@ -118,18 +120,7 @@ private func twoDigits(_ first: UInt8, _ second: UInt8) -> Int? {
     return Int(first - 0x30) * 10 + Int(second - 0x30)
 }
 
-// The board and the WidgetKit projection use the same half-open time range.
-protocol ClassInterval {
-    var start: Date { get }
-    var end: Date { get }
-    var isCancelled: Bool { get }
-}
-
-extension ClassInterval {
-    func isInClass(at date: Date) -> Bool { !isCancelled && start <= date && date < end }
-}
-
-struct ScheduledLesson: Equatable, Sendable, ClassInterval {
+struct ScheduledLesson: Equatable, Sendable {
     let courseName: String
     let courseIndex: Int
     let lessonIndex: Int
@@ -137,40 +128,88 @@ struct ScheduledLesson: Equatable, Sendable, ClassInterval {
     let lesson: Lesson
     let date: Date
     let start: Date
-    let end: Date
+    var end: Date
     let startMinute: Int
-    let endMinute: Int
+    var endMinute: Int
     var status: TeachingDayStatus = .regular
-    var isCancelled: Bool { status.holiday != nil }
+    var isExam = false
+    var breaks: [Range<Date>] = []
+    var joinedThroughPeriod: Int?
+
+    func isInProgress(at instant: Date) -> Bool {
+        status.holiday == nil && start <= instant && instant < end && !breaks.contains { $0.contains(instant) }
+    }
 }
 
-struct TeachingDay: Equatable, Sendable {
+/// A single snapshot drives the board, open popovers and editors. Endpoints
+/// are exclusive, so simultaneous starts and ends require just one refresh.
+struct ScheduleActivity {
+    let instant: Date
+    var current: [ScheduledLesson] = []
+    var nextToday: ScheduledLesson?
+    var nextChange: Date?
+
+    var featured: ScheduledLesson? { current.first(where: \.isExam) ?? current.first }
+}
+
+struct ScheduleDay: Identifiable, Sendable {
     let date: Date
     let week: Int?
     let status: TeachingDayStatus
     let lessons: [ScheduledLesson]
+
+    var id: Date { date }
+
+    /// Join consecutive rows for display only. The editor, bell times,
+    /// reminders and exchange format retain each meeting.
+    var displayLessons: [ScheduledLesson] {
+        guard lessons.count > 1 else { return lessons }
+        var joined: [ScheduledLesson] = []
+        for i in 1..<lessons.count {
+            let a = lessons[i - 1], b = lessons[i]
+            guard !a.isExam, !b.isExam, a.courseIndex == b.courseIndex, a.status == b.status,
+                  a.lesson.location == b.lesson.location, a.lesson.date == nil, b.lesson.date == nil,
+                  let last = a.lesson.endPeriod, let next = b.lesson.startPeriod, next > last, next - last == 1,
+                  a.end <= b.start, (0..<30).contains(b.startMinute - a.endMinute) else {
+                if !joined.isEmpty { joined.append(b) }
+                continue
+            }
+            if joined.isEmpty { joined = Array(lessons.prefix(i)) }
+            let j = joined.count - 1
+            if a.end < b.start { joined[j].breaks.append(a.end..<b.start) }
+            joined[j].end = b.end
+            joined[j].endMinute = b.endMinute
+            joined[j].joinedThroughPeriod = b.lesson.endPeriod
+        }
+        return joined.isEmpty ? lessons : joined
+    }
 }
 
+/// One immutable index per timetable, holiday policy and time zone. A new
+/// instance lets the week view detect edits without comparing the course list.
 final class ScheduleEngine: Sendable {
     let calendar: Calendar
     private let term: TermRange?
+    private let courses: [Course]
     private let recurring: [Int: [Record]]
     private let fixed: [Date: [Record]]
-    private let daysOff: [Date: HolidayDay]
+    private let daysOff: [Date: ChineseHoliday]
     private let makeupDays: [Date: Date]
 
     init(timetable: SavedTimetable, timeZone: TimeZone = .current, holidays: HolidaySettings = HolidaySettings()) {
         let calendar = ScheduleDate.calendar(in: timeZone, weekStartsSunday: timetable.term.weekStartsSunday)
         self.calendar = calendar
-        // Resolve civil dates once per time zone, never format keys while paging.
-        var closures: [Date: HolidayDay] = [:]
-        if holidays.enabled, let days = holidays.calendarDays {
-            for (key, day) in days where day.kind == .statutory ||
-                (day.kind == .rest && holidays.mode != .statutoryOnly) {
-                if let date = ScheduleDate.parse(key, calendar: calendar) { closures[date] = day }
+        courses = timetable.plan.courses
+        let holidayMode = holidays.enabled ? holidays.mode : nil
+        let schedule = holidays.enabled ? holidays.schedule : TeachingHolidays(days: [:])
+        var holidaysByDate: [Date: ChineseHoliday] = [:]
+        for date in schedule.days.keys {
+            if let name = schedule.rest(on: date, mode: holidayMode),
+               let day = ScheduleDate.parse(date, calendar: calendar) {
+                holidaysByDate[day] = name
             }
         }
-        daysOff = closures
+        daysOff = holidaysByDate
         guard let first = ScheduleDate.parse(timetable.term.startDate, calendar: calendar),
               let last = ScheduleDate.parse(timetable.term.endDate, calendar: calendar), first <= last else {
             term = nil
@@ -182,9 +221,17 @@ final class ScheduleEngine: Sendable {
         let anchor = ScheduleDate.weekStart(containing: first, calendar: calendar)
         term = TermRange(first: first, last: last, anchor: anchor,
                          lastWeek: ScheduleDate.weekNumber(fromWeekStart: anchor, to: last, calendar: calendar))
-        let mappings = holidays.enabled && holidays.mode == .withMakeup ? holidays.makeupDays : []
+        var mappings: [(date: String, follows: String)] = []
+        if holidayMode == .withMakeup {
+            // A manually confirmed school timetable wins over a calendar hint.
+            mappings = holidays.makeupDays.map { ($0.date, $0.follows) }
+            for day in schedule.days.values {
+                if let source = day.follows { mappings.append((day.date, source)) }
+            }
+        }
         makeupDays = Dictionary(mappings.compactMap { mapping -> (Date, Date)? in
             guard let date = ScheduleDate.parse(mapping.date, calendar: calendar),
+                  holidaysByDate[date] == nil,
                   let source = ScheduleDate.parse(mapping.follows, calendar: calendar),
                   (first...last).contains(date), (first...last).contains(source), date != source else { return nil }
             return (date, source)
@@ -194,18 +241,19 @@ final class ScheduleEngine: Sendable {
         }, uniquingKeysWith: { first, _ in first })
         var recurring: [Int: [Record]] = [:]
         var fixed: [Date: [Record]] = [:]
-        for (courseIndex, course) in timetable.plan.courses.enumerated() {
+        var parsedDays: [String: Date] = [:]
+        for (courseIndex, course) in courses.enumerated() {
             let nameKey = course.name.precomposedStringWithCompatibilityMapping
                 .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             for (lessonIndex, lesson) in course.lessons.enumerated() where !lesson.unscheduled {
                 let start = lesson.startTime.flatMap(ScheduleTime.minutes) ?? lesson.startPeriod.flatMap { periods[$0]?.start }
                 let end = lesson.endTime.flatMap(ScheduleTime.minutes) ?? lesson.endPeriod.flatMap { periods[$0]?.end }
                 guard let start, let end, start < end else { continue }
-                let record = Record(courseName: course.name, nameKey: nameKey, courseIndex: courseIndex,
-                                    lessonIndex: lessonIndex, color: course.color, lesson: lesson,
-                                    startMinute: start, endMinute: end)
+                let record = Record(nameKey: nameKey, courseIndex: courseIndex, lessonIndex: lessonIndex,
+                                    startMinute: start, endMinute: end, isExam: course.isExam)
                 if let value = lesson.date {
-                    if let day = ScheduleDate.parse(value, calendar: calendar), (first...last).contains(day) {
+                    if let day = parsedDays[value] ?? ScheduleDate.parse(value, calendar: calendar), (first...last).contains(day) {
+                        parsedDays[value] = day
                         fixed[day, default: []].append(record)
                     }
                 } else if (1...7).contains(lesson.weekday) {
@@ -213,8 +261,8 @@ final class ScheduleEngine: Sendable {
                 }
             }
         }
-        self.recurring = recurring
-        self.fixed = fixed
+        self.recurring = recurring.mapValues { $0.sorted(by: Record.precedes) }
+        self.fixed = fixed.mapValues { $0.sorted(by: Record.precedes) }
     }
 
     func weekStart(containing date: Date) -> Date {
@@ -231,8 +279,7 @@ final class ScheduleEngine: Sendable {
     }
 
     private func weekNumber(forDay day: Date) -> Int? {
-        guard let term else { return nil }
-        guard (term.first...term.last).contains(day) else { return nil }
+        guard let term, (term.first...term.last).contains(day) else { return nil }
         return ScheduleDate.weekNumber(fromWeekStart: term.anchor, to: day, calendar: calendar)
     }
 
@@ -247,79 +294,86 @@ final class ScheduleEngine: Sendable {
         return makeupDays[day] == nil ? .regular : .makeup
     }
 
-    func teachingWeek(starting first: Date) -> [TeachingDay] {
-        (0..<7).compactMap { offset in
-            guard let date = calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
-            let day = calendar.startOfDay(for: date)
-            let week = weekNumber(forDay: day)
-            let status = status(forDay: day)
-            let lessons = week.map { scheduledLessons(on: day, week: $0, status: status) } ?? []
-            return TeachingDay(date: date, week: week, status: status, lessons: lessons)
-        }
-    }
-
     func lessons(on date: Date, includingCancelled: Bool = false) -> [ScheduledLesson] {
-        let day = calendar.startOfDay(for: date)
-        guard let week = weekNumber(forDay: day) else { return [] }
-        let status = status(forDay: day)
-        if status.holiday != nil, !includingCancelled { return [] }
-        return scheduledLessons(on: day, week: week, status: status)
+        schedule(on: date, includingCancelled: includingCancelled).lessons
     }
 
-    private func scheduledLessons(on day: Date, week: Int, status: TeachingDayStatus) -> [ScheduledLesson] {
-        let makeup = status.holiday == nil ? makeupDays[day] : nil
-        let source = makeup ?? day
-        let sourceWeek = makeup.flatMap(weekNumber(forDay:)) ?? week
+    func schedule(on date: Date, includingCancelled: Bool = false) -> ScheduleDay {
+        let day = calendar.startOfDay(for: date)
+        let status = status(forDay: day)
+        let week = weekNumber(forDay: day)
+        guard let week else {
+            return ScheduleDay(date: day, week: week, status: status, lessons: [])
+        }
+        let source = makeupDays[day] ?? day
+        let teachingWeek = source == day ? week : weekNumber(forDay: source) ?? week
         let weekday = (calendar.component(.weekday, from: source) + 5) % 7 + 1
         let fixedStatus = status.holiday == nil ? .regular : status
-        var records = (fixed[day] ?? []).map { (record: $0, status: fixedStatus) }
-        for record in recurring[weekday, default: []] where record.lesson.weeks.contains(sourceWeek) {
-            records.append((record, status))
+        let includeClasses = status.holiday == nil || includingCancelled
+        let dated = fixed[day] ?? []
+        let weekly = includeClasses ? recurring[weekday] ?? [] : []
+        // Most days have a fixed offset. Let Calendar resolve skipped or repeated hours on transition days.
+        let ordinaryDay = (!dated.isEmpty || !weekly.isEmpty) && calendar.dateInterval(of: .day, for: day)?.duration == 86_400
+        func time(_ minute: Int) -> Date? {
+            if ordinaryDay { return day.addingTimeInterval(TimeInterval(minute * 60)) }
+            guard let value = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
+                                            of: day, matchingPolicy: .nextTime, repeatedTimePolicy: .first),
+                  calendar.isDate(value, inSameDayAs: day) else { return nil }
+            return value
         }
-        records.sort { left, right in
-            let lhs = left.record
-            let rhs = right.record
-            return (lhs.startMinute, lhs.endMinute, lhs.nameKey, lhs.courseIndex, lhs.lessonIndex)
-                < (rhs.startMinute, rhs.endMinute, rhs.nameKey, rhs.courseIndex, rhs.lessonIndex)
+        var lessons: [ScheduledLesson] = []
+        func append(_ record: Record, status: TeachingDayStatus) {
+            guard let start = time(record.startMinute), let end = time(record.endMinute),
+                  start < end else { return }
+            let course = courses[record.courseIndex]
+            lessons.append(ScheduledLesson(courseName: course.name, courseIndex: record.courseIndex,
+                                           lessonIndex: record.lessonIndex, color: course.color, lesson: course.lessons[record.lessonIndex],
+                                           date: day, start: start, end: end, startMinute: record.startMinute,
+                                           endMinute: record.endMinute, status: status, isExam: record.isExam))
         }
-        guard !records.isEmpty else { return [] }
-        // Resolve the day once. Keep Calendar's gap and repeated-time policy on
-        // shorter or longer days, including transitions at local midnight.
-        let ordinary = calendar.dateInterval(of: .day, for: day)?.duration == 86_400
-        var times: [Int: Date?] = [:]
-        func timeOnDay(_ minute: Int) -> Date? {
-            if ordinary { return day.addingTimeInterval(TimeInterval(minute * 60)) }
-            guard records.count > 2 else { return time(minute, on: day) }
-            if let cached = times[minute] { return cached }
-            let date = time(minute, on: day)
-            times[minute] = .some(date)
-            return date
+        // Merge the two sorted sources directly into the display list. Fixed exams
+        // keep their original date and remain active during a class cancellation.
+        var index = 0
+        func appendDated() {
+            let record = dated[index]
+            index += 1
+            if record.isExam || includeClasses { append(record, status: record.isExam ? .regular : fixedStatus) }
         }
-        return records.compactMap { record, status in
-            guard let start = timeOnDay(record.startMinute), let end = timeOnDay(record.endMinute),
-                  start < end else { return nil }
-            return ScheduledLesson(courseName: record.courseName, courseIndex: record.courseIndex,
-                                   lessonIndex: record.lessonIndex, color: record.color, lesson: record.lesson,
-                                   date: day, start: start, end: end,
-                                   startMinute: record.startMinute, endMinute: record.endMinute, status: status)
+        for record in weekly where courses[record.courseIndex].lessons[record.lessonIndex].weeks.contains(teachingWeek) {
+            while index < dated.count && Record.precedes(dated[index], record) { appendDated() }
+            append(record, status: status)
         }
+        while index < dated.count { appendDated() }
+        return ScheduleDay(date: day, week: week, status: status, lessons: lessons)
     }
 
-    /// A single wake-up covers all simultaneous changes. Midnight also changes the day header.
-    func nextChange(after date: Date) -> Date? {
-        var change = addingDay(to: calendar.startOfDay(for: date))
-        for lesson in lessons(on: date) where lesson.end > date {
-            let boundary = lesson.start > date ? lesson.start : lesson.end
-            change = min(change ?? boundary, boundary)
+    func activity(at instant: Date) -> ScheduleActivity {
+        var activity = ScheduleActivity(instant: instant,
+            nextChange: addingDay(to: calendar.startOfDay(for: instant)))
+        for lesson in lessons(on: instant) where lesson.end > instant {
+            let active = lesson.isInProgress(at: instant)
+            if active { activity.current.append(lesson) }
+            else if lesson.start > instant && activity.nextToday == nil {
+                activity.nextToday = lesson
+            }
+            let change = active ? lesson.end : lesson.start
+            activity.nextChange = min(activity.nextChange ?? change, change)
         }
-        return change
+        return activity
     }
 
     func nextLesson(after date: Date) -> ScheduledLesson? {
+        let today = schedule(on: date)
+        if let later = today.lessons.first(where: { $0.start > date }) { return later }
+        guard let tomorrow = addingDay(to: today.date) else { return nil }
+        return nextLesson(onOrAfterDay: tomorrow)
+    }
+
+    /// Widget timelines already hold the preceding days. Start at the next
+    /// local midnight so an event at exactly 00:00 is still eligible.
+    func nextLesson(onOrAfterDay date: Date) -> ScheduledLesson? {
         guard let term else { return nil }
-        if let laterToday = lessons(on: date).first(where: { $0.start > date }) { return laterToday }
-        let day = calendar.startOfDay(for: date)
-        var cursor = day < term.first ? term.first : addingDay(to: day)
+        var cursor: Date? = max(term.first, calendar.startOfDay(for: date))
         while let minimumDay = cursor, minimumDay <= term.last,
               let nextDay = firstTeachingDay(onOrAfter: minimumDay, in: term) {
             if let lesson = lessons(on: nextDay).first { return lesson }
@@ -336,13 +390,22 @@ final class ScheduleEngine: Sendable {
         if let makeup = makeupDays.keys.lazy.filter({ $0 >= day }).min() {
             result = min(result ?? makeup, makeup)
         }
+        if result == day { return day }
         for (weekday, records) in recurring {
             let offset = calendar.firstWeekday == 1 ? weekday % 7 : weekday - 1
             let firstWeek = offset < minimumOffset ? minimumWeek + 1 : minimumWeek
-            let weeks = records.lazy.flatMap { $0.lesson.weeks }
-            guard let week = weeks.filter({ $0 >= firstWeek && $0 <= term.lastWeek }).min(),
+            guard firstWeek <= term.lastWeek else { continue }
+            var earliest: Int?
+            search: for record in records {
+                for week in courses[record.courseIndex].lessons[record.lessonIndex].weeks where week >= firstWeek && week <= term.lastWeek {
+                    earliest = min(earliest ?? week, week)
+                    if week == firstWeek { break search }
+                }
+            }
+            guard let week = earliest,
                   let date = calendar.date(byAdding: .day, value: (week - 1) * 7 + offset, to: term.anchor) else { continue }
             let candidate = calendar.startOfDay(for: date)
+            if candidate == day { return candidate }
             if candidate >= day, candidate <= term.last, result.map({ candidate < $0 }) ?? true {
                 result = candidate
             }
@@ -354,13 +417,6 @@ final class ScheduleEngine: Sendable {
         calendar.date(byAdding: .day, value: 1, to: day).map { calendar.startOfDay(for: $0) }
     }
 
-    private func time(_ minute: Int, on day: Date) -> Date? {
-        guard let value = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
-                                        of: day, matchingPolicy: .nextTime, repeatedTimePolicy: .first),
-              calendar.isDate(value, inSameDayAs: day) else { return nil }
-        return value
-    }
-
     private struct TermRange: Sendable {
         let first: Date
         let last: Date
@@ -369,13 +425,18 @@ final class ScheduleEngine: Sendable {
     }
 
     private struct Record: Sendable {
-        let courseName: String
         let nameKey: String
         let courseIndex: Int
         let lessonIndex: Int
-        let color: Int32
-        let lesson: Lesson
         let startMinute: Int
         let endMinute: Int
+        let isExam: Bool
+
+        static func precedes(_ lhs: Record, _ rhs: Record) -> Bool {
+            if lhs.startMinute != rhs.startMinute { return lhs.startMinute < rhs.startMinute }
+            if lhs.isExam != rhs.isExam { return lhs.isExam }
+            return (lhs.endMinute, lhs.nameKey, lhs.courseIndex, lhs.lessonIndex)
+                < (rhs.endMinute, rhs.nameKey, rhs.courseIndex, rhs.lessonIndex)
+        }
     }
 }

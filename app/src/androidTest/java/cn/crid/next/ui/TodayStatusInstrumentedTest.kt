@@ -40,12 +40,46 @@ class TodayStatusInstrumentedTest {
     private val date = LocalDate.of(2026, 9, 28)
     private val english = UiText(Language.EN)
 
+    @Test fun scheduleIndexBuildsOnDemandAndTracksOnlySchedulingChanges() {
+        val semester = Semester(name = "Term", startDate = date.toString(), endDate = date.plusDays(6).toString(),
+            weeks = 1, periods = emptyList())
+        val plan = Plan(semesterId = semester.id, name = "Plan", courses = emptyList())
+        var state by mutableStateOf(AppState(listOf(semester), listOf(plan), semester.id, plan.id))
+        var holidays by mutableStateOf(HolidayCalendar())
+        lateinit var index: Lazy<PreparedSchedule?>
+        compose.activity.setContent {
+            val prepared = rememberPreparedSchedule(state, holidays)
+            SideEffect { index = prepared }
+        }
+        val original = compose.runOnIdle {
+            assertFalse(index.isInitialized())
+            requireNotNull(index.value)
+        }
+        compose.runOnIdle {
+            state = state.copy(settings = state.settings.copy(liquidGlassEnabled = true, language = Language.EN))
+            holidays = holidays.copy(syncedAt = "12:00")
+        }
+        compose.runOnIdle {
+            assertSame(original, index.value)
+            holidays = holidays.copy(days = listOf(HolidayDay(date.toString(), "Holiday", statutory = true)))
+        }
+        compose.runOnIdle {
+            assertTrue(requireNotNull(index.value).isHoliday(date))
+            state = state.copy(settings = state.settings.copy(holidaysEnabled = false))
+        }
+        compose.runOnIdle {
+            assertFalse(requireNotNull(index.value).isHoliday(date))
+            state = state.copy(plans = emptyList(), selectedPlanId = null)
+        }
+        compose.runOnIdle { assertNull(index.value) }
+    }
+
     @Test fun currentNextAndWaitUpdateAtTheRealLessonBoundaries() {
         val classes = listOf(item("Mathematics", "08:00", "09:40", "A101"), item("Physics", "10:00", "11:40", "B202"))
         var time by mutableStateOf(LocalTime.of(7, 59, 59))
         compose.activity.setContent {
             MaterialTheme(colorScheme = cridColorScheme(false)) {
-                TodayStatusCard(todayCourseStatus(classes, date, date, time), 1, english) { _, _ -> }
+                TodayStatusCard(DayAgenda(date, classes).status(date, time), 1, english) { _, _ -> }
             }
         }
         compose.onNodeWithTag("today_status_title").assertTextEquals("Classes haven't started yet")
@@ -77,7 +111,7 @@ class TodayStatusInstrumentedTest {
         compose.activity.setContent {
             MaterialTheme(colorScheme = cridColorScheme(false)) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    TodayStatusCard(todayCourseStatus(current + upcoming, date, date, LocalTime.of(8, 30)), 1, english) { item, _ -> selected = item }
+                    TodayStatusCard(DayAgenda(date, current + upcoming).status(date, LocalTime.of(8, 30)), 1, english) { item, _ -> selected = item }
                 }
             }
         }
@@ -99,7 +133,7 @@ class TodayStatusInstrumentedTest {
         compose.activity.setContent {
             MaterialTheme(colorScheme = cridColorScheme(false)) {
                 Column(Modifier.width(280.dp).verticalScroll(rememberScrollState())) {
-                    TodayStatusCard(todayCourseStatus(listOf(lesson), date, date, LocalTime.of(8, 30)), 1, UiText(language)) { _, _ -> }
+                    TodayStatusCard(DayAgenda(date, listOf(lesson)).status(date, LocalTime.of(8, 30)), 1, UiText(language)) { _, _ -> }
                 }
             }
         }
@@ -127,8 +161,8 @@ class TodayStatusInstrumentedTest {
             compose.activity.setContent {
                 MaterialTheme(colorScheme = cridColorScheme(finished)) {
                     Column(Modifier.width(width).verticalScroll(rememberScrollState())) {
-                        val status = todayCourseStatus(if (finished) listOf(lesson) else emptyList(), date, date,
-                            LocalTime.of(10, 0), listOf(tomorrow))
+                        val status = DayAgenda(date, if (finished) listOf(lesson) else emptyList()) { listOf(tomorrow) }
+                            .status(date, LocalTime.of(10, 0))
                         TodayStatusCard(status, 1, UiText(language)) { _, _ -> }
                     }
                 }
@@ -218,7 +252,7 @@ class TodayStatusInstrumentedTest {
             MaterialTheme(colorScheme = cridColorScheme(false)) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     val items = if (hasClass) listOf(lesson.copy(date = previewDate)) else emptyList()
-                    TodayStatusCard(todayCourseStatus(items, previewDate, date, LocalTime.of(8, 30)), 1, UiText(language)) { _, _ -> }
+                    TodayStatusCard(DayAgenda(previewDate, items).status(date, LocalTime.of(8, 30)), 1, UiText(language)) { _, _ -> }
                 }
             }
         }

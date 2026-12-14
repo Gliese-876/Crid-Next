@@ -5,7 +5,16 @@ import zlib
 enum XlsxTimetable {
     static func read(_ data: Data, worksheet: String?) throws -> [CampusTable] {
         let archive = try WorkbookZip(data)
-        let sheets = try visibleWorksheets(in: archive)
+        guard let definition = try archive.read("xl/workbook.xml") else { throw CampusFileError.damaged }
+        let workbook = try xml(definition)
+        let calendar = try workbook.nodes(forXPath: "/*[local-name()='workbook']/*[local-name()='workbookPr']/@date1904")
+        let uses1904Dates: Bool
+        switch calendar.first?.stringValue {
+        case nil, "0", "false": uses1904Dates = false
+        case "1", "true": uses1904Dates = true
+        default: throw CampusFileError.damaged
+        }
+        let sheets = try visibleWorksheets(in: archive, workbook: workbook)
         let index = try CampusSpreadsheet.worksheetIndex(named: worksheet, in: sheets.map(\.name))
         let shared: [String]
         if let data = try archive.read("xl/sharedStrings.xml") {
@@ -17,12 +26,14 @@ enum XlsxTimetable {
             shared = []
         }
         guard let data = try archive.read(sheets[index].path) else { throw CampusFileError.damaged }
-        return [try sheet(xml(data), shared: shared)]
+        var table = try sheet(xml(data), shared: shared)
+        table.uses1904Dates = uses1904Dates
+        table.worksheetName = sheets[index].name
+        return [table]
     }
 
-    private static func visibleWorksheets(in archive: WorkbookZip) throws -> [(name: String, path: String)] {
-        guard let workbook = try archive.read("xl/workbook.xml"),
-              let relationships = try archive.read("xl/_rels/workbook.xml.rels") else { throw CampusFileError.damaged }
+    private static func visibleWorksheets(in archive: WorkbookZip, workbook: XMLDocument) throws -> [(name: String, path: String)] {
+        guard let relationships = try archive.read("xl/_rels/workbook.xml.rels") else { throw CampusFileError.damaged }
         let relations = try xml(relationships).nodes(forXPath: "/*[local-name()='Relationships']/*[local-name()='Relationship']")
         let base = URL(fileURLWithPath: "/xl/workbook.xml")
         var paths: [String: String] = [:]
@@ -35,7 +46,7 @@ enum XlsxTimetable {
                   url.host == nil || url.host == "", url.query == nil, url.fragment == nil else { throw CampusFileError.damaged }
             paths[id] = String(url.standardized.path.dropFirst())
         }
-        let nodes = try xml(workbook).nodes(forXPath: "/*[local-name()='workbook']/*[local-name()='sheets']/*[local-name()='sheet']")
+        let nodes = try workbook.nodes(forXPath: "/*[local-name()='workbook']/*[local-name()='sheets']/*[local-name()='sheet']")
         guard nodes.count <= 64 else { throw CampusFileError.oversized }
         var result: [(name: String, path: String)] = []
         for case let node as XMLElement in nodes {

@@ -3,9 +3,10 @@ import SwiftUI
 
 struct AppSettingsEditor: View {
     let library: TimetableLibrary
+    @State private var showReminders = false
     @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
-    @ViewState private var makeupDays: [MakeupDay]
-    @ViewState private var issue: String?
+    @State private var makeupDays: [MakeupDay]
+    @State private var issue: String?
     private let calendar = ScheduleDate.calendar(in: .current)
     private var settings: HolidaySettings { library.index.holidays }
     private var calendars: CalendarIntegration { library.calendars }
@@ -16,10 +17,21 @@ struct AppSettingsEditor: View {
     }
 
     var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") {
-                Form {
-                    Section {
+        VStack(spacing: 16) {
+            Picker("Settings", selection: $showReminders) {
+                Text("General").tag(false)
+                Text("Course Reminders").tag(true)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .disabled(calendars.writing)
+            if showReminders {
+                CourseReminderSettings(library: library)
+                    .formStyle(.grouped)
+                    .onAppear { calendars.loadReceipt() }
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
                         Picker("Appearance", selection: $appearance) {
                             Text("Follow System").tag(AppAppearance.system)
                             Text("Light").tag(AppAppearance.light)
@@ -27,27 +39,26 @@ struct AppSettingsEditor: View {
                         }
                         .pickerStyle(.segmented)
                         .onChange(of: appearance) { _, value in value.apply(to: .shared) }
+                        Divider()
+                        VStack(alignment: .leading, spacing: 10) {
+                            Toggle("Public Holidays", isOn: preference(\.enabled))
+                                .toggleStyle(.switch)
+                            if settings.enabled { holidayOptions }
+                        }
+                        .disabled(library.storageIssue != nil)
+                        if settings.enabled, settings.mode == .withMakeup { makeups }
+                        if let issue { EditorIssue(message: issue) }
                     }
-                    Section("Holidays") {
-                        Toggle("Public Holidays", isOn: preference(\.enabled))
-                        if settings.enabled { holidayOptions }
-                    }
-                    .disabled(library.storageIssue != nil)
-                    if settings.enabled, settings.mode == .withMakeup { makeups }
-                    if let issue { Text(issue).foregroundStyle(.red) }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
                 }
             }
-            Tab("Course Reminders", systemImage: "bell") {
-                CourseReminderSettings(library: library)
-            }
         }
-        .formStyle(.grouped)
-        .frame(width: 560, height: 500)
+        .padding(20)
+        .frame(minWidth: 440, idealWidth: 540, maxWidth: 720, minHeight: 380, idealHeight: 500, maxHeight: 780)
         .onChange(of: settings.makeupDays) { makeupDays = settings.makeupDays }
-        .task {
-            calendars.loadReceipt()
-            await calendars.loadSources()
-        }
+        .task { await calendars.loadSources() }
+        .onDisappear { IdleMemory.reclaimLater() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await calendars.loadSources() }
         }
@@ -70,6 +81,10 @@ struct AppSettingsEditor: View {
             if calendars.reading {
                 ProgressView().controlSize(.small)
             } else if let days = settings.calendarDays {
+                if calendars.issue != nil && !days.isEmpty {
+                    Text("Using the last imported holiday dates. Choose None to remove them.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 let work = days.values.filter { $0.kind == .work }.count
                 Text("This term · \(days.count - work) days off · \(work) workdays")
                     .font(.callout).foregroundStyle(.secondary)
@@ -83,6 +98,24 @@ struct AppSettingsEditor: View {
             Text("Public Holidays Only").tag(HolidayMode.statutoryOnly)
         }
         .pickerStyle(.radioGroup)
+        DisclosureGroup("Holiday Notices") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Optional online notices fill dates missing from your calendar.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Toggle("Update Holidays Automatically", isOn: preference(\.automatic))
+                Button(library.checkingHolidays ? "Checking…" : "Check Now") {
+                    library.checkHolidays(manual: true)
+                }
+                .disabled(library.checkingHolidays)
+                if library.holidayUpdateFailed {
+                    Text("Couldn’t save the updated holidays. Try again later.")
+                } else if let report = library.holidayReport {
+                    Text(report.checkedAt, format: .dateTime.year().month().day().hour().minute())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 6)
+        }
     }
 
     private var makeups: some View {

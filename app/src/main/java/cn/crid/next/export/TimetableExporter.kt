@@ -154,7 +154,7 @@ class TimetableExporter(context: Context) {
     }
 
     private data class Line(val text: String, val size: Float, val bold: Boolean = false, val secondary: Boolean = false,
-        val gapBefore: Float = 0f) {
+        val gapBefore: Float = 0f, val examBadge: Boolean = false) {
         val height get() = size * 1.42f
     }
     private data class Card(val occurrence: Occurrence, val records: List<Occurrence>, val span: MinuteSpan,
@@ -262,18 +262,50 @@ class TimetableExporter(context: Context) {
         val periodEnds = if (agenda) emptySet() else request.semester.periods.mapTo(HashSet()) { LocalTime.parse(it.end) }
         val padding = if (agenda) DAY_CARD_PAD else CARD_PAD
         val textWidth = (if (agenda) DAY_CARD_WIDTH else CARD_WIDTH) - padding * 2
-        fun card(item: Occurrence, records: List<Occurrence>, span: MinuteSpan, title: String, location: String, teacher: String,
-            out: Boolean, holiday: Boolean, status: String, clockTimes: String = ""): Card {
+        fun card(item: Occurrence, records: List<Occurrence>, span: MinuteSpan, items: List<Occurrence>,
+            out: Boolean, holiday: Boolean, status: String): Card {
             checkpoint()
-            val lines = text.wrap(title, textWidth, if (agenda) 28f else 24f, true).toMutableList()
+            val lines = mutableListOf<Line>()
+            fun title(value: String, gap: Float = 0f) {
+                val wrapped = text.wrap(value, textWidth, if (agenda) 28f else 24f, true)
+                if (gap == 0f) lines += wrapped else wrapped.forEachIndexed { index, line ->
+                    lines += if (index == 0) line.copy(gapBefore = gap) else line
+                }
+            }
             fun field(value: String) {
                 if (value.isBlank()) return
                 val wrapped = text.wrap(value, textWidth, if (agenda) 24f else 20f, secondary = true)
                 lines += wrapped.mapIndexed { index, line -> if (index == 0) line.copy(gapBefore = if (agenda) 8f else 5f) else line }
             }
-            field(clockTimes)
-            field(location)
-            field(teacher)
+            fun time(entry: Occurrence) = "${entry.start.format(TIME)}–${entry.end.format(TIME)}"
+            fun details(entry: Occurrence) {
+                if (entry.lesson.location.isNotBlank()) field(words.location + courseLocationSpacing(entry.lesson.location))
+                if (entry.lesson.teacher.isNotBlank()) field(words.teacher + courseTextSpacing(entry.lesson.teacher))
+            }
+            if (items.any { it.course.isExam }) {
+                // An overlapping class may share the exam's title. Keep each time and room
+                // with its own title, leaving private lesson notes out of shared documents.
+                items.forEachIndexed { index, entry ->
+                    val gap = if (index == 0) 0f else 12f
+                    if (entry.course.isExam) {
+                        lines += Line(words.exam, if (agenda) 22f else 19f, bold = true, gapBefore = gap, examBadge = true)
+                    }
+                    title(courseNameSpacing(entry.course.name), if (entry.course.isExam) 5f else gap)
+                    if (!agenda) field(time(entry))
+                    details(entry)
+                }
+            } else if (agenda) {
+                title(courseNameSpacing(item.course.name))
+                details(item)
+            } else {
+                // A custom endpoint has no period label, so include every range in title order.
+                val showTimes = items.any { it.start !in periodStarts || it.end !in periodEnds }
+                val names = items.map { courseNameSpacing(it.course.name) }
+                title((if (showTimes) names else names.distinct()).joinToString(" / "))
+                if (showTimes) field(items.joinToString(" / ", transform = ::time))
+                field(items.map { courseLocationSpacing(it.lesson.location) }.filter { it.isNotBlank() }.distinct().joinToString(" / "))
+                field(items.map { courseTextSpacing(it.lesson.teacher) }.filter { it.isNotBlank() }.distinct().joinToString(" / "))
+            }
             // The printed view retains status information that is also conveyed by color and hatching.
             if (!agenda) field(status)
             val height = lines.sumOf { (it.height + it.gapBefore).toDouble() }.toFloat() + padding * 2
@@ -284,28 +316,17 @@ class TimetableExporter(context: Context) {
         val cards = if (agenda) displayCourses(occurrences).map { display ->
             val item = display.representative
             card(item, display.occurrences.distinctBy { it.lesson }, MinuteSpan(item.start.minuteOfDay(), item.end.minuteOfDay()),
-                courseNameSpacing(item.course.name),
-                item.lesson.location.takeIf { it.isNotBlank() }?.let { words.location + courseLocationSpacing(it) }.orEmpty(),
-                item.lesson.teacher.takeIf { it.isNotBlank() }?.let { words.teacher + courseTextSpacing(it) }.orEmpty(), false, false, "")
+                listOf(item), false, false, "")
         } else timetableGroups(occurrences).map { group ->
             val items = group.courses.sortedBy { !it.representative.isActual }.map { it.representative }
             val out = group.occurrences.all { OccurrenceStatus.OUT_OF_WEEK in it.statuses }
             val holiday = group.occurrences.all { OccurrenceStatus.HOLIDAY in it.statuses }
             val status = (items.map(words::status).filter { it.isNotBlank() }.distinct() +
                 if (group.hasConflict) listOf("${words.overlap} · ${group.conflictCourseCount}") else emptyList()).joinToString(" · ")
-            // A custom endpoint has no matching period label. Keep one time range per title,
-            // including standard courses in a mixed group, so the order stays unambiguous.
-            val clockTimes = if (items.any { it.start !in periodStarts || it.end !in periodEnds })
-                items.joinToString(" / ") { "${it.start.format(TIME)}–${it.end.format(TIME)}" } else ""
-            val names = items.map { courseNameSpacing(it.course.name) }
             card(group.representative, group.courses.flatMap { it.occurrences.distinctBy { record -> record.lesson } }, group.span,
-                (if (clockTimes.isEmpty()) names.distinct() else names).joinToString(" / "),
-                items.map { courseLocationSpacing(it.lesson.location) }.filter { it.isNotBlank() }.distinct().joinToString(" / "),
-                items.map { courseTextSpacing(it.lesson.teacher) }.filter { it.isNotBlank() }.distinct().joinToString(" / "), out, holiday, status, clockTimes)
+                items, out, holiday, status)
         }
-        val holiday = request.calendar.days.find { it.date == date.toString() }
-        val rest = request.settings.holidaysEnabled && holiday?.let { it.statutory || it.extraRest && request.settings.makeupMode != MakeupMode.OFF } == true
-        return Day(date, cards, rest)
+        return Day(date, cards, schedule.isHoliday(date))
     }
 
     private fun measureAgenda(request: ExportRequest, week: ExportWeek, days: List<Day>): Tile {
@@ -469,7 +490,26 @@ class TimetableExporter(context: Context) {
         paint.pathEffect = null; paint.style = Paint.Style.FILL
         var y = top + card.padding
         val horizontalPadding = if (agenda) DAY_CARD_PAD else CARD_PAD
-        card.lines.forEach { y = drawLine(canvas, paint, it, x + horizontalPadding, y + it.gapBefore, swatch.content) }
+        card.lines.forEach { line ->
+            y += line.gapBefore
+            val left = x + horizontalPadding
+            if (line.examBadge) {
+                paint.textSize = line.size
+                paint.typeface = BOLD_TYPEFACE
+                paint.color = 0xFFFFE1A3.toInt()
+                val badgeWidth = paint.measureText(line.text) + 20f
+                val corner = line.height / 2
+                canvas.drawRoundRect(left, y, left + badgeWidth, y + line.height, corner, corner, paint)
+                paint.color = 0x80B56900.toInt()
+                repeat(2) { row ->
+                    repeat(5) { column ->
+                        val cx = rect.right - horizontalPadding - 5f - column * 22f - row * 11f
+                        canvas.drawCircle(cx, y + corner + (row * 2 - 1) * 9f, 2.2f, paint)
+                    }
+                }
+                y = drawLine(canvas, paint, line, left + 10f, y, 0xFF472600.toInt())
+            } else y = drawLine(canvas, paint, line, left, y, swatch.content)
+        }
     }
 
     private fun shade(canvas: Canvas, rect: RectF, paint: Paint, hatch: Int) {
@@ -540,6 +580,7 @@ class TimetableExporter(context: Context) {
         val noClasses = t("无课程", "No classes", "無課程")
         val outsideSemester = t("学期外", "Outside semester", "學期外")
         val overlap = t("时间重叠", "Overlapping time", "時間重疊")
+        val exam = t("考试", "Exam", "考試")
         val periodLabel = t("节次", "Period", "節次")
         fun pendingCount(count: Int) = t("另有 $count 项待排课", "$count unscheduled class ${if (count == 1) "entry" else "entries"}", "另有 $count 項待排課")
         val location = t("地点： ", "Location: ", "地點： ")

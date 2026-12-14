@@ -1,4 +1,4 @@
-#if os(macOS) && !CRID_WIDGET
+#if os(macOS)
 import Darwin
 import Foundation
 
@@ -46,14 +46,25 @@ struct TimetableStorage {
         return TimetableStorage(directory: support.appending(path: "Crid Next", directoryHint: .isDirectory))
     }
 
-    /// The extension reads only the selected timetable, never the library or
-    /// exchange metadata. Both signed and standalone builds publish atomically.
-    func publishLocalWidgetSnapshot() throws -> Bool {
-        guard let snapshot = try WidgetSnapshot.url() else { return false }
-        return try publishSnapshot(to: snapshot)
+    static func loadActive() throws -> (timetable: SavedTimetable, holidays: HolidaySettings)? {
+        if let shared = try sharedStorage() {
+            let selection = try shared.loadSelection()
+            return selection.timetable.map { ($0, selection.index.holidays) }
+        }
+        guard let snapshot = localWidgetSnapshotURL else { return nil }
+        let data: Data
+        do { data = try Data(contentsOf: snapshot) }
+        catch where Self.isMissing(error) { return nil }
+        guard let active = try? JSONDecoder().decode(LocalWidgetSnapshot.self, from: data) else {
+            throw StorageError.invalidData
+        }
+        return (active.timetable, active.holidaySettings ?? HolidaySettings())
     }
 
-    func publishSnapshot(to snapshot: URL) throws -> Bool {
+    /// Standalone builds share only a compact snapshot when no App Group is configured.
+    /// The full library stays in the app's sandbox, and the widget can only read this file.
+    func publishLocalWidgetSnapshot(current: TimetableSelection) throws -> Bool {
+        guard let snapshot = Self.localWidgetSnapshotURL else { return false }
         do {
             return try withWriteLock {
                 let index = try loadIndex()
@@ -64,9 +75,18 @@ struct TimetableStorage {
                 }
                 let previous = try? Data(contentsOf: snapshot, options: .mappedIfSafe)
                 let previousState = previous.flatMap { try? JSONDecoder().decode(LocalWidgetRevision.self, from: $0) }
-                guard previousState?.revision != reference.revision ||
+                guard previousState?.supportsExams != true || previousState?.revision != reference.revision ||
                         previousState?.holidaySettings != index.holidaySettings else { return false }
-                guard let active = try selection(in: index).timetable else { throw StorageError.invalidData }
+                // The app already decoded or saved this revision. A different writer
+                // can change the selection before we acquire the file lock.
+                let active: SavedTimetable
+                if current.index.active == reference, let ready = current.timetable, ready.id == reference.id {
+                    active = ready
+                } else if let latest = try selection(in: index).timetable {
+                    active = latest
+                } else {
+                    throw StorageError.invalidData
+                }
                 try FileManager.default.createDirectory(at: snapshot.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true,
                                                         attributes: [.posixPermissions: 0o700])
@@ -81,12 +101,32 @@ struct TimetableStorage {
         }
     }
 
+    private static let localWidgetSnapshotURL: URL? = {
+        guard let relative = Bundle.main.object(forInfoDictionaryKey: "CridNextLocalWidgetSnapshot") as? String,
+              relative == "/Library/Application Support/Crid Next Widget/active.json" else { return nil }
+        // Foundation's home directory is the current sandbox. The app and its widget
+        // have different containers, but their home-relative entitlements refer to
+        // the same account. Resolve that account only for the standalone build.
+        var record = passwd()
+        var entry: UnsafeMutablePointer<passwd>?
+        var storage = [CChar](repeating: 0, count: max(16_384, sysconf(_SC_GETPW_R_SIZE_MAX)))
+        return storage.withUnsafeMutableBufferPointer { buffer in
+            guard let base = buffer.baseAddress,
+                  getpwuid_r(getuid(), &record, base, buffer.count, &entry) == 0,
+                  let home = entry?.pointee.pw_dir else { return nil }
+            return URL(fileURLWithFileSystemRepresentation: home, isDirectory: true, relativeTo: nil)
+                .appending(path: String(relative.dropFirst()), directoryHint: .notDirectory)
+        }
+    }()
+
     private struct LocalWidgetRevision: Decodable {
+        let supportsExams: Bool?
         let revision: UUID
         let holidaySettings: HolidaySettings?
     }
 
-    private struct LocalWidgetSnapshot: Encodable {
+    private struct LocalWidgetSnapshot: Codable {
+        var supportsExams: Bool? = true
         let revision: UUID
         let timetable: SavedTimetable
         let holidaySettings: HolidaySettings?
@@ -102,7 +142,7 @@ struct TimetableStorage {
                 details.note = ""
                 return details
             }
-            return Course(id: String(index), name: course.name, color: course.color, lessons: lessons)
+            return Course(id: String(index), name: course.name, color: course.color, lessons: lessons, isExam: course.isExam)
         }
         let plan = PlanPackage(name: timetable.plan.name, courses: courses)
         return SavedTimetable(id: timetable.id, plan: plan, term: timetable.term)
@@ -161,9 +201,10 @@ struct TimetableStorage {
     }
 
     func saveHolidays(_ settings: HolidaySettings) throws -> TimetableSelection {
-        try settings.validate()
-        return try withWriteLock {
+        try withWriteLock {
             var index = try loadIndex()
+            // A revised national notice can retire a date. Preserve the earlier edit but never apply it on a day off.
+            try settings.validate()
             index.holidaySettings = settings
             let updated = try selection(in: index)
             try writeIndex(index)
@@ -211,9 +252,23 @@ struct TimetableStorage {
     private func selection(in index: TimetableIndex) throws -> TimetableSelection {
         guard let reference = index.active else { return TimetableSelection(index: index, timetable: nil) }
         let data = try Data(contentsOf: revisionURL(reference))
-        guard let timetable = try? JSONDecoder().decode(SavedTimetable.self, from: data),
+        guard var timetable = try? JSONDecoder().decode(SavedTimetable.self, from: data),
               timetable.id == reference.id, timetable.plan.name == reference.name else {
             throw StorageError.invalidData
+        }
+        // Some pre-2.2 local plans used a labelled, fixed-date entry for each
+        // final. Only interpret the complete convention, never rewrite on open.
+        for i in timetable.plan.courses.indices {
+            let course = timetable.plan.courses[i]
+            let prefix = "考试 · "
+            guard !course.isExam, course.name.hasPrefix(prefix), course.name.count > prefix.count,
+                  !course.lessons.isEmpty, course.lessons.allSatisfy({
+                      $0.note.hasPrefix("期末考试 · 课程代码 ") && !$0.unscheduled && $0.date != nil &&
+                      $0.startTime != nil && $0.endTime != nil && $0.weeks.isEmpty &&
+                      $0.startPeriod == nil && $0.endPeriod == nil
+                  }) else { continue }
+            timetable.plan.courses[i].name = String(course.name.dropFirst(prefix.count))
+            timetable.plan.courses[i].isExam = true
         }
         return TimetableSelection(index: index, timetable: timetable)
     }

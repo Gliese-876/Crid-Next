@@ -1,3 +1,4 @@
+// Adapted from Fangyuanz06’s macOS paging work in Crid Next #3.
 import Foundation
 import QuartzCore
 

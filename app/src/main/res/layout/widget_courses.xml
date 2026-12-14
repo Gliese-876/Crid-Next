@@ -5,14 +5,11 @@
     android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:layout_gravity="center"
     android:orientation="vertical" android:padding="16dp" android:background="@drawable/widget_background">
-    <LinearLayout android:id="@+id/widget_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false" android:paddingBottom="4dp">
-        <TextView android:id="@+id/widget_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/platform_today" android:textSize="20sp" android:textStyle="bold" android:fontFamily="sans-serif-medium"
-            android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textColor="#1C1F27" />
-        <TextView android:id="@+id/widget_subtitle" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:textSize="12sp" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:paddingStart="8dp" android:gravity="end" android:textColor="#565E6E" />
-    </LinearLayout>
+    <include layout="@layout/widget_heading" />
+    <TextView android:id="@+id/widget_current" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="12sp" android:fontFamily="sans-serif-medium" android:paddingBottom="8dp" android:maxLines="1"
+        android:ellipsize="middle" android:includeFontPadding="false" android:importantForAccessibility="no"
+        android:visibility="gone" />
     <FrameLayout android:id="@+id/widget_body" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
         <FrameLayout android:id="@+id/widget_compact" android:layout_width="match_parent" android:layout_height="match_parent"
             android:visibility="gone" />

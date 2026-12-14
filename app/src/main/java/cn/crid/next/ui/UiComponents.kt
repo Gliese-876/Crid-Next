@@ -2,6 +2,7 @@ package cn.crid.next.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -11,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -18,7 +21,7 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun SectionTitle(title: String, subtitle: String = "", action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(alignByVisualCenter(Modifier.weight(1f))) {
-            VisualCenterText(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            VisualCenterText(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             if (subtitle.isNotBlank()) VisualCenterText(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         if (action != null) Box(alignByVisualCenter()) { action() }
@@ -43,12 +46,48 @@ internal fun ColorScheme.appOnSurface(role: AppSurfaceRole): Color = when (role)
     else -> onSurface
 }
 
+@Composable
+internal fun appCardShape(featured: Boolean = false) = when {
+    LocalLiquidGlassDark.current != null -> RoundedCornerShape(20.dp)
+    featured -> MaterialTheme.shapes.extraLarge
+    else -> MaterialTheme.shapes.largeIncreased
+}
+
+@Composable
+internal fun AppPrimaryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val target = modifier.heightIn(min = 48.dp)
+    if (LocalLiquidGlassDark.current == null) {
+        Button(onClick = hapticClick(onClick), shapes = ButtonDefaults.shapes(),
+            modifier = target, enabled = enabled, content = content)
+    } else {
+        val press = if (enabled) target.glassTouch(rememberGlassTouch()) else target
+        Button(onClick = glassAction(onClick), shape = CircleShape, modifier = press,
+            enabled = enabled, content = content)
+    }
+}
+
+@Composable
+internal fun PrimaryToolbarAction(glyph: String, onClick: () -> Unit, modifier: Modifier) {
+    if (LocalLiquidGlassDark.current == null) {
+        FilledIconButton(onClick = hapticClick(onClick), shapes = IconButtonDefaults.shapes(), modifier = modifier) {
+            AppGlyph(glyph, LocalContentColor.current)
+        }
+    } else {
+        PageToolbarButton(onClick = onClick, modifier = modifier) { AppGlyph(glyph) }
+    }
+}
+
 @Composable internal fun SoftCard(
     modifier: Modifier = Modifier,
     role: AppSurfaceRole = AppSurfaceRole.Supporting,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(modifier, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.appSurface(role),
+    Surface(modifier, shape = appCardShape(featured = role == AppSurfaceRole.Raised), color = MaterialTheme.colorScheme.appSurface(role),
         contentColor = MaterialTheme.colorScheme.appOnSurface(role)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
@@ -65,9 +104,12 @@ internal fun ColorScheme.appOnSurface(role: AppSurfaceRole): Color = when (role)
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             AppIllustration(illustration, Modifier.widthIn(max = 360.dp).fillMaxWidth().height(152.dp))
-            Text(title, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Text(title, modifier = Modifier.fillMaxWidth().semantics { heading() }, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
             Text(body, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (actionLabel.isNotEmpty()) FilledTonalButton(onClick = hapticClick(onAction), modifier = actionModifier) { VisualCenterText(actionLabel, modifier = Modifier.centerVisualText(), textAlign = TextAlign.Center) }
+            if (actionLabel.isNotEmpty()) AppPrimaryButton(onClick = onAction, modifier = actionModifier) {
+                VisualCenterText(actionLabel, modifier = Modifier.centerVisualText(), textAlign = TextAlign.Center)
+            }
         }
     }
 }

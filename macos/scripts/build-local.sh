@@ -1,16 +1,20 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# -gt 1 || ${1:-} == --help ]]; then
-    echo "Usage: $0 [output-directory]"
-    [[ $# -le 1 ]]
-    exit
+usage() { echo "Usage: $0 [--all-architectures] [output-directory]"; }
+all_architectures=false
+if [[ ${1:-} == --all-architectures ]]; then
+    all_architectures=true
+    shift
 fi
+if [[ ${1:-} == --help ]]; then usage; exit 0; fi
+if [[ $# -gt 1 || ${1:-} == -* ]]; then usage >&2; exit 2; fi
 
 project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 configuration="$project_dir/Configuration"
 output_dir="${1:-$project_dir/build/local}"
-snapshot_directory="$HOME/Library/Application Support/Crid Next Widget"
+# Sandbox exceptions are relative to the account running the downloaded app.
+snapshot_directory="/Library/Application Support/Crid Next Widget"
 snapshot_file="$snapshot_directory/active.json"
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd)"
@@ -23,11 +27,13 @@ setting() {
 
 minimum_os="$(setting MACOSX_DEPLOYMENT_TARGET)"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
-architecture="$(uname -m)"
-target="$architecture-apple-macos$minimum_os"
+host_arch="$(uname -m)"
+architectures=("$host_arch")
+if $all_architectures; then architectures=(arm64 x86_64); fi
 swift_options=(
     -sdk "$sdk"
-    -target "$target"
+    -file-prefix-map "$project_dir=macos"
+    -file-prefix-map "$staging=build"
     -module-cache-path "$output_dir/ModuleCache"
     -swift-version 6
     -parse-as-library
@@ -35,34 +41,42 @@ swift_options=(
     -Osize
     -Xlinker -dead_strip
 )
-if [[ "$architecture" == arm64 ]]; then
-    swift_options+=(-lto=llvm-thin)
-fi
 
 compile_target() {
-    local source_directory="$1" executable="$2" source
+    local source_directory="$1" executable="$2" source arch
     shift 2
     local sources=()
     local directories=("$source_directory" "$project_dir/Shared")
     if [[ "$source_directory" == "$project_dir/App" ]]; then
         directories+=("$project_dir/Import" "$project_dir/Paging")
+        # Some standalone toolchains ship the 27 SDK without SwiftUIMacros.
+        # Use SwiftUI's State property wrapper only for that local build.
+        local probe="$staging/StateProbe.swift"
+        printf '%s\n' 'import SwiftUI' 'struct Probe { @State var value = false }' > "$probe"
+        if ! xcrun --sdk macosx swiftc "${swift_options[@]}" -target "$host_arch-apple-macos$minimum_os" -typecheck "$probe" 2>"$staging/probe.log" &&
+           grep -q "plugin for module 'SwiftUIMacros' not found" "$staging/probe.log"; then
+            mkdir "$staging/App"
+            printf '%s\n' 'import SwiftUI' 'typealias LocalState<Value> = SwiftUI.State<Value>' > "$staging/App/LocalState.swift"
+            for source in "$source_directory"/*.swift; do
+                sed 's/@State /@LocalState /g' "$source" > "$staging/App/${source##*/}"
+            done
+            directories[0]="$staging/App"
+        fi
     fi
     while IFS= read -r -d '' source; do
         sources+=("$source")
     done < <(find "${directories[@]}" -type f -name '*.swift' -print0)
 
-    local options=("${swift_options[@]}" -module-name "${executable##*/}" "$@")
-    # On arm64, fold identical function entry and exit sequences during LTO.
-    # This LLVM option is toolchain-dependent. Keep the normal link available.
-    if [[ "$architecture" != arm64 ]] ||
-       ! xcrun --sdk macosx swiftc "${options[@]}" -Xlinker -mllvm -Xlinker -homogeneous-prolog-epilog \
-           "${sources[@]}" -o "$executable"; then
-        xcrun --sdk macosx swiftc "${options[@]}" "${sources[@]}" -o "$executable"
-    fi
-    # dyld uses chained fixups and the exports trie on our deployment targets.
-    # Drop the redundant nlist table before signing, keeping Swift metadata intact.
-    xcrun --sdk macosx strip -x -N "$executable"
-    xcrun --sdk macosx dyld_info -validate_only "$executable" >/dev/null
+    for arch in "${architectures[@]}"; do
+        local options=("${swift_options[@]}" -target "$arch-apple-macos$minimum_os" -module-name "$executable")
+        if [[ "$arch" == arm64 ]]; then options+=(-lto=llvm-thin); fi
+        if [[ "$arch" != arm64 ]] || ! xcrun --sdk macosx swiftc "${options[@]}" \
+            -Xlinker -mllvm -Xlinker -homogeneous-prolog-epilog "$@" "${sources[@]}" -o "$staging/$executable-$arch"; then
+            xcrun --sdk macosx swiftc "${options[@]}" "$@" "${sources[@]}" -o "$staging/$executable-$arch"
+        fi
+        xcrun --sdk macosx strip -x -N "$staging/$executable-$arch"
+        xcrun --sdk macosx dyld_info -validate_only "$staging/$executable-$arch" >/dev/null
+    done
 }
 
 copy_localizations() {
@@ -88,7 +102,7 @@ write_standalone_info() {
 
 sign_standalone_bundle() {
     local template="$1" bundle="$2" entitlements="$3" access="$4" path="$5"
-    local scope_key="com\\.apple\\.security\\.temporary-exception\\.files\\.absolute-path\\.$access"
+    local scope_key="com\\.apple\\.security\\.temporary-exception\\.files\\.home-relative-path\\.$access"
     cp "$template" "$entitlements"
     /usr/libexec/PlistBuddy -c 'Delete :com.apple.security.application-groups' "$entitlements"
     plutil -insert "$scope_key" -json '[]' "$entitlements"
@@ -96,28 +110,47 @@ sign_standalone_bundle() {
     codesign --force --sign - --options runtime --entitlements "$entitlements" "$bundle"
 }
 
-bundle_name="Crid Next.app"
-app="$staging/$bundle_name/Contents"
-widgets="$app/PlugIns/CridNextWidgets.appex/Contents"
-mkdir -p "$app/MacOS" "$app/Resources" "$widgets/MacOS" "$widgets/Resources"
+place_executable() {
+    local arch="$1" path="$2" name="${2##*/}"
+    if [[ "$arch" == universal ]]; then
+        xcrun lipo -create "$staging/$name-arm64" "$staging/$name-x86_64" -output "$path"
+    else
+        cp "$staging/$name-$arch" "$path"
+    fi
+    chmod 755 "$path"
+}
 
-compile_target "$project_dir/App" "$app/MacOS/CridNext"
-# WidgetKit uses the macOS app-extension entry point when chronod starts the service.
-compile_target "$project_dir/Widgets" "$widgets/MacOS/CridNextWidgets" \
-    -D CRID_WIDGET -application-extension -Xlinker -e -Xlinker _NSExtensionMain
-cp "$project_dir/../LICENSE" "$app/Resources/LICENSE"
-icon_file="$(plutil -extract CFBundleIconFile raw "$configuration/AppInfo.plist")"
-cp "$configuration/$icon_file" "$app/Resources/$icon_file"
-widget_icon="$(plutil -extract CFBundleIconFile raw "$configuration/WidgetsInfo.plist")"
-cp "$project_dir/Widgets/$widget_icon" "$widgets/Resources/$widget_icon"
-copy_localizations "$project_dir/App" "$app/Resources"
-copy_localizations "$project_dir/Widgets" "$widgets/Resources"
-write_standalone_info "$configuration/AppInfo.plist" "$app/Info.plist" CridNext cn.crid.next.macos
-write_standalone_info "$configuration/WidgetsInfo.plist" "$widgets/Info.plist" CridNextWidgets cn.crid.next.macos.widgets
-sign_standalone_bundle "$configuration/Widgets.entitlements" "${widgets%/Contents}" "$staging/widgets.entitlements" read-only "$snapshot_file"
-sign_standalone_bundle "$configuration/App.entitlements" "${app%/Contents}" "$staging/app.entitlements" read-write "$snapshot_directory/"
-codesign --verify --strict --deep "${app%/Contents}"
+assemble_bundle() {
+    local arch="$1" destination="$2" bundle_name="Crid Next.app"
+    local app="$staging/$arch/$bundle_name/Contents"
+    local widgets="$app/PlugIns/CridNextWidgets.appex/Contents"
+    mkdir -p "$app/MacOS" "$app/Resources" "$widgets/MacOS" "$widgets/Resources" "$destination"
+    place_executable "$arch" "$app/MacOS/CridNext"
+    place_executable "$arch" "$widgets/MacOS/CridNextWidgets"
+    cp "$project_dir/../LICENSE" "$app/Resources/LICENSE"
+    cp "$configuration/AppIcon.icns" "$app/Resources/AppIcon.icns"
+    copy_localizations "$project_dir/App" "$app/Resources"
+    copy_localizations "$project_dir/Widgets" "$widgets/Resources"
+    cp "$project_dir/Widgets/CridNextWidget.icns" "$widgets/Resources/CridNextWidget.icns"
+    write_standalone_info "$configuration/AppInfo.plist" "$app/Info.plist" CridNext cn.crid.next.macos
+    write_standalone_info "$configuration/WidgetsInfo.plist" "$widgets/Info.plist" CridNextWidgets cn.crid.next.macos.widgets
+    # A release checkout may have a restrictive umask. Normalize only staged bundle resources.
+    find "$app/Resources" "$widgets/Resources" -type d -exec chmod 755 {} +
+    find "$app/Resources" "$widgets/Resources" -type f -exec chmod 644 {} +
+    chmod 644 "$app/Info.plist" "$widgets/Info.plist"
+    sign_standalone_bundle "$configuration/Widgets.entitlements" "${widgets%/Contents}" "$staging/widgets.entitlements" read-only "$snapshot_file"
+    sign_standalone_bundle "$configuration/App.entitlements" "${app%/Contents}" "$staging/app.entitlements" read-write "$snapshot_directory/"
+    codesign --verify --all-architectures --strict --deep "${app%/Contents}"
+    rm -rf "$destination/$bundle_name"
+    mv "${app%/Contents}" "$destination/$bundle_name"
+    printf '%s\n' "$destination/$bundle_name"
+}
 
-rm -rf "$output_dir/$bundle_name"
-mv "${app%/Contents}" "$output_dir/$bundle_name"
-printf '%s\n' "$output_dir/$bundle_name"
+compile_target "$project_dir/App" CridNext
+compile_target "$project_dir/Widgets" CridNextWidgets \
+    -application-extension -Xlinker -e -Xlinker _NSExtensionMain
+if $all_architectures; then
+    for arch in arm64 x86_64 universal; do assemble_bundle "$arch" "$output_dir/$arch"; done
+else
+    assemble_bundle "$host_arch" "$output_dir"
+fi

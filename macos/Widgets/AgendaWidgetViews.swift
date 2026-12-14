@@ -6,7 +6,7 @@ struct TodayWidgetView: View {
     let now: Date
 
     var body: some View {
-        if let holiday = day.holiday {
+        if let holiday = day.holiday, day.classes.isEmpty {
             WidgetMessage(title: "Day Off", detail: LocalizedStringKey(holiday.name), symbol: "moon.zzz")
         } else if day.classCount == 0 {
             WidgetMessage(title: "Today's Classes", detail: "No classes scheduled today.", symbol: "calendar")
@@ -18,8 +18,9 @@ struct TodayWidgetView: View {
                         .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 5)
-                    if day.classes.contains(where: { $0.isInClass(at: now) }) {
-                        InClassBadge().widgetAccentable()
+                    if let active = day.activeClass(at: now) {
+                        WidgetBadge(title: active.isExam ? "In Progress" : "In Class")
+                            .fixedSize()
                     }
                     Text(day.date, format: .dateTime.month(.abbreviated).day())
                         .font(.caption)
@@ -32,14 +33,17 @@ struct TodayWidgetView: View {
                     let visible = day.visibleClasses(maximum: day.classCount > cells ? cells - 1 : cells, at: now)
                     let remaining = day.classCount - visible.count
                     let rowsPerColumn = (cells + 1) / 2
-                    let cellHeight = max(0, min(52, (proxy.size.height + spacing) / CGFloat(rowsPerColumn) - spacing))
+                    let columns = min(cells, 2)
+                    let maximumHeight: CGFloat = cells == 1 ? 96 : 54
+                    let cellHeight = max(0, min(maximumHeight, (proxy.size.height + spacing) / CGFloat(rowsPerColumn) - spacing))
                     HStack(alignment: .top, spacing: 6) {
-                        ForEach(0..<2) { column in
+                        ForEach(0..<columns, id: \.self) { column in
                             VStack(spacing: spacing) {
                                 ForEach(0..<rowsPerColumn, id: \.self) { row in
                                     let index = column * rowsPerColumn + row
                                     if visible.indices.contains(index) {
-                                        classCard(visible[index], roomy: cellHeight >= 39).frame(height: cellHeight)
+                                        classCard(visible[index], expanded: cells == 1 && cellHeight >= 72)
+                                            .frame(height: cellHeight)
                                     } else if index == visible.count, remaining > 0 {
                                         Text("\(remaining) more")
                                             .font(.caption.weight(.medium))
@@ -58,24 +62,24 @@ struct TodayWidgetView: View {
         }
     }
 
-    private func classCard(_ lesson: WidgetClass, roomy: Bool) -> some View {
-        let active = lesson.isInClass(at: now)
-        return WidgetCourseCard(lesson: lesson, isInClass: active) {
-            VStack(alignment: .leading, spacing: roomy ? 3 : 1) {
+    private func classCard(_ lesson: WidgetClass, expanded: Bool) -> some View {
+        let ongoing = lesson.isInClass(at: now)
+        return WidgetCourseCard(lesson: lesson, isInClass: ongoing, inset: expanded ? 10 : 5) {
+            VStack(alignment: .leading, spacing: expanded ? 4 : 1) {
                 Text(verbatim: lesson.name)
-                    .font(.system(size: roomy ? 12 : 11, weight: active ? .bold : .semibold))
-                    .lineLimit(1)
+                    .font(.system(size: expanded ? 18 : 11, weight: ongoing ? .bold : .semibold))
+                    .lineLimit(expanded ? 2 : 1)
                 HStack(spacing: 4) {
                     Text(verbatim: lesson.timeRange)
-                        .font(.system(size: roomy ? 10 : 9).monospacedDigit())
+                        .monospacedDigit()
                         .fixedSize()
                     if !lesson.location.isEmpty {
                         Text(verbatim: lesson.location)
-                            .font(.system(size: roomy ? 10 : 9))
                             .lineLimit(1)
                     }
                 }
-                .foregroundStyle(active ? Color.primary : Color.secondary)
+                .font(.system(size: expanded ? 13 : 9))
+                .foregroundStyle(ongoing ? Color.primary : .secondary)
             }
         }
     }
@@ -89,11 +93,17 @@ struct NextClassWidgetView: View {
     var body: some View {
         if let lesson = state.lesson {
             VStack(alignment: .leading, spacing: 4) {
-                Group {
-                    if state.isInClass {
-                        InClassBadge().widgetAccentable()
+                Label {
+                    if lesson.isExam {
+                        Text(state.isInClass ? LocalizedStringKey("In Progress") : "Up Next")
                     } else {
-                        Label("Next Class", systemImage: "arrow.right.circle.fill")
+                        Text(state.isInClass ? LocalizedStringKey("In Class") : "Next Class")
+                    }
+                } icon: {
+                    if lesson.isExam || lesson.isMakeup {
+                        WidgetEventBadge(exam: lesson.isExam)
+                    } else {
+                        Image(systemName: state.isInClass ? "book.fill" : "arrow.right.circle.fill")
                             .widgetAccentable()
                     }
                 }
@@ -104,7 +114,7 @@ struct NextClassWidgetView: View {
                 Spacer(minLength: 1)
 
                 Text(verbatim: lesson.name)
-                    .font(.system(size: family == .systemSmall ? 18 : 23, weight: state.isInClass ? .bold : .semibold))
+                    .font(.system(size: family == .systemSmall ? 18 : 23, weight: .semibold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
                     .privacySensitive()
@@ -113,10 +123,13 @@ struct NextClassWidgetView: View {
 
                 details(for: lesson)
                     .font(.caption)
-                    .foregroundStyle(state.isInClass ? Color.primary : Color.secondary)
+                    .foregroundStyle(.secondary)
                     .privacySensitive()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(alignment: .topTrailing) {
+                if lesson.isExam { WidgetExamDots().frame(width: 55, height: 36) }
+            }
         } else {
             WidgetMessage(title: "Next Class", detail: "No upcoming classes.", symbol: "calendar")
         }

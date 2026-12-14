@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
-	<string>CridNextBlue.icns</string>
+	<string>AppIcon.icns</string>
 	<key>CFBundleIdentifier</key>
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
@@ -37,9 +37,9 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>CridNextAppGroup</key>
 	<string>$(CRID_APP_GROUP)</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Crid Next reads days off and workdays from your selected calendar. It only adds or removes course reminders when you confirm.</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>Crid Next reads holidays and make-up workdays from the calendar you select. It adds or removes Crid Next course reminders only when you choose to do so.</string>
 </dict>
 </plist>

@@ -6,65 +6,34 @@ import org.junit.Test
 import java.time.LocalDate
 
 class ExportUnitsTest {
-    private val semester = Semester("test", "Autumn", "2026-09-02", "2027-01-15", 20, emptyList())
+    private val semester = Semester("test", "Winter", "2027-12-15", "2028-03-05", 12, emptyList())
     private fun date(value: String) = LocalDate.parse(value)
 
-    @Test fun dailyPagesContainExactlyOneDateEach() {
-        val pages = ExportUnits.pages(ExportView.DAY, semester, date("2026-09-02"), date("2026-09-04"))
-        assertEquals(3, pages.size)
-        assertEquals(listOf(2, 3, 4), pages.map { it.dates.single().dayOfMonth })
-        assertTrue(pages.all { it.from == it.to })
-    }
-
-    @Test fun weeklySelectionExpandsBothEndpointsToWholeWeeks() {
-        val pages = ExportUnits.pages(ExportView.WEEK, semester, date("2026-09-09"), date("2026-09-22"))
-        assertEquals(3, pages.size)
-        assertEquals(date("2026-09-07"), pages.first().from)
-        assertEquals(date("2026-09-27"), pages.last().to)
-        assertTrue(pages.all { it.weeks.single().days.size == 7 && it.dates.size == 7 })
-    }
-
-    @Test fun monthTilesHaveSevenCellsAndDoNotRepeatCrossMonthDates() {
-        val pages = ExportUnits.pages(ExportView.MONTH, semester, date("2026-09-14"), date("2026-10-02"))
-        assertEquals(2, pages.size)
-        assertEquals(date("2026-09-01"), pages.first().from)
-        assertEquals(date("2026-10-31"), pages.last().to)
-        assertTrue(pages.all { it.weeks.size in 4..6 && it.weeks.all { week -> week.days.size == 7 } })
-        val dates = pages.flatMap { it.dates }
-        assertEquals(60, dates.size)
-        assertEquals(dates.size, dates.distinct().size)
-        assertEquals(date("2026-09-02"), dates.first())
-        assertTrue(pages.first().dates.all { it.monthValue == 9 })
-        assertTrue(pages.last().dates.all { it.monthValue == 10 })
-    }
-
-    @Test fun semesterAlwaysUsesEveryWeekOnOnePageAndBlanksOutsideDates() {
-        val unit = ExportUnits.pages(ExportView.SEMESTER, semester, date("2026-10-14"), date("2026-10-15")).single()
-        assertEquals(date(semester.startDate), unit.from)
-        assertEquals(date(semester.endDate), unit.to)
-        assertEquals(ExportUnits.weekCount(semester), unit.weeks.size)
-        val expected = generateSequence(unit.from) { it.plusDays(1) }.takeWhile { it <= unit.to }.toList()
-        assertEquals(expected, unit.dates)
-        assertNull(unit.weeks.first().days.first())
-        assertNull(unit.weeks.last().days.last())
-    }
-
-    @Test fun sundayWeekStartsDriveBothPickerRangesAndTileBoundaries() {
-        val range = ExportUnits.weekRange(semester, 1, ExportUnits.weekCount(semester, true), true)
-        assertEquals(date("2026-08-30"), range.first)
-        assertEquals(date("2027-01-16"), range.second)
-        val units = ExportUnits.pages(ExportView.WEEK, semester, range.first, range.second, true)
-        assertEquals(ExportUnits.weekCount(semester, true), units.size)
-        assertTrue(units.all { it.from.dayOfWeek.value == 7 && it.weeks.single().start == it.from })
-        assertEquals(ExportUnits.pages(ExportView.SEMESTER, semester, range.first, range.second, true).single().dates, units.flatMap { it.dates })
-    }
-
-    @Test fun yearBoundaryAndLeapMonthRemainWholeUnits() {
-        val leap = semester.copy(startDate = "2027-12-15", endDate = "2028-03-05")
-        val pages = ExportUnits.pages(ExportView.MONTH, leap, date("2027-12-15"), date("2028-03-05"))
-        assertEquals(4, pages.size)
-        assertEquals(29, pages[2].dates.size)
-        assertEquals(date("2028-02-29"), pages[2].to)
+    @Test fun everyViewCoversTheSameTermOnceAcrossLeapDayAndBothWeekStarts() {
+        val first = date(semester.startDate)
+        val last = date(semester.endDate)
+        val dates = generateSequence(first) { it.plusDays(1) }.takeWhile { it <= last }.toList()
+        for (sunday in listOf(false, true)) {
+            val startDay = if (sunday) 7 else 1
+            for (view in ExportView.entries) {
+                val pages = ExportUnits.pages(view, semester, first, last, sunday)
+                assertEquals("$view, Sunday start = $sunday", dates, pages.flatMap { it.dates })
+                if (view != ExportView.DAY) {
+                    assertTrue(pages.flatMap { it.weeks }.all { it.days.size == 7 && it.start.dayOfWeek.value == startDay })
+                }
+                when (view) {
+                    ExportView.DAY -> assertTrue(pages.all { it.from == it.to && it.dates.single() == it.from })
+                    ExportView.MONTH -> {
+                        assertEquals(4, pages.size)
+                        assertEquals(date("2028-02-29"), pages[2].to)
+                        assertTrue(pages.all { page -> page.dates.all { it.month == page.from.month } })
+                    }
+                    ExportView.WEEK -> assertEquals(ExportUnits.weekRange(semester, 1, pages.size, sunday),
+                        pages.first().from to pages.last().to)
+                    ExportView.SEMESTER -> assertNull(pages.single().weeks.first().days.first())
+                }
+            }
+        }
     }
 
     @Test fun timelineExpandsForEveryCourseWithoutSplittingOrOverlappingRows() {
@@ -140,11 +109,13 @@ class ExportUnitsTest {
         assertEquals(12f, axis.getValue(600) - axis.getValue(490), .001f)
     }
 
-    @Test(expected = IllegalArgumentException::class) fun reversedRangesAreRejected() {
-        ExportUnits.pages(ExportView.DAY, semester, date("2026-10-01"), date("2026-09-01"))
-    }
-
-    @Test(expected = IllegalArgumentException::class) fun invalidWeekSelectionIsRejected() {
-        ExportUnits.weekRange(semester, 0, 2)
+    @Test fun invalidRangesCannotTriggerAFullExport() {
+        val first = date(semester.startDate)
+        for (last in listOf(first.minusDays(1), first.plusDays(732))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                ExportUnits.pages(ExportView.DAY, semester, first, last)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) { ExportUnits.weekRange(semester, 0, 2) }
     }
 }

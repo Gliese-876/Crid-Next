@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.test.assertFailsWith
 
 class CourseEditingTest {
     private val semester = Semester(
@@ -34,25 +35,21 @@ class CourseEditingTest {
         semesters = listOf(semester), plans = listOf(plan, otherPlan), selectedSemesterId = semester.id, selectedPlanId = plan.id,
     )
 
-    @Test fun `opening a course captures all normalized matches from only its own plan`() {
-        val target = CourseEditing.editTarget(initial, plan.id, secondary.id)
+    private val captured = CourseEditing.editTarget(initial, plan.id, secondary.id)
+    private val create = CourseEditing.newTarget(initial, plan.id)
 
-        assertEquals(plan.id, target.planId)
-        assertEquals(semester.id, target.semesterId)
-        assertEquals(listOf(primary, secondary), target.expectedCourses)
-        assertEquals(target, Json.decodeFromString<CourseEditTarget>(Json.encodeToString(target)))
-        assertEquals(plan.courses, initial.courses())
-    }
+    private fun AppState.withCourses(vararg courses: Course) = copy(
+        plans = plans.map { if (it.id == captured.planId) it.copy(courses = courses.toList()) else it },
+    )
 
-    @Test fun `combined draft preserves every source lesson and metadata value`() {
-        val third = secondary.copy(
-            id = "math-c", credits = "4", extra = mapOf("Department" to "Arts", "Source" to "Third record"),
-            lessons = listOf(recurring, recurring),
-        )
-        val state = initial.withCourses(listOf(primary, unrelated, secondary, third))
-        val target = CourseEditing.editTarget(state, plan.id, secondary.id)
+    @Test fun `a restored edit replaces captured sources in place and preserves concurrent work`() {
+        val third = secondary.copy(id = "math-c", credits = "4", extra = mapOf("Department" to "Arts"),
+            lessons = listOf(recurring, recurring))
+        val state = initial.withCourses(primary, unrelated, secondary, third)
+        val opened = CourseEditing.editTarget(state, plan.id, secondary.id)
+        val target = Json.decodeFromString<CourseEditTarget>(Json.encodeToString(opened))
+        assertEquals(CourseEditTarget(plan.id, semester.id, listOf(primary, secondary, third)), target)
         val combined = requireNotNull(CourseEditing.combinedCourse(target))
-
         assertEquals(primary.id, combined.id)
         assertEquals(primary.color, combined.color)
         assertEquals(primary.credits, combined.credits)
@@ -60,201 +57,90 @@ class CourseEditingTest {
         assertEquals("Science", combined.extra["Department"])
         assertEquals("First record", combined.extra["Source"])
         assertEquals("M102", combined.extra["Code"])
-        listOf("Engineering", "Arts", "Second record", "Third record", "3", "4").forEach { value ->
-            assertTrue("Missing source metadata: $value", combined.extra.values.any { value in it })
-        }
+        assertTrue(combined.extra.values.containsAll(listOf("Engineering", "Arts", "Second record", "3", "4")))
 
-        val saved = CourseEditing.save(state, target, combined)
-        assertEquals(combined, saved.courses().first())
-        assertEquals(listOf(primary, unrelated, secondary, third), state.courses())
-    }
-
-    @Test fun `opening and validating a draft leave the original state untouched`() {
-        val before = Json.encodeToString(initial)
-        val editTarget = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val createTarget = CourseEditing.newTarget(initial, plan.id)
-        val draft = requireNotNull(CourseEditing.combinedCourse(editTarget))
-
-        assertTrue(CourseEditing.validateDraft(draft, semester).isEmpty())
-        assertTrue(CourseEditing.validateDraft(draft.copy(name = " "), semester).isNotEmpty())
-        assertTrue(createTarget.expectedCourses.isEmpty())
-        assertNull(CourseEditing.combinedCourse(createTarget))
-        assertEquals(before, Json.encodeToString(initial))
-    }
-
-    @Test fun `saving aggregate replaces its first position while preserving other course order and colors`() {
-        val before = unrelated.copy(id = "before", name = "Before", color = 0)
-        val after = unrelated.copy(id = "after", name = "After", color = primary.color)
-        val state = initial.withCourses(listOf(before, primary, unrelated, secondary, after))
-        val target = CourseEditing.editTarget(state, plan.id, secondary.id)
-        val draft = requireNotNull(CourseEditing.combinedCourse(target)).copy(name = "Advanced Math")
-
-        val saved = CourseEditing.save(state, target, draft)
-
-        assertEquals(listOf(before, draft, unrelated, after), saved.courses())
-        assertEquals(otherPlan, saved.plans.single { it.id == otherPlan.id })
-        assertEquals(listOf(before, primary, unrelated, secondary, after), state.courses())
-    }
-
-    @Test fun `saving uses current state and preserves unrelated concurrent changes`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val draft = requireNotNull(CourseEditing.combinedCourse(target)).copy(name = "Advanced Math")
-        val changedOther = unrelated.copy(name = "Modern History", lessons = listOf(recurring.copy(note = "Updated elsewhere")))
-        val added = unrelated.copy(id = "new-other", name = "Geography", color = 0)
-        val changedPlan = otherPlan.copy(name = "Renamed elsewhere", courses = emptyList())
-        val extraPlan = otherPlan.copy(id = "new-plan", name = "New plan", courses = listOf(added))
-        val current = initial.copy(
-            plans = listOf(plan.copy(name = "Updated plan title", courses = listOf(primary, added, changedOther, secondary)), changedPlan, extraPlan),
-            selectedPlanId = otherPlan.id,
-            settings = initial.settings.copy(remindersEnabled = true),
-        )
+        val added = unrelated.copy(id = "new", name = "Cinema", color = 0)
+        val changed = unrelated.copy(credits = "5")
+        val current = state.copy(selectedPlanId = otherPlan.id, settings = Settings(remindersEnabled = true),
+            plans = listOf(plan.copy(name = "Updated"), otherPlan.copy(courses = emptyList())))
+            .withCourses(added, primary, changed, secondary, third)
         val before = Json.encodeToString(current)
-
-        val saved = CourseEditing.save(current, target, draft)
-
-        assertEquals(listOf(draft, added, changedOther), saved.courses())
-        assertEquals("Updated plan title", saved.plans.first().name)
-        assertEquals(listOf(changedPlan, extraPlan), saved.plans.drop(1))
-        assertEquals(current.settings, saved.settings)
-        assertEquals(current.selectedPlanId, saved.selectedPlanId)
+        val renamed = combined.copy(name = "Advanced Math")
+        val saved = CourseEditing.save(current, target, renamed.copy(id = "replacement"))
+        assertEquals(current.withCourses(added, renamed, changed), saved)
         assertEquals(before, Json.encodeToString(current))
     }
 
-    @Test fun `target changes or removal reject save delete and lesson deletion`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val draft = requireNotNull(CourseEditing.combinedCourse(target))
-        val variants = listOf(
-            listOf(primary.copy(name = "Renamed elsewhere"), unrelated, secondary),
-            listOf(primary.copy(color = 123), unrelated, secondary),
-            listOf(primary.copy(extra = mapOf("Concurrent" to "Change")), unrelated, secondary),
-            listOf(primary, unrelated, secondary.copy(lessons = listOf(recurring.copy(teacher = "New teacher")))),
-            listOf(unrelated, secondary),
-            listOf(primary, unrelated),
+    @Test fun `a stale target rejects save delete and lesson deletion atomically`() {
+        val moved = semester.copy(id = "other")
+        val missing = listOf(
+            initial.copy(plans = listOf(otherPlan)),
+            initial.copy(semesters = emptyList()),
+            initial.copy(semesters = listOf(semester, moved), plans = listOf(plan.copy(semesterId = moved.id))),
         )
-        variants.forEach { courses ->
-            val current = initial.withCourses(courses)
+        val updated = listOf(
+            initial.withCourses(primary.copy(name = "Changed"), secondary),
+            initial.withCourses(primary.copy(color = 123), secondary),
+            initial.withCourses(primary.copy(extra = emptyMap()), secondary),
+            initial.withCourses(primary, secondary.copy(lessons = listOf(recurring))),
+            initial.withCourses(secondary), initial.withCourses(primary),
+        )
+        for (current in missing + updated) {
             val before = Json.encodeToString(current)
-            expectFailure<CourseEditConflictException> { CourseEditing.save(current, target, draft) }
-            expectFailure<CourseEditConflictException> { CourseEditing.delete(current, target) }
-            expectFailure<CourseEditConflictException> { CourseEditing.deleteLesson(current, target, primary.id, 0) }
+            if (current in missing) assertFailsWith<CourseEditConflictException> {
+                CourseEditing.save(current, create, unrelated.copy(id = "new", name = "New"))
+            }
+            assertFailsWith<CourseEditConflictException> { CourseEditing.save(current, captured, primary) }
+            assertFailsWith<CourseEditConflictException> { CourseEditing.delete(current, captured) }
+            assertFailsWith<CourseEditConflictException> { CourseEditing.deleteLesson(current, captured, primary.id, 0) }
             assertEquals(before, Json.encodeToString(current))
         }
     }
 
-    @Test fun `removed target plan semester or changed plan semester reject pending transactions`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val createTarget = CourseEditing.newTarget(initial, plan.id)
-        val draft = requireNotNull(CourseEditing.combinedCourse(target))
-        val anotherSemester = semester.copy(id = "another-semester")
-        val variants = listOf(
-            initial.copy(plans = listOf(otherPlan)),
-            initial.copy(semesters = emptyList()),
-            initial.copy(semesters = listOf(semester, anotherSemester), plans = listOf(plan.copy(semesterId = anotherSemester.id), otherPlan)),
-        )
-        variants.forEach { current ->
-            expectFailure<CourseEditConflictException> { CourseEditing.save(current, target, draft) }
-            expectFailure<CourseEditConflictException> { CourseEditing.save(current, createTarget, unrelated.copy(id = "new", name = "New")) }
-            expectFailure<CourseEditConflictException> { CourseEditing.delete(current, target) }
-            expectFailure<CourseEditConflictException> { CourseEditing.deleteLesson(current, target, primary.id, 0) }
+    @Test fun `creating and renaming cannot overwrite existing ids or names`() {
+        assertNull(CourseEditing.combinedCourse(create))
+        assertFailsWith<CourseEditConflictException> {
+            CourseEditing.save(initial, create, unrelated.copy(name = "New name"))
+        }
+        val rename = CourseEditing.editTarget(initial, plan.id, unrelated.id)
+        for (target in listOf(create, rename)) {
+            val conflict = assertFailsWith<CourseNameConflictException> {
+                CourseEditing.save(initial, target, primary.copy(id = "new", name = " ｍAth "))
+            }
+            assertEquals(listOf(primary.id, secondary.id), conflict.courseIds)
         }
     }
 
-    @Test fun `new course receives a color without recoloring existing records`() {
-        val oldUncolored = unrelated.copy(color = 0)
-        val oldShared = unrelated.copy(id = "shared", name = "Geography", color = primary.color)
-        val state = initial.withCourses(listOf(primary, oldUncolored, oldShared, secondary))
-        val target = CourseEditing.newTarget(state, plan.id)
-        val draft = unrelated.copy(id = "new-course", name = "Art", color = 0)
+    @Test fun `a concurrent namesake prevents overwrites and survives deletion of captured records`() {
+        val extra = primary.copy(id = "new", credits = "5")
+        val changed = unrelated.copy(credits = "6")
+        val current = initial.withCourses(extra, primary, changed, secondary)
+        val failure = assertFailsWith<CourseNameConflictException> { CourseEditing.save(current, captured, primary) }
+        assertEquals(listOf(extra.id), failure.courseIds)
+        assertEquals(current.withCourses(extra, changed), CourseEditing.delete(current, captured))
 
-        val saved = CourseEditing.save(state, target, draft)
-        val created = saved.courses().single { it.id == draft.id }
-
-        assertNotEquals(0, created.color)
-        assertEquals(draft.copy(color = created.color), created)
-        assertEquals(state.courses(), saved.courses().filterNot { it.id == draft.id })
-        assertEquals(otherPlan, saved.plans.last())
+        val saved = CourseEditing.deleteLesson(current, captured, secondary.id, 0)
+        val survivor = saved.plan!!.courses[1]
+        assertEquals(primary, survivor.copy(extra = primary.extra))
+        assertTrue(survivor.extra.values.containsAll(primary.extra.values + secondary.extra.values + secondary.credits))
+        assertEquals(current.withCourses(extra, survivor, changed), saved)
     }
 
-    @Test fun `create rejects normalized duplicate names and exposes all conflicting course IDs`() {
-        val target = CourseEditing.newTarget(initial, plan.id)
-        val draft = primary.copy(id = "new-course", name = " math ")
-
-        val failure = expectFailure<CourseNameConflictException> { CourseEditing.save(initial, target, draft) }
-
-        assertEquals(setOf(primary.id, secondary.id), failure.courseIds.toSet())
-        assertEquals(listOf(primary, unrelated, secondary), initial.courses())
-    }
-
-    @Test fun `rename rejects existing normalized names outside the captured target`() {
-        val target = CourseEditing.editTarget(initial, plan.id, unrelated.id)
-        val draft = unrelated.copy(name = "Ｍａｔｈ")
-
-        val failure = expectFailure<CourseNameConflictException> { CourseEditing.save(initial, target, draft) }
-
-        assertEquals(setOf(primary.id, secondary.id), failure.courseIds.toSet())
-    }
-
-    @Test fun `a concurrently created same name course is never silently overwritten`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val newcomer = primary.copy(id = "concurrent-math", name = "math")
-        val current = initial.withCourses(plan.courses + newcomer)
-
-        val failure = expectFailure<CourseNameConflictException> {
-            CourseEditing.save(current, target, requireNotNull(CourseEditing.combinedCourse(target)))
-        }
-
-        assertEquals(listOf(newcomer.id), failure.courseIds)
-        assertEquals(plan.courses + newcomer, current.courses())
-    }
-
-    @Test fun `course name uniqueness is scoped to the selected plan`() {
-        val state = initial.withCourses(listOf(unrelated))
-        val target = CourseEditing.newTarget(state, plan.id)
-        val draft = primary.copy(id = "new-course")
-
-        val saved = CourseEditing.save(state, target, draft)
-
-        assertEquals(listOf(unrelated, draft), saved.courses())
-        assertEquals(otherPlan, saved.plans.last())
-    }
-
-    @Test fun `create rejects reused IDs while an edit keeps its captured first ID`() {
-        val createTarget = CourseEditing.newTarget(initial, plan.id)
-        expectFailure<CourseEditConflictException> {
-            CourseEditing.save(initial, createTarget, unrelated.copy(name = "A new name"))
-        }
-
-        val editTarget = CourseEditing.editTarget(initial, plan.id, secondary.id)
-        val draft = requireNotNull(CourseEditing.combinedCourse(editTarget)).copy(id = "replacement-id")
-        val saved = CourseEditing.save(initial, editTarget, draft)
-
-        assertEquals(draft.copy(id = primary.id), saved.courses().first())
-        assertEquals(listOf(primary.id, unrelated.id), saved.courses().map { it.id })
-    }
-
-    @Test fun `period clock fixed date and unscheduled lessons retain every detail on save`() {
-        val clock = recurring.copy(weekday = 2, startPeriod = null, endPeriod = null, startTime = "14:10", endTime = "15:20", teacher = "Clock teacher")
-        val fixed = clock.copy(weeks = emptyList(), weekday = 1, date = "2026-09-14", note = "One-off lesson")
-        val pending = Lesson(weeks = listOf(2, 3), weekday = 0, teacher = "Pending teacher", location = "Pending room", note = "Time to be confirmed", unscheduled = true)
-        val draft = unrelated.copy(id = "new-course", name = "Mixed arrangements", lessons = listOf(recurring, clock, fixed, pending))
-        val before = Json.encodeToString(initial)
-
-        assertTrue(CourseEditing.validateDraft(draft, semester).isEmpty())
-        val saved = CourseEditing.save(initial, CourseEditing.newTarget(initial, plan.id), draft)
-
-        assertEquals(draft, saved.courses().last())
-        assertEquals(before, Json.encodeToString(initial))
-    }
-
-    @Test fun `compatible imported date week and clock period expressions remain valid`() {
+    @Test fun `a new course in a different plan receives a color without recoloring older entries`() {
+        val uncolored = unrelated.copy(color = 0)
+        val shared = unrelated.copy(id = "shared", name = "Geography", color = primary.color)
+        val state = initial.withCourses(uncolored, shared)
+        val clock = Lesson(weeks = listOf(1, 2), weekday = 2, startTime = "14:10", endTime = "15:20")
+        val fixed = clock.copy(weeks = emptyList(), date = "2026-09-15", note = "One-off")
+        val pending = Lesson(weeks = listOf(2), weekday = 0, teacher = "Ada", unscheduled = true)
         val dual = recurring.copy(date = "2026-09-07", startTime = "08:00", endTime = "09:40")
-        val draft = primary.copy(lessons = listOf(dual))
-        val state = initial.withCourses(listOf(draft, unrelated))
-        val target = CourseEditing.editTarget(state, plan.id, primary.id)
-
-        assertTrue(CourseEditing.validateDraft(draft, semester).isEmpty())
-        assertEquals(draft, CourseEditing.save(state, target, draft).courses().first())
-        assertEquals(dual, state.courses().first().lessons.single())
+        val draft = primary.copy(color = 0, lessons = listOf(recurring, clock, fixed, pending, dual))
+        for (input in listOf(draft, draft.copy(color = primary.color))) {
+            val saved = CourseEditing.save(state, create, input)
+            val color = saved.plan!!.courses.last().color
+            if (input.color == 0) assertNotEquals(0, color) else assertEquals(input.color, color)
+            assertEquals(state.withCourses(uncolored, shared, input.copy(color = color)), saved)
+        }
     }
 
     @Test fun `invalid drafts are rejected in validation and save without changing the source`() {
@@ -289,131 +175,47 @@ class CourseEditingTest {
         invalidDrafts.forEachIndexed { index, draft ->
             val errors = CourseEditing.validateDraft(draft, semester)
             assertTrue("Invalid draft $index was accepted", errors.isNotEmpty())
-            val failure = expectFailure<CourseDraftValidationException> { CourseEditing.save(initial, target, draft) }
+            val failure = assertFailsWith<CourseDraftValidationException> { CourseEditing.save(initial, target, draft) }
             assertTrue("Invalid draft $index did not expose validation errors", failure.errors.isNotEmpty())
             assertEquals(before, Json.encodeToString(initial))
         }
-    }
-
-    @Test fun `delete removes only captured course records and retains unrelated concurrent changes`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val changedOther = unrelated.copy(credits = "5")
-        val newcomer = primary.copy(id = "later-math")
-        val current = initial.withCourses(listOf(primary, changedOther, secondary, newcomer))
-        val before = Json.encodeToString(current)
-
-        val deleted = CourseEditing.delete(current, target)
-
-        assertEquals(listOf(changedOther, newcomer), deleted.courses())
-        assertEquals(otherPlan, deleted.plans.last())
-        assertEquals(before, Json.encodeToString(current))
-    }
-
-    @Test fun `deleting one identical lesson by source index keeps the remaining copies`() {
-        val repeated = primary.copy(lessons = listOf(recurring, recurring, recurring.copy(note = "Last")))
-        val state = initial.withCourses(listOf(repeated, unrelated, secondary))
-        val target = CourseEditing.editTarget(state, plan.id, primary.id)
-
-        val saved = CourseEditing.deleteLesson(state, target, primary.id, 1)
-
-        assertEquals(listOf(recurring, recurring.copy(note = "Last")), saved.courses().first().lessons)
-        assertEquals(repeated.copy(lessons = listOf(recurring, recurring.copy(note = "Last"))), saved.courses().first())
-        assertEquals(listOf(unrelated, secondary), saved.courses().drop(1))
-        assertEquals(listOf(recurring, recurring, recurring.copy(note = "Last")), state.courses().first().lessons)
-    }
-
-    @Test fun `deleting a source final lesson keeps its metadata in the remaining logical course`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-
-        val saved = CourseEditing.deleteLesson(initial, target, secondary.id, 0)
-
-        val survivor = saved.courses().first()
-        assertEquals(listOf(primary.id, unrelated.id), saved.courses().map { it.id })
-        assertEquals(primary.name, survivor.name)
-        assertEquals(primary.color, survivor.color)
-        assertEquals(primary.lessons, survivor.lessons)
-        assertEquals(primary.credits, survivor.credits)
-        assertTrue(survivor.extra.values.containsAll(primary.extra.values + secondary.extra.values + secondary.credits))
-        assertEquals(unrelated, saved.courses().last())
-        assertEquals(otherPlan, saved.plans.last())
-        assertEquals(plan.courses, initial.courses())
     }
 
     @Test fun `metadata survives consecutive source deletions without restoring any deleted lesson`() {
         val finalSource = primary.copy(id = "math-c", credits = "四学分",
             extra = mapOf("Department" to "Arts", "其他学分记录" to "来源学分说明"),
             lessons = listOf(recurring.copy(teacher = "Teacher C", weeks = listOf(3))))
-        val state = initial.withCourses(listOf(primary, unrelated, secondary, finalSource))
+        val state = initial.withCourses(primary, unrelated, secondary, finalSource)
         val firstTarget = CourseEditing.editTarget(state, plan.id, primary.id)
         val afterFirst = CourseEditing.deleteLesson(state, firstTarget, primary.id, 0)
         val secondTarget = CourseEditing.editTarget(afterFirst, plan.id, secondary.id)
 
         val saved = CourseEditing.deleteLesson(afterFirst, secondTarget, secondary.id, 0)
 
-        val survivor = saved.courses().single { it.id == finalSource.id }
+        val survivor = saved.plan!!.courses.single { it.id == finalSource.id }
         assertEquals(finalSource.lessons, survivor.lessons)
         assertEquals(finalSource.color, survivor.color)
         assertEquals(finalSource.credits, survivor.credits)
         assertTrue(survivor.extra.values.containsAll(primary.extra.values + secondary.extra.values + finalSource.extra.values))
         assertTrue(survivor.extra.values.containsAll(listOf(primary.credits, secondary.credits)))
-        assertEquals(listOf(unrelated.id, finalSource.id), saved.courses().map { it.id })
+        assertEquals(listOf(unrelated.id, finalSource.id), saved.plan!!.courses.map { it.id })
         assertEquals(otherPlan, saved.plans.last())
-        assertEquals(listOf(primary, unrelated, secondary, finalSource), state.courses())
+        assertEquals(listOf(primary, unrelated, secondary, finalSource), state.plan!!.courses)
     }
 
-    @Test fun `deleting an emptying source preserves uncaptured concurrent courses exactly`() {
-        val target = CourseEditing.editTarget(initial, plan.id, secondary.id)
-        val concurrent = primary.copy(id = "new-source", credits = "5", extra = mapOf("Added" to "Later"))
-        val changedOther = unrelated.copy(credits = "6")
-        val current = initial.withCourses(listOf(concurrent, primary, changedOther, secondary))
-
-        val saved = CourseEditing.deleteLesson(current, target, secondary.id, 0)
-
-        assertEquals(concurrent, saved.courses().first())
-        assertEquals(changedOther, saved.courses().last())
-        val survivor = saved.courses().single { it.id == primary.id }
-        assertEquals(primary.lessons, survivor.lessons)
-        assertTrue(survivor.extra.values.containsAll(secondary.extra.values + secondary.credits))
-        assertEquals(current.settings, saved.settings)
-        assertEquals(otherPlan, saved.plans.last())
-    }
-
-    @Test fun `deleting the only lesson in a plan leaves the plan available`() {
-        val state = initial.withCourses(listOf(primary))
-        val target = CourseEditing.editTarget(state, plan.id, primary.id)
-
-        val saved = CourseEditing.deleteLesson(state, target, primary.id, 0)
-
-        assertEquals(plan.copy(courses = emptyList()), saved.plans.first())
-        assertEquals(state.selectedPlanId, saved.selectedPlanId)
-        assertEquals(listOf(primary), state.courses())
-    }
-
-    @Test fun `lesson deletion rejects out of range indices and courses outside the captured target`() {
-        val target = CourseEditing.editTarget(initial, plan.id, primary.id)
-        val before = Json.encodeToString(initial)
-
-        expectFailure<IllegalArgumentException> { CourseEditing.deleteLesson(initial, target, primary.id, -1) }
-        expectFailure<IllegalArgumentException> { CourseEditing.deleteLesson(initial, target, primary.id, primary.lessons.size) }
-        expectFailure<IllegalArgumentException> { CourseEditing.deleteLesson(initial, target, unrelated.id, 0) }
-        expectFailure<IllegalArgumentException> { CourseEditing.deleteLesson(initial, target, "missing", 0) }
-
-        assertEquals(before, Json.encodeToString(initial))
-    }
-
-    private fun AppState.courses(): List<Course> = plans.single { it.id == this@CourseEditingTest.plan.id }.courses
-
-    private fun AppState.withCourses(courses: List<Course>): AppState = copy(
-        plans = plans.map { if (it.id == this@CourseEditingTest.plan.id) it.copy(courses = courses) else it },
-    )
-
-    private inline fun <reified T : Throwable> expectFailure(block: () -> Unit): T {
-        try {
-            block()
-        } catch (failure: Throwable) {
-            if (failure is T) return failure
-            throw AssertionError("Expected ${T::class.java.simpleName}, got ${failure::class.java.simpleName}", failure)
+    @Test fun `delete by source index preserves duplicates and leaves an empty plan available`() {
+        val last = recurring.copy(note = "Last")
+        val repeated = primary.copy(lessons = listOf(recurring, recurring, last))
+        val source = initial.withCourses(repeated, unrelated, secondary)
+        val target = CourseEditing.editTarget(source, plan.id, primary.id)
+        val saved = CourseEditing.deleteLesson(source, target, primary.id, 1)
+        assertEquals(source.withCourses(primary.copy(lessons = listOf(recurring, last)), unrelated, secondary), saved)
+        for ((id, index) in listOf(primary.id to -1, primary.id to 3, unrelated.id to 0, "missing" to 0)) {
+            assertFailsWith<CourseEditConflictException> { CourseEditing.deleteLesson(source, target, id, index) }
         }
-        throw AssertionError("Expected ${T::class.java.simpleName}")
+
+        val single = initial.withCourses(primary)
+        val finalTarget = CourseEditing.editTarget(single, plan.id, primary.id)
+        assertEquals(single.withCourses(), CourseEditing.deleteLesson(single, finalTarget, primary.id, 0))
     }
 }

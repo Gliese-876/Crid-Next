@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -43,6 +42,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiText, onDismiss: () -> Unit, origin: ModalOrigin? = null) {
     val semester = state.semester
@@ -189,13 +189,13 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
     }
 
     AnimatedAppDialog(onDismissRequest = close, origin = origin, dismissEnabled = !busy, properties = DialogProperties(usePlatformDefaultWidth = false)) { motion ->
-        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface,
+        AppModalSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = windowHeight * .92f)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     VisualCenterText(text.t("导出课表", "Export timetable"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = alignByVisualCenter(Modifier.weight(1f)))
                     Box(alignByVisualCenter()) {
-                        GlyphAction("close", text.t("关闭导出", "Close export"), motion.dismiss, enabled = !busy)
+                        GlyphAction("close", text.t("关闭导出", "Close export"), motion.dismiss, enabled = !busy, toolbar = true)
                     }
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -268,7 +268,7 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     if (results.isNotEmpty()) SoftCard(Modifier.fillMaxWidth(), role = AppSurfaceRole.Raised) {
                         Text(text.t("已保存 ${results.size} 个文件", "${results.size} ${if (results.size == 1) "file" else "files"} saved"), fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = hapticClick(::openResult), modifier = Modifier.heightIn(min = 48.dp)) { ActionLabel("open", text.t("打开", "Open")) }
                             FilledTonalButton(onClick = hapticClick(::shareResults), modifier = Modifier.heightIn(min = 48.dp)) { ActionLabel("share", text.t("分享", "Share")) }
                         }
@@ -276,7 +276,7 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                     if (busy) TextButton(onClick = hapticClick { exportJob?.cancel() }, modifier = alignByVisualCenter(Modifier.heightIn(min = 48.dp))) { VisualCenterText(text.t("取消导出", "Cancel export")) }
-                    else Button(modifier = alignByVisualCenter(Modifier.heightIn(min = 48.dp)), enabled = !estimating && (kind == ExportKind.DATA || estimated != null && requests.isNotEmpty() && estimatedRequests == requests), onClick = hapticClick {
+                    else AppPrimaryButton(modifier = alignByVisualCenter(Modifier.fillMaxWidth()), enabled = !estimating && (kind == ExportKind.DATA || estimated != null && requests.isNotEmpty() && estimatedRequests == requests), onClick = {
                         pendingRequests = requests.toList()
                         pendingPlan = plan
                         pendingKind = kind
@@ -331,7 +331,7 @@ private fun ExportSemesterChoice(
 ) {
     var plansOpen by remember(semester.id) { mutableStateOf(false) }
     val role = if (selected) AppSurfaceRole.Selected else AppSurfaceRole.Supporting
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.appSurface(role),
+    Surface(shape = appCardShape(), color = MaterialTheme.colorScheme.appSurface(role),
         contentColor = MaterialTheme.colorScheme.appOnSurface(role), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -353,6 +353,7 @@ private fun ExportSemesterChoice(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("export_semester_plan_${semester.id}"),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
                         VisualCenterText(chosen?.name ?: text.t("选择课程方案", "Choose course plan"), modifier = Modifier.weight(1f).centerVisualText(), textAlign = TextAlign.Start)
+                        AppGlyph(if (plansOpen) "collapse" else "expand", tint = LocalContentColor.current)
                     }
                     DropdownMenu(expanded = plansOpen, onDismissRequest = { plansOpen = false }) {
                         plans.forEach { plan -> DropdownMenuItem(text = { VisualCenterText(plan.name, modifier = Modifier.centerVisualText()) }, onClick = hapticClick { onPlan(plan); plansOpen = false }) }
@@ -363,10 +364,8 @@ private fun ExportSemesterChoice(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ExportChoices(items: List<T>, selected: T, enabled: Boolean, onSelect: (T) -> Unit, label: (T) -> String) {
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items.forEach { item -> FilterChip(selected == item, hapticClick { onSelect(item) }, { VisualCenterText(label(item), modifier = Modifier.centerVisualText()) }, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) }
-    }
+    GlassSegmentedControl(items.map { GlassSegment(it, label(it)) }, selected, onSelect,
+        host = AppSurfaceRole.Reading, enabled = enabled)
 }

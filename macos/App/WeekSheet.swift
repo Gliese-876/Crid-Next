@@ -1,3 +1,4 @@
+// Adapted from Fangyuanz06’s macOS paging work in Crid Next #3.
 import AppKit
 import Observation
 import QuartzCore
@@ -17,15 +18,15 @@ final class WeekPageActivity {
 
 struct WeekSheet<Page: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @ViewState private var pager: WeekPager
+    @State private var pager: WeekPager
 
     let request: WeekNavigationRequest?
-    let contentRevision: WeekSheetContentRevision?
+    let contentRevision: WeekSheetContentRevision
     let viewScrolledWeek: (Date) -> Void
     let page: (Date) -> Page
 
     init(firstWeek: Date, calendar: Calendar, request: WeekNavigationRequest?,
-         contentRevision: WeekSheetContentRevision? = nil,
+         contentRevision: WeekSheetContentRevision,
          viewScrolledWeek: @escaping (Date) -> Void, @ViewBuilder page: @escaping (Date) -> Page) {
         _pager = State(initialValue: WeekPager(week: firstWeek, calendar: calendar))
         self.request = request
@@ -56,7 +57,7 @@ struct WeekSheet<Page: View>: View {
 
 private struct WeekPageSurface<Page: View>: NSViewRepresentable {
     let pager: WeekPager
-    let contentRevision: WeekSheetContentRevision?
+    let contentRevision: WeekSheetContentRevision
     let page: (Date) -> Page
 
     func makeNSView(context: Context) -> WeekViewport { WeekViewport() }
@@ -66,13 +67,14 @@ private struct WeekPageSurface<Page: View>: NSViewRepresentable {
         view.build = { [page] date, activity in AnyView(page(date).environment(activity).environment(\.self, environment)) }
         pager.attach(to: view)
         let appearance = WeekPageAppearance(environment)
-        let refresh = contentRevision == nil || contentRevision != view.revision || appearance != view.pageAppearance
+        let refresh = contentRevision != view.revision || appearance != view.pageAppearance
         view.revision = contentRevision
         view.pageAppearance = appearance
         view.show(pager.pages, refresh: refresh)
     }
 
     static func dismantleNSView(_ view: WeekViewport, coordinator: Void) {
+        view.finishMotion()
         view.show([])
         view.build = nil
     }
@@ -84,6 +86,7 @@ private struct WeekPageAppearance: Equatable {
     let contrast: ColorSchemeContrast
     let direction: LayoutDirection
     let typeSize: DynamicTypeSize
+    let showBorders: Bool
     let differentiate: Bool
     let motionReduced: Bool
     let transparencyReduced: Bool
@@ -96,6 +99,7 @@ private struct WeekPageAppearance: Equatable {
         contrast = values.colorSchemeContrast
         direction = values.layoutDirection
         typeSize = values.dynamicTypeSize
+        showBorders = values.accessibilityShowBorders
         differentiate = values.accessibilityDifferentiateWithoutColor
         motionReduced = values.accessibilityReduceMotion
         transparencyReduced = values.accessibilityReduceTransparency
@@ -162,7 +166,7 @@ private final class WeekViewport: NSView {
         super.viewWillMove(toWindow: newWindow)
     }
 
-    private func finishMotion() {
+    func finishMotion() {
         guard let flight else { return }
         self.flight = nil
         strip.layer?.removeAnimation(forKey: Self.key)

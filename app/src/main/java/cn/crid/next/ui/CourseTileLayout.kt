@@ -12,28 +12,29 @@ internal fun courseTileLines(
     availableHeight: Float,
     spacing: Float = 3f,
 ): CourseTileLines {
-    val desired = intArrayOf(titleLines.coerceAtLeast(1), locationLines.coerceAtLeast(0))
-    val lines = intArrayOf(1, if (locationLines > 0) 1 else 0)
-    val heights = floatArrayOf(titleLineHeight, detailLineHeight)
-    var remaining = availableHeight - titleLineHeight - lines[1] * (detailLineHeight + spacing)
-    var grew: Boolean
-    do {
-        grew = false
-        lines.indices.forEach { index ->
-            if (lines[index] < desired[index] && remaining >= heights[index]) {
-                lines[index]++
-                remaining -= heights[index]
-                grew = true
-            }
+    val name = titleLines.coerceAtLeast(1)
+    val room = locationLines.coerceAtLeast(0)
+    var titles = 1
+    var rooms = minOf(room, 1)
+    var remaining = availableHeight - titleLineHeight - rooms * (detailLineHeight + spacing)
+    while (true) {
+        val moreTitle = titles < name && remaining >= titleLineHeight
+        if (moreTitle) {
+            titles++
+            remaining -= titleLineHeight
         }
-    } while (grew)
+        if (rooms < room && remaining >= detailLineHeight) {
+            rooms++
+            remaining -= detailLineHeight
+        } else if (!moreTitle) break
+    }
     var teachers = 0
-    if (lines.contentEquals(desired) && teacherLines > 0 && remaining >= detailLineHeight + spacing) {
+    if (titles == name && rooms == room && remaining >= detailLineHeight + spacing) {
         remaining -= spacing
         while (teachers < teacherLines && remaining >= detailLineHeight) {
             teachers++
             remaining -= detailLineHeight
         }
     }
-    return CourseTileLines(lines[0], lines[1], teachers)
+    return CourseTileLines(titles, rooms, teachers)
 }

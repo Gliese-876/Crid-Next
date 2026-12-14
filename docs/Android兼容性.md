@@ -1,73 +1,39 @@
-# Android 兼容性
+# Android 版本与设备兼容性
 
-Crid Next 2.0.0 的最低运行版本为 **Android 12（API 31）**，`compileSdk` 与 `targetSdk` 均为 37。P3 按显示能力自动启用；HDR 控件已在 1.11 移除。下文将当前兼容条件与 1.9 历史审计分开记录。
+[安装入口](../README.md) · [构建环境](REBUILDING.md) · [验证步骤](验证.md)
 
-## 决定最低版本的调用
+最低系统版本决定设备能否安装应用。编译接口级别决定构建时可用的接口，目标接口级别决定系统应用哪些兼容性规则。Crid Next 的三个公开发行版均以 Android 17 为目标，2.2.0 将最低系统版本提高至 Android 13。
 
-原生 `RemoteViews(Map)` 和 `RemoteCollectionItems` 均从 API 31 提供。应用用它们按启动器给出的尺寸选择布局，并直接提供课程集合。保留这套实现，可在小幅修改范围内将运行下限设为 API 31。[RemoteViews 官方参考](https://developer.android.com/reference/android/widget/RemoteViews)
-
-当前仅按硬件加速、配置和显示器广色域能力选择普通窗口或 Display P3。HDR 开关、持久化属性、动态范围检测、监听和窗口请求已经删除。原生小组件仍决定应用的 API 31 运行下限。
-
-| 生产特性与调用 | 引入 API | 当前使用方式 |
-| --- | ---: | --- |
-| 预测返回开始及进度回调 | 34 | 使用 AndroidX `OnBackPressedCallback` / `BackEventCompat`，由兼容库接入平台 |
-| `Intent.getParcelableExtra(String, Class)` | 33 | 分享文件入口改用 AndroidX `IntentCompat` |
-| `Bundle.getParcelableArrayList(String, Class)` | 33 | 小组件尺寸读取改用 AndroidX `BundleCompat` |
-| `InputStream.readNBytes(int)` / `nullInputStream()` | 33 | 改用有界读取 helper 和空 `ByteArrayInputStream`，保持输入大小限制 |
-| 通知运行时权限、启动器 monochrome 图层 | 33 | 仅 API 33+ 检查和请求 POST 权限；较早启动器使用彩色自适应图标 |
-| `AlarmManager.canScheduleExactAlarms()` | 31 | 直接检查授权；未授权时回退允许闲置期间执行的非精确提醒 |
-| `RemoteViews(Map)`、`RemoteCollectionItems`、`setColorStateList` | **31** | 自适应小组件布局与集合直接调用，构成当前原生实现的版本边界 |
-| `Canvas.quickReject(float, float, float, float)` | 30 | 导出绘制裁剪，直接调用 |
-| 长色值 `LinearGradient`、导航栏对比控制、`NumberPicker.setTextColor` | 29 | 原生绘制与选择器直接调用 |
-| `ActivityManager.isBackgroundRestricted()` | 28 | 读取系统明确的后台限制状态 |
-| P3 窗口颜色模式、通知通道、`java.time` | 26 | API 31 已提供这些接口；P3 按硬件能力启用 |
-| `setExactAndAllowWhileIdle()`、电池优化状态查询 | 23 | 本地课程提醒与系统状态诊断 |
-
-预测返回回调见 [AndroidX Activity 参考](https://developer.android.com/reference/kotlin/androidx/activity/OnBackPressedCallback)。[类型安全 Bundle 读取](https://developer.android.com/reference/android/os/Bundle#getParcelableArrayList(java.lang.String,%20java.lang.Class%3C?%20extends%20T%3E))和 [InputStream.readNBytes](https://developer.android.com/reference/java/io/InputStream#readNBytes(int))均始于 API 33。[RemoteViews 的按尺寸构造方法](https://developer.android.com/reference/android/widget/RemoteViews)与 [精确提醒授权检查](https://developer.android.com/reference/android/app/AlarmManager#canScheduleExactAlarms())始于 API 31。
-
-`IntentCompat` 和 `BundleCompat` 在旧系统上核对 Parcelable 类型，接口本身来自已有的 AndroidX Core 依赖。[IntentCompat 官方参考](https://developer.android.com/reference/androidx/core/content/IntentCompat)、[BundleCompat 官方参考](https://developer.android.com/reference/androidx/core/os/BundleCompat)。`BoundedStreams.readAtMost` 最多读取调用方指定的字节数，处理短读和零字节返回；调用方继续保留课表文件的超限检测。
-
-API 36/37 的新重载与同名类型按完整签名核对。例如，应用使用 `DisplayManager.registerDisplayListener(DisplayListener, Handler)` 两参重载，始于 API 17；未使用 API 36 的新重载。
-
-## 1.9 历史审计方法
-
-初始审计于 2026 年 9 月 28 日检查生产 Kotlin 源码、Manifest 和资源，并将编译后的平台成员引用与本地 SDK 的 `api-versions.xml` 对照。源码审查同时检查调用路径、能力判断及 SDK 版本保护，区分 API 存在条件与设备是否支持 HDR。
-
-当时 AGP 9.1.1 的生产字节码目录是 `app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes`；core 使用 `core/build/classes/kotlin/main`。旧目录 `app/build/tmp/kotlin-classes/debug` 有历史构建残留，未用于该次结论。
-
-初始快照扫描这两个生产目录中的 439 个 `.class` 文件，从常量池提取 `Methodref`、`InterfaceMethodref` 和 `Fieldref`。引用按所属类、成员名及 JVM 描述符去重，只统计 `android/`、`java/` 和 `javax/`；查询版本表时沿父类及接口解析继承成员，并取类与成员引入版本的较高值。版本表位于本机 SDK 的 `platforms/android-37.0/data/api-versions.xml`。
-
-该快照得到 **774 个唯一平台或 JDK 成员引用**。其中 772 个在版本表中匹配，最高为两个 API 35 的窗口 headroom 方法，没有 API 36/37 成员。其余两个引用是 `LambdaMetafactory.metafactory` 和 `StringConcatFactory.makeConcatWithConstants`，属于编译生成的 lambda 与字符串连接引导，由 Android 构建工具处理。774 项结果用于定位兼容改动；随后加入的版本保护及 API 替换已经改变调用路径，最终最低版本还需结合 lint 与设备执行结果判断。
-
-成员扫描提供静态引用证据，设备测试负责验证实际执行。测试源码与测试 APK 单独评估，其 API 使用不会直接抬高生产应用的 `minSdk`。兼容库内部的版本分支也按库自身支持范围处理。
-
-## 依赖与构建版本
-
-2.0.0 使用 AGP 9.1.1、Kotlin 2.3.0、Compose BOM 2026.09.00、Activity Compose 1.12.1 与 Lifecycle 2.10.0。当前直接依赖以 [app/build.gradle.kts](../app/build.gradle.kts) 和 [core/build.gradle.kts](../core/build.gradle.kts) 为准。WorkManager 和 Browser 已移除；周期维护由系统 JobScheduler 承担，教务页面使用平台 WebView。
-
-### 1.9 历史依赖快照
-
-该次审计从 debug 应用的 Manifest 合并报告读取 64 个依赖 Manifest，包含生产依赖与 debug 工具依赖，声明的运行时 `minSdk` 最高为 **23**。下表仅记录当时依赖，不代表 2.0.0 仍包含全部组件。
-
-| 依赖 | 版本 | 运行时最低 API | AAR 要求的最低 compileSdk |
+| 来源 | 最低 Android 版本 | 最低接口级别 | 目标接口级别 |
 | --- | --- | ---: | ---: |
-| Compose UI / Foundation | 1.12.1 | 23 | 37 |
-| Activity / Activity Compose | 1.12.1 | 23 | 36 |
-| WorkManager | 2.11.0 | 23 | 35 |
-| Lifecycle Runtime / ViewModel Compose | 2.10.0 | 23 | 35 |
-| Material 3 | 1.4.0 | 21 | 35 |
-| Browser | 1.9.0 | 21 | 36 |
+| [当前构建配置](../app/build.gradle.kts) | 13 | 33 | 37 |
+| [2.2.0 发行包](releases/v2.2.0.md) | 13 | 33 | 37 |
+| [2.1.0 发行包](releases/v2.1.0.md) | 12 | 31 | 37 |
+| [2.0.0 发行包](releases/v2.0.0.md) | 12 | 31 | 37 |
 
-`minSdk` 决定可安装的最低 Android 版本；`compileSdk` 提供编译时接口，`targetSdk` 决定应用采用的系统行为规则。Compose 的 AAR 元数据要求使用 API 37 编译，同时其运行时 Manifest 支持 API 23 起的设备。项目保持 `compileSdk=37` 与 `targetSdk=37`，当前 `minSdk=31` 对应应用自身原生功能的边界。
+Android 12 用户请使用 2.1.0 安装包。遇到安装错误时先核对下载来源、系统版本和已有安装的签名。调试包和正式包默认使用相同的应用标识，切换签名前请[备份方案](导出设计.md)。
 
-API 31 已提供所用的 `java.time` 和通知通道接口。构建保持标准 D8 语言处理，未启用 `coreLibraryDesugaring`；小组件继续使用平台集合 API，未引入 `core-remoteviews` 或旧版 `RemoteViewsService`。Java 17 编译目标与 Android 运行库版本分别核对。
+## 处理器架构
 
-## 1.9 历史验证范围
+发行页优先提供 `arm64-v8a`。32 位 ARM 设备可选 `armeabi-v7a`，x86 系列设备及模拟器按系统支持的位数选择 `x86_64` 或 `x86`。无法确认架构时，请使用包含全部四种原生库的通用安装包。具体下载入口见[发行说明](releases/v2.2.0.md)。
 
-Android 15 模拟器该次累计 **130 项不同方法通过，无失败或跳过**。初始候选版完成 111 项，最低版本调整及最终修复后补测相关路径，按当时测试方法去重。包含真实通知链、原有 13 项导出检查、HDR F16 绘制和输入法开启时的两种页面切换。本地记录：`artifacts/qa-v1.9/api35/COMPATIBILITY.json`。
+已安装 Android 平台工具时，可用 `adb shell getprop ro.product.cpu.abilist` 查询连接设备支持的应用二进制接口（ABI）。安装包与设备必须至少有一种兼容的 ABI。[Android 架构说明](https://developer.android.com/ndk/guides/abis)
 
-API 31 已完成 **113 项设备检查，全部通过，无跳过**。覆盖全部课表样例的解析与持久化、原生小组件，以及 7 项通知调度检查；真实 AlarmManager 到 Manifest receiver 再到通知的投递链已通过。该组还包含 5 项导出检查和 6 项完全本地的 WebView 下载捕获检查。键盘弹出时点击导航和直接横滑均取得同一原失败测试 APK 的修复前后对照，目标页稳定停留、草稿保留和课表表头手势回归通过。
+## 分系统版本的验证范围
 
-两个版本的最终测试均已恢复设备设置与授权，最终应用崩溃缓冲为零。API 31 首轮同时运行 UI 自动化诊断曾导致测试工具的 UiAutomation 冲突，诊断日志单独保留，未计为应用崩溃或通过项。最低版本详情保存在本地 `artifacts/qa-v1.9/api31/COMPATIBILITY.json`，跨设备去重和测试范围在 `artifacts/qa-v1.9/QA-SUMMARY.json`。
+| 系统 | 测试场景 | 预期结果 |
+| --- | --- | --- |
+| Android 13 | 首次启动、导入、切换玻璃主题，分别允许和拒绝通知。 | 应用可以正常启动并显示课表。拒绝通知权限后，课表查询仍可使用。 |
+| Android 14、15 | 调整系统对比度并撤销准时提醒授权，随后重启。 | 工具栏和桌面文字保持清晰，提醒可改用系统允许的方式。 |
+| Android 16 及以上 | 切换高对比度文字，使用大字和窄窗口。 | 文字轮廓与背景可辨，选中状态和考试标记无需只靠颜色判断。 |
+| Android 17 | 同时放置多个尺寸的今日和本周小组件，载入密集课表并反复调整大小。 | 更新成功，旧课表能被替换，点击后进入正确日期。 |
 
-上述 HDR 测试属于 1.9 历史记录，该功能及专属测试已在 1.11 删除，移除验证见 [1.11 迭代记录](迭代验证-1.11.md)。当前发行范围见 [2.0.0 发行说明](releases/v2.0.0.md)。历史 `artifacts/` 路径指开发时的本地记录，不随公开源码提供。P3 物理色域、厂商后台管理策略和不同启动器行为仍需对应设备验证。
+主线使用 Android 17 开发工具包编译。Google 对[目标为 Android 17 的行为变化](https://developer.android.com/about/versions/17/behavior-changes-17)说明了桌面远程视图的更新内存限制。[小组件代码](../app/src/main/java/cn/crid/next/platform/CourseWidgets.kt)会复用信息相同的布局，限制尺寸变体和列表长度。新增图片、行模板或尺寸时，应重新测试密集课表，检查系统是否拒绝更新。
+
+[玻璃对比度](../app/src/main/java/cn/crid/next/ui/LiquidGlass.kt)与[后台任务](../app/src/main/java/cn/crid/next/platform/PlatformJobs.kt)包含按版本执行的逻辑。修改相关逻辑时，应分别在最低支持版本和目标版本上运行测试，并检查系统日志中是否出现缺失接口错误。[官方开发环境说明](https://developer.android.com/about/versions/17/setup-sdk)
+
+## 权限与设备差异
+
+[应用清单](../app/src/main/AndroidManifest.xml)声明了通知、准时提醒和读取日历等能力。三项权限相互独立。关闭日历补充后，已核实的放假公告仍可用。撤销准时提醒授权可能造成延迟，拒绝通知权限会阻止系统显示课程通知。
+
+厂商对自启动、锁屏清理和电池管理的处理会影响送达。请按[提醒排查](提醒送达设计.md)记录系统版本、机型、授权状态、计划时间和实际时间。模拟器的休眠测试无法代替具体厂商设备上的观察。

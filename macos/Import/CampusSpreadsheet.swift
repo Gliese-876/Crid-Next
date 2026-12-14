@@ -1,6 +1,62 @@
 import CoreFoundation
 import Foundation
 
+struct ExamImport {
+    let timetable: SavedTimetable
+    let additions: Int
+    let warnings: [String]
+
+    init(_ plan: PlanPackage, addingTo current: SavedTimetable) throws {
+        guard plan.courses.allSatisfy(\.isExam) else { throw PlanCodecError.invalidStructure }
+        try PlanCodec.validate(plan, term: current.term)
+        var result = current
+        var indices: [String: Int] = [:]
+        var known: [String: Set<Lesson>] = [:]
+        var ids = Set(current.plan.courses.map(\.id))
+        var additions = 0
+        var warnings: [String] = []
+        for (index, course) in current.plan.courses.enumerated() where course.isExam {
+            let key = CampusCourseIdentity.key(course.name)
+            indices[key] = index
+            known[key, default: []].formUnion(course.lessons)
+        }
+        for var course in plan.courses {
+            let key = CampusCourseIdentity.key(course.name)
+            let added = course.lessons.filter { known[key, default: []].insert($0).inserted }
+            guard !added.isEmpty else { continue }
+            additions += added.count
+            if let index = indices[key] {
+                var previous = result.plan.courses[index]
+                previous.lessons.append(contentsOf: added)
+                for (label, value) in course.extra {
+                    var field = label
+                    var suffix = 2
+                    while let old = previous.extra[field], old != value {
+                        field = "\(label)（\(suffix)）"
+                        suffix += 1
+                    }
+                    previous.extra[field] = value
+                }
+                if previous.credits.isEmpty { previous.credits = course.credits }
+                result.plan.courses[index] = previous
+                warnings.append(String(localized: "Check the times, rooms and seats for the different exams for \(course.name)."))
+            } else {
+                if !ids.insert(course.id).inserted {
+                    course.id = UUID().uuidString
+                    ids.insert(course.id)
+                }
+                indices[key] = result.plan.courses.count
+                course.lessons = added
+                result.plan.courses.append(course)
+            }
+        }
+        try PlanCodec.validate(result.plan)
+        self.timetable = result
+        self.additions = additions
+        self.warnings = warnings
+    }
+}
+
 enum CampusFileError: LocalizedError {
     case unsupported, oversized, damaged, formula
     case invalidTimetable(String)
@@ -29,6 +85,8 @@ struct CampusCell {
 struct CampusTable {
     var cells: [CampusCell]
     var semester: String?
+    var uses1904Dates = false
+    var worksheetName: String?
 
     var rows: [[CampusCell]] {
         let grouped = Dictionary(grouping: cells, by: \.row)

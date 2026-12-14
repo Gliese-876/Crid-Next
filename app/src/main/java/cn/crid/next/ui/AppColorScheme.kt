@@ -1,11 +1,33 @@
 package cn.crid.next.ui
 
+import android.content.Context
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 
-/** Shared SDR base for application windows and native configuration activities. */
+@Composable
+internal fun rememberAppColorScheme(dark: Boolean, liquidGlass: Boolean): ColorScheme {
+    val context = LocalContext.current
+    return remember(context, LocalConfiguration.current, dark, liquidGlass) {
+        appColorScheme(context, dark, liquidGlass)
+    }
+}
+
+/** Android supplies the user's palette independently of the app's light or dark preference. */
+internal fun appColorScheme(context: Context, dark: Boolean, liquidGlass: Boolean): ColorScheme = when {
+    liquidGlass -> cridColorScheme(dark).withLiquidGlassColors(dark)
+    dark -> dynamicDarkColorScheme(context)
+    else -> dynamicLightColorScheme(context)
+}
+
+/** Exports and glass surfaces retain their palette when the system accent changes. */
 fun cridColorScheme(dark: Boolean): ColorScheme = if (dark) {
     darkColorScheme(
         primary = Color(0xFFC8BEFF), onPrimary = Color(0xFF30245E),
@@ -25,12 +47,12 @@ fun cridColorScheme(dark: Boolean): ColorScheme = if (dark) {
 
 internal fun ColorScheme.withLiquidGlassColors(dark: Boolean): ColorScheme = if (dark) {
     copy(
-        background = Color(0xFF131725), surface = Color(0xFF191C2C),
-        surfaceContainerLow = Color(0xFF212537), surfaceContainer = Color(0xFF282C40),
+        background = Color(0xFF101012), surface = Color(0xFF1C1C1E),
+        surfaceContainerLow = Color(0xFF202022), surfaceContainer = Color(0xFF29292C),
     )
 } else {
     copy(
-        background = Color(0xFFF4F5FD), surface = Color(0xFFF8F9FE),
-        surfaceContainerLow = Color(0xFFF2F3FB), surfaceContainer = Color(0xFFEBEDF9),
+        background = Color(0xFFF6F6F8), surface = Color.White,
+        surfaceContainerLow = Color(0xFFF3F3F5), surfaceContainer = Color(0xFFEDEDF0),
     )
 }

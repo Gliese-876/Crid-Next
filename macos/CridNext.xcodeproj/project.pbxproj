@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		C11000000000000000000001 /* CridNextWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = C11000000000000000000003 /* CridNextWidgets.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		C11000000000000000000029 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = C1100000000000000000002A /* LICENSE */; };
-		C1100000000000000000002B /* CridNextBlue.icns in Resources */ = {isa = PBXBuildFile; fileRef = C1100000000000000000002C /* CridNextBlue.icns */; };
+		C1100000000000000000002B /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = C1100000000000000000002C /* AppIcon.icns */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -45,7 +45,7 @@
 		C11000000000000000000007 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		C11000000000000000000008 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 		C1100000000000000000002A /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; name = LICENSE; path = ../LICENSE; sourceTree = SOURCE_ROOT; };
-		C1100000000000000000002C /* CridNextBlue.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = CridNextBlue.icns; sourceTree = "<group>"; };
+		C1100000000000000000002C /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = AppIcon.icns; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -121,7 +121,7 @@
 			children = (
 				C11000000000000000000004 /* CridNext.xcconfig */,
 				C11000000000000000000005 /* AppInfo.plist */,
-				C1100000000000000000002C /* CridNextBlue.icns */,
+				C1100000000000000000002C /* AppIcon.icns */,
 				C11000000000000000000006 /* WidgetsInfo.plist */,
 				C11000000000000000000007 /* App.entitlements */,
 				C11000000000000000000008 /* Widgets.entitlements */,
@@ -229,7 +229,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C11000000000000000000029 /* LICENSE in Resources */,
-				C1100000000000000000002B /* CridNextBlue.icns in Resources */,
+				C1100000000000000000002B /* AppIcon.icns in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -286,9 +286,7 @@
 				DEPLOYMENT_POSTPROCESSING = YES;
 				STRIP_INSTALLED_PRODUCT = YES;
 				STRIP_STYLE = "non-global";
-				STRIPFLAGS = "$(inherited) -N";
 				SWIFT_COMPILATION_MODE = wholemodule;
-				"SWIFT_LTO[arch=arm64]" = YES_THIN;
 				SWIFT_OPTIMIZATION_LEVEL = "-Osize";
 			};
 			name = Release;
@@ -327,7 +325,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CRID_WIDGET";
 				CODE_SIGN_ENTITLEMENTS = Configuration/Widgets.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Configuration/WidgetsInfo.plist;
@@ -342,7 +339,6 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CRID_WIDGET";
 				CODE_SIGN_ENTITLEMENTS = Configuration/Widgets.entitlements;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Configuration/WidgetsInfo.plist;

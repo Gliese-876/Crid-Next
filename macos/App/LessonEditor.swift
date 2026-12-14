@@ -2,24 +2,26 @@ import SwiftUI
 
 struct LessonEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @ViewState private var draft: Lesson
-    @ViewState private var mode: MeetingMode
-    @ViewState private var timing: MeetingTiming
-    @ViewState private var weeks: String
-    @ViewState private var date: Date
-    @ViewState private var firstPeriod: Int
-    @ViewState private var lastPeriod: Int
-    @ViewState private var start: String
-    @ViewState private var end: String
-    @ViewState private var issue: String?
+    @State private var draft: Lesson
+    @State private var mode: MeetingMode
+    @State private var timing: MeetingTiming
+    @State private var weeks: String
+    @State private var date: Date
+    @State private var firstPeriod: Int
+    @State private var lastPeriod: Int
+    @State private var start: String
+    @State private var end: String
+    @State private var issue: String?
     let original: Lesson?
     let term: ScheduleTerm
+    let isExam: Bool
     let save: (Lesson) -> Void
     let remove: () -> Void
     private let calendar = Calendar(identifier: .gregorian)
     private let termWeeks: Int
 
-    init(lesson: Lesson?, term: ScheduleTerm, save: @escaping (Lesson) -> Void, remove: @escaping () -> Void) {
+    init(lesson: Lesson?, term: ScheduleTerm, isExam: Bool = false,
+         save: @escaping (Lesson) -> Void, remove: @escaping () -> Void) {
         let calendar = ScheduleDate.calendar(in: .current, weekStartsSunday: term.weekStartsSunday)
         let now = Date()
         let firstDay = ScheduleDate.parse(term.startDate, calendar: calendar) ?? now
@@ -29,12 +31,13 @@ struct LessonEditor: View {
         let meetingDay = originalDay ?? min(max(now, firstDay), lastDay)
         self.original = lesson
         self.term = term
+        self.isExam = isExam
         self.save = save
         self.remove = remove
         self.termWeeks = count
         self._draft = State(initialValue: lesson ?? Lesson())
-        self._mode = State(initialValue: lesson?.unscheduled == true ? .pending : lesson?.date != nil ? .specific : .weekly)
-        self._timing = State(initialValue: MeetingTiming(lesson))
+        self._mode = State(initialValue: isExam || lesson?.date != nil ? .specific : lesson?.unscheduled == true ? .pending : .weekly)
+        self._timing = State(initialValue: isExam ? .clock : MeetingTiming(lesson))
         self._weeks = State(initialValue: WeekNumbers.format(lesson?.weeks ?? Array(1...count)))
         self._date = State(initialValue: meetingDay)
         self._firstPeriod = State(initialValue: lesson?.startPeriod ?? 1)
@@ -44,40 +47,42 @@ struct LessonEditor: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section(original == nil ? "New Meeting" : "Edit Meeting") {
+        Form {
+            Section(isExam ? "Exam Schedule" : original == nil ? "New Meeting" : "Edit Meeting") {
+                if !isExam {
                     Picker("Repeats", selection: $mode) {
                         Text("Teaching Weeks").tag(MeetingMode.weekly)
                         Text("Specific Date").tag(MeetingMode.specific)
                         Text("Time to Be Arranged").tag(MeetingMode.pending)
                     }
-                    if mode == .specific {
-                        DatePicker("Date", selection: $date, displayedComponents: .date)
-                    } else {
-                        if mode == .weekly {
-                            Picker("Day", selection: $draft.weekday) {
-                                if draft.weekday == 0 { Text("Choose a Day").tag(0) }
-                                ForEach(1...7, id: \.self) { day in Text(weekdayName(day)).tag(day) }
-                            }
-                        }
-                        LabeledContent("Weeks") {
-                            TextField("e.g. 1–4, 7, 9", text: $weeks)
-                                .labelsHidden()
-                                .accessibilityLabel("Weeks")
-                            Menu {
-                                Button("All Weeks") { selectWeeks(by: nil) }
-                                Button("Odd Weeks") { selectWeeks(by: 1) }
-                                Button("Even Weeks") { selectWeeks(by: 0) }
-                                    .disabled(termWeeks < 2)
-                            } label: {
-                                Label("Week Patterns", systemImage: "ellipsis.circle")
-                            }
-                            .menuStyle(.borderlessButton)
-                            .fixedSize()
+                }
+                if mode == .specific {
+                    DatePicker("Date", selection: $date, displayedComponents: .date)
+                } else {
+                    if mode == .weekly {
+                        Picker("Day", selection: $draft.weekday) {
+                            if draft.weekday == 0 { Text("Choose a Day").tag(0) }
+                            ForEach(1...7, id: \.self) { day in Text(weekdayName(day)).tag(day) }
                         }
                     }
-                    if mode != .pending {
+                    LabeledContent("Weeks") {
+                        TextField("e.g. 1–4, 7, 9", text: $weeks)
+                            .labelsHidden()
+                            .accessibilityLabel("Weeks")
+                        Menu {
+                            Button("All Weeks") { selectWeeks(by: nil) }
+                            Button("Odd Weeks") { selectWeeks(by: 1) }
+                            Button("Even Weeks") { selectWeeks(by: 0) }
+                                .disabled(termWeeks < 2)
+                        } label: {
+                            Label("Week Patterns", systemImage: "ellipsis.circle")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .layoutPriority(1)
+                    }
+                }
+                if mode != .pending {
+                    if !isExam {
                         Picker("Time", selection: $timing) {
                             Text("By Period").tag(MeetingTiming.periods)
                             Text("By Clock Time").tag(MeetingTiming.clock)
@@ -85,34 +90,43 @@ struct LessonEditor: View {
                                 Text("Periods and Clock Time").tag(MeetingTiming.both)
                             }
                         }
-                        if timing != .clock {
-                            Picker("First Period", selection: $firstPeriod) {
-                                ForEach(periodChoices, id: \.self) { Text("Period \($0)").tag($0) }
-                            }
-                            Picker("Last Period", selection: $lastPeriod) {
-                                ForEach(periodChoices, id: \.self) { Text("Period \($0)").tag($0) }
+                    }
+                    if timing != .clock {
+                        let periods = periodChoices
+                        Picker("First Period", selection: $firstPeriod) {
+                            ForEach(periods, id: \.self) { Text("Period \($0)").tag($0) }
+                        }
+                        .onChange(of: firstPeriod) {
+                            if lastPeriod < firstPeriod { lastPeriod = firstPeriod }
+                        }
+                        Picker("Last Period", selection: $lastPeriod) {
+                            ForEach(periods, id: \.self) { period in
+                                Text("Period \(period)").tag(period).disabled(period < firstPeriod)
                             }
                         }
-                        if timing != .periods {
-                            TextField("Start Time", text: $start, prompt: Text(verbatim: "08:00"))
-                            TextField("End Time", text: $end, prompt: Text(verbatim: "09:40"))
-                        }
                     }
-                }
-                Section("Details") {
-                    TextField("Location", text: $draft.location)
-                    TextField("Teacher", text: $draft.teacher)
-                    TextField("Note", text: $draft.note, axis: .vertical).lineLimit(2...4)
-                }
-                if original != nil {
-                    Button("Remove Meeting", role: .destructive) {
-                        remove()
-                        dismiss()
+                    if timing != .periods {
+                        TextField("Start Time", text: $start, prompt: Text(verbatim: "08:00"))
+                            .monospacedDigit()
+                        TextField("End Time", text: $end, prompt: Text(verbatim: "09:40"))
+                            .monospacedDigit()
                     }
-                    .buttonStyle(.borderless)
                 }
             }
-            .formStyle(.grouped)
+            Section("Details") {
+                TextField(isExam ? "Exam Room" : "Location", text: $draft.location)
+                if !isExam || !draft.teacher.isEmpty { TextField("Teacher", text: $draft.teacher) }
+                TextField("Note", text: $draft.note, axis: .vertical).lineLimit(2...4)
+            }
+            if original != nil {
+                Button(isExam ? "Remove Exam" : "Remove Meeting", systemImage: "trash", role: .destructive) {
+                    remove()
+                    dismiss()
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             EditorFooter(issue: issue, actionTitle: "Done") {
                 dismiss()
             } commit: {

@@ -9,11 +9,15 @@ import android.security.keystore.KeyProperties
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.crid.next.core.*
+import cn.crid.next.platform.HolidayArchive
+import cn.crid.next.platform.HolidayDefaults
 import java.io.File
 import java.security.KeyStore
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -53,9 +57,40 @@ class LegacySettingsRepositoryInstrumentedTest {
         assertEquals(updated, reopened.state.value)
     }
 
+    @Test fun multiYearUpdatePreservesLegacyMappingsAndDoesNotOptUsersIntoCalendarAccess() = withIsolatedStorage { application ->
+        val stored = json.parseToJsonElement(json.encodeToString(expected)).jsonObject
+        val old = stored.getValue("settings").jsonObject - "holidayCalendarFallback" - "holidayAutoUpdate"
+        File(application.filesDir, "timetables-v1.json").writeText(JsonObject(stored + ("settings" to JsonObject(old))).toString())
+        val original = HolidayDefaults.calendar(2026)
+        val previous = original.copy(days = original.days.map {
+            if (it.date == "2026-10-10") it.copy(teachingDate = "2026-10-06") else it
+        }, syncedAt = "2026-09-14T00:00:00Z")
+        val legacyFile = File(application.filesDir, "holidays-v1.json")
+        val encoded = json.encodeToString(previous)
+        legacyFile.writeText(encoded)
+        val repository = openRepository(application)
+        assertEquals(expected, repository.state.value)
+        assertFalse(repository.state.value.settings.holidayCalendarFallback)
+        assertTrue(repository.state.value.settings.holidayAutoUpdate)
+        val visible = repository.holidays.value
+        assertEquals("2026-10-06", visible.days.single { it.date == "2026-10-10" }.teachingDate)
+        assertTrue(visible.days.single { it.date == "2027-01-01" }.statutory)
+        assertEquals(previous.syncedAt, visible.syncedAt)
+        val local = HolidayDay("2027-05-08", "调休", workday = true, teachingDate = "2027-05-04")
+        val archive = HolidayArchive(listOf(previous), listOf(local))
+        val nextFile = File(application.filesDir, "holidays-v2.json")
+        nextFile.writeText(json.encodeToString(archive))
+        val reopened = openRepository(application)
+        assertEquals(visible.days, reopened.holidays.value.days)
+        runBlocking { reopened.refreshHolidays() }
+        assertTrue(json.decodeFromString<HolidayArchive>(nextFile.readText()).inferred.isEmpty())
+        assertEquals(encoded, legacyFile.readText())
+        assertEquals(0L, reopened.reminderRevision)
+    }
+
     @Test fun combinedGlassThemeMigratesToAnIndependentSwitchAndCanBeTurnedOff() = withIsolatedStorage { application ->
         val encoded = json.parseToJsonElement(json.encodeToString(expected)).jsonObject
-        val oldSettings = JsonObject(encoded.getValue("settings").jsonObject - "liquidGlassEnabled" +
+        val oldSettings = JsonObject(encoded.getValue("settings").jsonObject - "liquidGlassEnabled" - "liquidGlassTinted" - "liquidGlassTintPercent" +
             ("theme" to JsonPrimitive("LIQUID_GLASS")))
         val legacy = JsonObject(encoded + ("settings" to oldSettings)).toString()
         val file = File(application.filesDir, "timetables-v1.json").apply { writeText(legacy) }
@@ -65,10 +100,17 @@ class LegacySettingsRepositoryInstrumentedTest {
         assertEquals(migrated, repository.state.value)
         assertEquals(legacy, file.readText())
 
+        val revision = repository.reminderRevision
+        runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassTinted = true)) } }
+        assertEquals("Changing the tint keeps the reminder snapshot valid", revision, repository.reminderRevision)
+        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassTinted = true)), openRepository(application).state.value)
+        runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassTintPercent = 82)) } }
         runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassEnabled = false)) } }
+        assertEquals(revision, repository.reminderRevision)
         val reopened = openRepository(application)
         assertFalse(reopened.storageNeedsRecovery)
-        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassEnabled = false)), reopened.state.value)
+        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassEnabled = false,
+            liquidGlassTinted = true, liquidGlassTintPercent = 82)), reopened.state.value)
     }
 
     @Test fun unrelatedUnknownSavedFieldStillRequestsRecoveryAndPreservesOriginalFile() = withIsolatedStorage { application ->
@@ -99,6 +141,11 @@ class LegacySettingsRepositoryInstrumentedTest {
             }.generateKey()
             assertTrue(store.containsAlias(alias))
             val repository = openRepository(application)
+            runBlocking {
+                withTimeout(5_000) {
+                    while (retiredFiles.any { it.exists() } || store.containsAlias(alias)) delay(15)
+                }
+            }
             retiredFiles.forEach { assertFalse("Retired storage must be removed: ${it.name}", it.exists()) }
             assertFalse(store.containsAlias(alias))
             assertFalse(repository.storageNeedsRecovery)

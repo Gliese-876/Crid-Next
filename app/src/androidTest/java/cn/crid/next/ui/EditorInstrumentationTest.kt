@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.espresso.Espresso
 import cn.crid.next.core.AppState
 import cn.crid.next.core.Course
 import cn.crid.next.core.CourseEditTarget
@@ -42,6 +43,32 @@ class EditorInstrumentationTest {
         id = "editor-course", name = "Linear algebra", color = 0x336699,
         credits = "3", extra = mapOf("Course code" to "MATH101"), lessons = listOf(firstLesson),
     )
+
+    @Test fun editingAnExamPreservesItsDateAndLeavesTheSameNamedClassAlone() {
+        val event = Lesson(date = "2026-09-16", weekday = 3, startTime = "10:00", endTime = "12:00",
+            location = "A101", note = "座位号：007\nBring ID")
+        val exam = original.copy(id = "exam", lessons = listOf(event), isExam = true)
+        val fixture = fixture(listOf(exam, original))
+        install(fixture)
+        compose.onNodeWithText("Edit exam").assertIsDisplayed()
+        compose.onNodeWithTag("editor_mode_weekly_0").assertDoesNotExist()
+        compose.onNodeWithTag("editor_mode_pending_0").assertDoesNotExist()
+        compose.onNodeWithTag("editor_time_mode_periods_0").assertDoesNotExist()
+        compose.onNodeWithTag("editor_date_0").performScrollTo().assertIsDisplayed()
+        assertField("editor_seat_0", "007")
+        assertField("editor_note_0", "Bring ID")
+        replace("editor_seat_0", "012")
+        replace("editor_location_0", "B102")
+        compose.onNodeWithTag("editor_save").performClick()
+        awaitClosed()
+        compose.runOnIdle {
+            val saved = fixture.state.plan!!.courses
+            assertEquals(original, saved.single { !it.isExam })
+            val updated = saved.single { it.isExam }
+            assertEquals(exam.id, updated.id)
+            assertEquals(event.copy(location = "B102", note = "座位号：012\nBring ID"), updated.lessons.single())
+        }
+    }
 
     @Test fun emptyNameShowsValidationAndKeepsTheEditorOpen() {
         val fixture = fixture()
@@ -140,8 +167,12 @@ class EditorInstrumentationTest {
         install(fixture)
         expandLesson(0)
         replace("editor_teacher_0", "Grace")
-        compose.onNodeWithTag("editor_week_0_1").performScrollTo().assertIsSelected().performClick()
-        compose.onNodeWithTag("editor_week_0_2").performScrollTo().assertIsNotSelected().performClick()
+        Espresso.closeSoftKeyboard()
+        compose.onNodeWithTag("editor_week_0_1").performScrollTo().assertIsDisplayed()
+            .assertIsSelected().performClick().assertIsNotSelected()
+        compose.onNodeWithTag("editor_week_0_2").performScrollTo().assertIsDisplayed()
+            .assertIsNotSelected().performClick().assertIsSelected()
+        compose.onNodeWithTag("editor_week_0_1").assertIsNotSelected()
         expandLesson(1)
         assertField("editor_teacher_1", "Emmy")
         compose.onNodeWithTag("editor_week_1_2").performScrollTo().assertIsSelected()
@@ -164,6 +195,28 @@ class EditorInstrumentationTest {
                 ),
                 saved.lessons,
             )
+        }
+    }
+
+    @Test fun weekTapsKeepTheTeacherEditWithoutASeparateKeyboardDismissal() {
+        val fixture = fixture()
+        install(fixture)
+        expandLesson(0)
+        val teacher = compose.onNodeWithTag("editor_teacher_0")
+        teacher.performScrollTo().performClick().performTextReplacement("Grace")
+        teacher.assertIsFocused()
+        val first = compose.onNodeWithTag("editor_week_0_1")
+        val second = compose.onNodeWithTag("editor_week_0_2")
+        first.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        first.assertIsNotSelected()
+        second.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        second.assertIsSelected()
+        first.assertIsNotSelected()
+        compose.onNodeWithTag("editor_save").performClick()
+        awaitClosed()
+        compose.runOnIdle {
+            val lesson = fixture.state.plan!!.courses.single().lessons.single()
+            assertEquals(firstLesson.copy(teacher = "Grace", weeks = listOf(2, 3)), lesson)
         }
     }
 

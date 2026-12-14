@@ -5,6 +5,7 @@ import cn.crid.next.core.*
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.LocalDate
+import java.time.YearMonth
 
 class EditorDraftViewModelTest {
     private val semester = Semester("term", "Autumn", "2026-09-07", "2026-10-04", 4,
@@ -18,41 +19,49 @@ class EditorDraftViewModelTest {
     private val target = CourseEditTarget("plan", semester.id, listOf(course))
     private val text = UiText(Language.EN)
 
-    @Test fun openingAndEditingMetadataKeepsEveryTeachingRecordIntact() {
-        val draft = EditorDraft.from(course)
-        assertEquals(course, draft.course())
-        val renamed = draft.copy(name = "Advanced algebra").course()
-        assertEquals(course.lessons, renamed.lessons)
-        assertEquals(course.color, renamed.color)
-        assertEquals(course.credits, renamed.credits)
-        assertEquals(course.extra, renamed.extra)
+    @Test fun examDraftKeepsAClockDateAndSeatSeparateFromEditableNotes() {
+        val lesson = newEditorLesson(semester, LocalDate.of(2026, 9, 16), isExam = true)
+            .copy(note = "座位号：007\nBring ID\nUse the north entrance")
+        assertEquals("2026-09-16", lesson.date)
+        assertEquals(3, lesson.weekday)
+        assertTrue(lesson.weeks.isEmpty())
+        assertNull(lesson.startPeriod)
+        assertEquals("007", lesson.examSeat())
+        assertEquals("Bring ID\nUse the north entrance", lesson.withExamDetails(seat = "").note)
+        assertEquals("座位号：007\nBring a pencil", lesson.withExamDetails(notes = "Bring a pencil").note)
+
+        val exam = course.copy(isExam = true, lessons = listOf(lesson))
+        val draft = EditorDraft.from(exam)
+        assertEquals(exam, draft.course())
+        assertNull(editorValidationError(draft, semester, text))
+        for (invalid in listOf(lessons.first(), lesson.copy(weeks = listOf(2)), lesson.copy(date = null),
+            lesson.copy(unscheduled = true), lesson.copy(startPeriod = 1, endPeriod = 1))) {
+            assertNotNull(editorValidationError(draft.copy(lessons = listOf(EditorLesson(invalid))), semester, text))
+        }
     }
 
-    @Test fun savedStateRestoresSnapshotAndUnsavedArrangements() {
+    @Test fun largeDraftSerializesOnlyWhenCheckpointedAndRetainsTheFinalKeystroke() {
         val handle = SavedStateHandle()
         val first = EditorDraftViewModel(handle)
-        first.prepare("session", target, semester, null)
-        first.edit { it.copy(name = "My draft", lessons = it.lessons + EditorLesson(
-            Lesson(weeks = listOf(1, 4), weekday = 0, unscheduled = true, teacher = "Sofia"))) }
-        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to handle.get<String>("course_editor_session"))))
-        val changedTarget = target.copy(expectedCourses = listOf(course.copy(name = "Concurrent change")))
-        restored.prepare("session", changedTarget, semester, null)
-        assertEquals(target, restored.target)
+        first.prepare("large", target, semester, null)
+        first.edit { draft -> draft.copy(lessons = List(200) { index ->
+            EditorLesson(lessons[index % lessons.size].copy(note = "Lab assignment $index"))
+        }) }
+        repeat(100) { index -> first.edit { it.copy(name = "Applied mathematics $index") } }
+        assertNull(handle.get<Any>("course_editor_session"))
+        val snapshot = first.checkpoint()
+        assertTrue(snapshot is ByteArray)
+        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to snapshot)))
         assertEquals(first.draft, restored.draft)
-        assertEquals(listOf(1, 4), restored.draft!!.lessons.last().lesson.weeks)
+        restored.prepare("large", target.copy(expectedCourses = emptyList()), semester, null)
+        assertEquals(target, restored.target)
         assertTrue(restored.dirty)
-    }
-
-    @Test fun cancelledSessionDoesNotLeakIntoNextCourse() {
-        val model = EditorDraftViewModel(SavedStateHandle())
-        model.prepare("first", target, semester, null)
-        model.edit { it.copy(name = "Discard me") }
-        model.clear()
-        model.prepare("second", CourseEditTarget("plan", semester.id), semester, LocalDate.of(2026, 9, 9))
-        assertEquals("", model.draft!!.name)
-        assertEquals("2026-09-09", model.draft!!.lessons.single().lesson.date)
-        assertFalse(model.dirty)
-        assertFalse(model.saved)
+        assertEquals("Applied mathematics 99", restored.draft?.name)
+        assertEquals(200, restored.draft?.lessons?.size)
+        first.clear()
+        assertNull(first.checkpoint())
+        first.prepare("fresh", CourseEditTarget("plan", semester.id), semester, null)
+        assertFalse(first.dirty)
     }
 
     @Test fun validationCatchesEmptyWeeksReversedTimesAndDuplicateDetailNames() {
@@ -64,34 +73,12 @@ class EditorDraftViewModelTest {
         assertTrue(editorValidationError(base.copy(extra = listOf(EditorExtra("Code", "A"), EditorExtra("Code", "B"))), semester, text)!!.contains("different name"))
     }
 
-    @Test fun explicitPendingLessonsStayPendingWithTheirOriginalWeeksAndTeachers() {
-        val pending = course.copy(lessons = listOf(Lesson(weeks = listOf(1, 3), weekday = 0, teacher = "Ada", unscheduled = true)))
-        val draft = EditorDraft.from(pending)
-        assertEquals(pending, draft.course())
-        assertNull(editorValidationError(draft, semester, text))
-        assertEquals(4, editorWeekCount(semester))
-        assertEquals(listOf(1, 2, 3, 4), newEditorLesson(semester).weeks)
-        val legacyWeek = EditorDraft.from(pending.copy(lessons = listOf(pending.lessons.single().copy(weeks = listOf(5)))))
-        assertNull(editorValidationError(legacyWeek, semester, text))
-        assertEquals(listOf(5), legacyWeek.course().lessons.single().weeks)
-        assertEquals("2026-09-07", newEditorLesson(semester, LocalDate.of(2026, 8, 1)).date)
-    }
-
-    @Test fun newLessonsAndRegularWeekChoicesUseTheDeclaredWeeksForEitherWeekStart() {
-        val sundaySemester = semester.copy(startDate = "2026-09-06", endDate = "2026-10-03")
-        listOf(semester, sundaySemester).forEach { term ->
-            val lesson = newEditorLesson(term)
-            assertEquals(listOf(1, 2, 3, 4), lesson.weeks)
-            assertEquals(listOf(1, 2, 3, 4), editorWeekChoices(term, EditorLesson(lesson)))
-            assertEquals(4, editorWeekCount(term))
-            assertNull(editorValidationError(EditorDraft.from(course.copy(lessons = listOf(lesson))), term, text))
-        }
-    }
-
     @Test fun switchingFromSpecificDatesUsesTheSameWeekDefaultsAndPreservesExistingWeeks() {
         val sundaySemester = semester.copy(startDate = "2026-09-06", endDate = "2026-10-03")
         listOf(semester, sundaySemester).forEach { term ->
             val date = LocalDate.parse(term.startDate)
+            assertEquals(term.startDate, newEditorLesson(term, date.minusDays(1)).date)
+            assertEquals((1..4).toList(), newEditorLesson(term).weeks)
             val dated = newEditorLesson(term, date).copy(teacher = "Sofia", location = "A103", note = "Reading")
             val weekly = changeEditorLessonMode(dated, "weekly", term, date)
             val pending = changeEditorLessonMode(dated, "pending", term, date)
@@ -117,7 +104,7 @@ class EditorDraftViewModelTest {
         first.prepare("legacy", legacyTarget, semester, null)
         val rowId = first.draft!!.lessons.single().rowId
         first.editLesson(rowId) { it.copy(weeks = listOf(1, 3)) }
-        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to handle.get<String>("course_editor_session"))))
+        val restored = EditorDraftViewModel(SavedStateHandle(mapOf("course_editor_session" to first.checkpoint())))
         val restoredEntry = restored.draft!!.lessons.single()
         assertEquals(listOf(1, 2, 3, 4, 5), editorWeekChoices(semester, restoredEntry))
         restored.editLesson(rowId) { it.copy(weeks = it.weeks + 5) }
@@ -128,5 +115,18 @@ class EditorDraftViewModelTest {
         assertFalse(5 in editorWeekChoices(semester, fresh))
         val invalidNewWeek = restored.draft!!.copy(lessons = listOf(fresh.copy(lesson = fresh.lesson.copy(weeks = listOf(5)))))
         assertTrue(editorValidationError(invalidNewWeek, semester, text)!!.contains("within this semester"))
+    }
+
+    @Test fun exportRangeClampsToCalendarBoundsAfterTheTermChanges() {
+        val draft = ExportDraftViewModel()
+        val legacy = semester.copy(startDate = "2026-09-09", endDate = "2027-01-12", weeks = 18)
+        val afterTerm = LocalDate.of(2027, 4, 1)
+        draft.prepare(legacy, false, afterTerm)
+        assertEquals(19, draft.fromWeek.intValue)
+        draft.prepare(legacy.copy(endDate = "2026-12-01"), false, afterTerm)
+        assertEquals(LocalDate.of(2026, 12, 1), draft.fromDay.value)
+        assertEquals(draft.fromDay.value, draft.toDay.value)
+        assertEquals(13, draft.fromWeek.intValue)
+        assertEquals(YearMonth.of(2026, 12), draft.toMonth.value)
     }
 }

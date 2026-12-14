@@ -62,6 +62,25 @@ internal fun readableCourseHeight(durationMinutes: Int, minimumHeight: Float, pi
     return (maxOf(linear, minimum) + smoothing * ln1p(exp(-abs((linear - minimum) / smoothing)))).toFloat()
 }
 
+/** Adjacent weeks often occupy the same time slots. Keep a single axis without retaining course data. */
+internal class WeekAxisCache(
+    val periods: List<Period>, display: TimetableBreakDisplay, val fontScale: Float, private val density: Float,
+) {
+    val breaks = timetableBreaks(periods, display)
+    val breakInset = 6f
+    private var last: Pair<Set<MinuteSpan>, TimetableAxis>? = null
+
+    fun resolve(spans: Set<MinuteSpan>): TimetableAxis {
+        last?.let { if (it.first == spans) return it.second }
+        val axis = TimetableAxis(periods, spans.toList(), 1.6f * fontScale, 6f * fontScale,
+            minimumLessonHeight = 64f * fontScale, heightSmoothing = 8f * fontScale,
+            minimumHeightStep = 1f / density + .01f, displayedBreaks = breaks.map { it.span },
+            minimumBreakHeight = 46f * fontScale + 2 * breakInset)
+        last = spans to axis
+        return axis
+    }
+}
+
 /**
  * One axis for every day, with enough space for each final display group's readable card.
  *
@@ -88,6 +107,7 @@ internal class TimetableAxis(
     val endMinute: Int
     val height: Float
     val usesUniformFallback: Boolean
+    val periodPositions: List<Pair<Float, Float>>
 
     init {
         require(pixelsPerMinute.isFinite() && pixelsPerMinute > 0)
@@ -176,6 +196,7 @@ internal class TimetableAxis(
             Segment(start, end, top.toFloat(), finalHeights[index].toFloat()).also { top += finalHeights[index] }
         }
         height = top.toFloat()
+        periodPositions = periodSpans.map { y(it.start) to y(it.end) }
     }
 
     fun y(minute: Int): Float {
@@ -208,37 +229,59 @@ internal fun timetableColumns(availableWidth: Float, days: Int, fontScale: Float
     return TimetableColumns(width, timeWidth, (width - timeWidth - gap * days) / days, gap, scrolls)
 }
 
+private val tileOrder = compareBy<DisplayCourse> { !it.isActual }
+    .thenBy { !it.representative.course.isExam }
+    .thenBy { cn.crid.next.core.OccurrenceStatus.OUT_OF_WEEK in it.representative.statuses }
+    .thenBy { it.representative.start }
+
 internal class TimetableGroup(val courses: List<DisplayCourse>) {
-    val occurrences: List<Occurrence> = courses.flatMap { it.occurrences }
-    val representative: Occurrence = courses.minWith(
-        compareBy<DisplayCourse> { !it.isActual }
-            .thenBy { cn.crid.next.core.OccurrenceStatus.OUT_OF_WEEK in it.representative.statuses }
-            .thenBy { it.representative.start }
-    ).representative
+    val occurrences = courses.singleOrNull()?.occurrences ?: courses.flatMap { it.occurrences }
+    /** The tile and its chooser put exams first, followed by active classes and other weeks. */
+    val previewOrder = if (courses.size == 1) courses else courses.sortedBy {
+        if (it.representative.course.isExam) 0 else if (it.isActual) 1 else 2
+    }
+    val representative: Occurrence = courses.minWith(tileOrder).representative
     val start: LocalTime = courses.minOf { it.representative.start }
     val end: LocalTime = courses.maxOf { it.representative.end }
     val span = MinuteSpan(start.minuteOfDay(), end.minuteOfDay())
 
     /** Geometric stacking alone is not a conflict: both lessons must really occur. */
-    private val conflictingCourses: Set<DisplayCourse> = buildSet {
-        courses.forEachIndexed { index, course ->
-            for (otherIndex in index + 1 until courses.size) {
-                val other = courses[otherIndex]
-                val overlaps = course.occurrences.any { first ->
-                    first.isActual && other.occurrences.any { second ->
-                        second.isActual && first.date == second.date &&
-                            first.start < second.end && second.start < first.end
-                    }
-                }
-                if (overlaps) {
-                    add(course)
-                    add(other)
-                }
+    val conflictCourseCount = if (courses.size == 1) 0 else countConflicts()
+    val hasConflict: Boolean get() = conflictCourseCount > 0
+
+    private fun countConflicts(): Int {
+        val overlapping = BooleanArray(courses.size)
+        var latest = -1
+        var furthest: Occurrence? = null
+        // In start order, any other earlier interval still in progress
+        // already overlapped the one ending last. Mark each course only once.
+        fun visit(index: Int, item: Occurrence) {
+            if (!item.isActual) return
+            val previous = furthest
+            if (previous != null && item.date == previous.date && item.start < previous.end && latest != index) {
+                overlapping[latest] = true
+                overlapping[index] = true
+            }
+            if (previous == null || item.date != previous.date || item.end > previous.end) {
+                latest = index
+                furthest = item
             }
         }
+
+        if (occurrences.size == courses.size) {
+            // displayCourses and its exam/class partitions retain date and start order.
+            occurrences.forEachIndexed { index, item -> visit(index, item) }
+        } else {
+            // A combined card may span a real break. Compare the source records.
+            val records = ArrayList<IndexedValue<Occurrence>>(occurrences.size)
+            courses.forEachIndexed { index, course ->
+                for (item in course.occurrences) if (item.isActual) records.add(IndexedValue(index, item))
+            }
+            records.sortWith(compareBy({ it.value.date }, { it.value.start }))
+            for ((index, item) in records) visit(index, item)
+        }
+        return overlapping.count { it }
     }
-    val hasConflict: Boolean = conflictingCourses.isNotEmpty()
-    val conflictCourseCount: Int = conflictingCourses.size
 }
 
 /** Shared positions stay selectable without widening the grid; only actual overlaps conflict. */

@@ -17,6 +17,8 @@ import cn.crid.next.data.AppRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,6 +36,19 @@ object PlatformCoordinator {
         scope.launch { runCatching { refreshNow(app) } }
     }
 
+    // Read the latest published state under the same lock as scheduled refreshes.
+    fun refreshWidgets(context: Context) {
+        val app = context.applicationContext
+        scope.launch {
+            runCatching {
+                mutex.withLock {
+                    val repository = AppRepository.get(app)
+                    CourseWidgets.updateAll(app, repository.state.value, repository.holidays.value)
+                }
+            }
+        }
+    }
+
     suspend fun refreshNow(context: Context) = mutex.withLock {
         val repository = AppRepository.get(context)
         val revision = repository.reminderRevision
@@ -44,28 +59,44 @@ object PlatformCoordinator {
         })
         // Repair system-discarded background jobs only after time-critical reminder registration.
         runCatching { PlatformJobs.ensureScheduled(context) }
-        CourseWidgets.updateAll(context, state, holidays)
-        scheduleWidgetRefresh(context, state, holidays)
+        val ids = runCatching { CourseWidgets.activeIds(context) }.getOrNull()
+        val widgets = if (ids != null && ids.isNotEmpty()) WidgetSchedule(state, holidays) else null
+        runCatching {
+            val now = Instant.now()
+            val zone = ZoneId.systemDefault()
+            val today = now.atZone(zone).toLocalDate()
+            val semester = state.semester
+            val plan = state.plan
+            val events = when {
+                widgets != null -> widgets.occurrences(today)
+                semester == null || plan == null -> emptyList()
+                // Retain the existing recovery checks if reminders are on or the host is unavailable.
+                ids == null || state.settings.remindersEnabled ->
+                    ScheduleEngine.occurrences(semester, plan, today, state.settings, holidays)
+                else -> emptyList()
+            }
+            val refresh = nextRefreshAt(now, zone, events, ReminderScheduler.status.value?.recheckAt())
+            scheduleNextRefresh(context, refresh.time, exact = widgets != null && refresh.atClassBoundary)
+        }
+        if (ids != null && widgets != null) CourseWidgets.update(context, ids, state, holidays, widgets)
     }
 
-    private fun scheduleWidgetRefresh(context: Context, state: AppState, holidays: HolidayCalendar) {
-        val now = Instant.now()
-        val zone = ZoneId.systemDefault()
-        val today = now.atZone(zone).toLocalDate()
-        val midnight = today.plusDays(1).atStartOfDay(zone).toInstant()
-        val semester = state.semester
-        val plan = state.plan
-        val boundaries = if (semester == null || plan == null) emptyList() else
-            ScheduleEngine.occurrences(semester, plan, today, state.settings, holidays)
-                .filter { it.isActual }.flatMap { occurrence ->
-                    listOf(occurrence.start, occurrence.end).map { today.atTime(it).atZone(zone).toInstant() }
-                }
-        val next = (boundaries + midnight).filter { it > now }.minOrNull() ?: midnight
+    private fun scheduleNextRefresh(context: Context, next: Instant, exact: Boolean) {
         val pending = PendingIntent.getBroadcast(context, 8102,
             Intent(context, ScheduleRefreshReceiver::class.java).setAction(ACTION_DATE_REFRESH),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        // Reuse one non-waking, inexact alarm for today's current/next class and the date rollover.
-        context.getSystemService(AlarmManager::class.java).set(AlarmManager.RTC, next.toEpochMilli(), pending)
+        // Only an installed widget needs its active marker to change at the lesson boundary.
+        // Keep this separate from waking reminders and leave midnight and recovery checks inexact.
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (exact && ReminderDelivery.exactAlarmsAllowed(context)) {
+            try {
+                alarms.setExact(AlarmManager.RTC, next.toEpochMilli(), pending)
+                return
+            } catch (_: SecurityException) {
+                // The permission may have changed since the check.
+            }
+        }
+        alarms.set(AlarmManager.RTC, next.toEpochMilli(), pending)
     }
 
     internal fun receive(receiver: BroadcastReceiver, context: Context, block: suspend () -> Unit) {
@@ -101,10 +132,23 @@ object ReminderScheduler {
     internal const val ACTION = "cn.crid.next.action.COURSE_REMINDER"
     internal const val DUE = "due"
 
+    internal enum class Registration { ALARM_CLOCK, EXACT, INEXACT, FAILED }
+
+    internal data class Status(val nextDue: Long?, val mode: Registration?, val firstFailure: Long?) {
+        fun recheckAt(): Instant? = listOfNotNull(
+            nextDue?.let { Instant.ofEpochMilli(it).plusSeconds(60) },
+            firstFailure?.let(Instant::ofEpochMilli),
+        ).minOrNull()
+    }
+    private val currentStatus = MutableStateFlow<Status?>(null)
+    internal val status = currentStatus.asStateFlow()
+
+    private fun reminderIntent(context: Context, due: Long) =
+        Intent(context, CourseReminderReceiver::class.java).setAction(ACTION)
+            .setData(Uri.parse("crid-reminder://due/$due")).putExtra(DUE, due)
+
     internal fun pending(context: Context, due: Long): PendingIntent = PendingIntent.getBroadcast(
-        context, REQUEST, Intent(context, CourseReminderReceiver::class.java).setAction(ACTION)
-            .setData(Uri.parse("crid-reminder://due/$due")).putExtra(DUE, due),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        context, REQUEST, reminderIntent(context, due), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     @Synchronized
     fun schedule(context: Context, state: AppState, calendar: HolidayCalendar, now: Instant = Instant.now(),
@@ -112,7 +156,7 @@ object ReminderScheduler {
         if (!isCurrent()) return
         val manager = context.getSystemService(AlarmManager::class.java)
         ReminderDeviceStore.migrateUnlocked(context)
-        val registered = ReminderDeviceStore.registered(context)
+        val registered = pendingDues(context)
         ReminderDelivery.ensureChannel(context, state.settings.language)
         val enabled = state.settings.remindersEnabled && ReminderDelivery.canDeliver(context)
         val zone = ZoneId.systemDefault()
@@ -121,19 +165,12 @@ object ReminderScheduler {
         ReminderDeviceStore.save(context, snapshot)
         val next = snapshot.notices.map { it.due(zone) }.toSet()
 
-        // Re-register even unchanged entries: boot, package replacement and permission changes can
-        // erase the system alarms while this small on-disk index survives. Stable identities replace
-        // existing entries without first cancelling a reminder that is just about to fire.
-        next.forEach { due -> register(context, due, snapshot.alarmClock) }
+        // Recover missed alarms before submitting a potentially long list of future reminders.
         if (enabled) registered.filter { it <= now.toEpochMilli() }.sorted().forEach { due ->
             deliverCurrent(context, state, calendar, due, now)
         }
-        (registered - next).forEach { old ->
-            val alarm = pending(context, old)
-            manager.cancel(alarm)
-            alarm.cancel()
-        }
-        ReminderDeviceStore.setRegistered(context, next)
+        val result = replaceAlarms(context, registered, next, snapshot.alarmClock)
+        currentStatus.value = result.takeIf { enabled }
         removeObsoleteNotifications(context, state, calendar, now)
         pruneDeliveries(context, now)
 
@@ -144,26 +181,71 @@ object ReminderScheduler {
         if (legacy != null) { manager.cancel(legacy); legacy.cancel() }
     }
 
-    internal fun showIntent(context: Context): PendingIntent = PendingIntent.getActivity(context, REQUEST,
-        launchIntent(context, "today"), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    internal fun showIntent(context: Context, date: String? = null): PendingIntent {
+        val intent = launchIntent(context, "today")
+        // An advance reminder can arrive the day before the class or exam.
+        if (date != null) intent.setData(Uri.parse("crid-reminder://day/$date")).putExtra("date", date)
+        return PendingIntent.getActivity(context, REQUEST, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
 
-    internal enum class Registration { ALARM_CLOCK, EXACT, INEXACT }
+    private fun pendingDues(context: Context): Set<Long> =
+        ReminderDeviceStore.registered(context) + ReminderDeviceStore.retryDues(context)
+
+    /** Free obsolete slots first on devices with small per-app alarm limits. Re-submit unchanged
+     * times too, since the device may lose registrations without clearing our local index. */
+    private fun replaceAlarms(context: Context, previous: Set<Long>, next: Set<Long>, alarmClock: Boolean): Status {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        (previous - next).forEach { due ->
+            // A rejected submission may never have produced a token. If cancellation fails,
+            // the receiver still revalidates the plan before showing a notification.
+            runCatching {
+                val alarm = PendingIntent.getBroadcast(context, REQUEST, reminderIntent(context, due),
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) ?: return@runCatching
+                try { manager.cancel(alarm) } finally { alarm.cancel() }
+            }
+        }
+        val exactAllowed = next.isNotEmpty() && ReminderDelivery.exactAlarmsAllowed(context)
+        val registered = linkedSetOf<Long>()
+        val retry = linkedSetOf<Long>()
+        var nextMode: Registration? = null
+        for (due in next.sorted()) {
+            val mode = register(context, due, alarmClock, exactAllowed)
+            if (mode == Registration.FAILED) retry.add(due)
+            else {
+                if (registered.isEmpty()) nextMode = mode
+                registered.add(due)
+            }
+        }
+        ReminderDeviceStore.setRegistered(context, registered, retry)
+        return Status(registered.firstOrNull(), nextMode, retry.firstOrNull())
+    }
 
     internal fun register(context: Context, due: Long, alarmClock: Boolean,
-        exactAllowed: Boolean = context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()): Registration {
+        exactAllowed: Boolean = ReminderDelivery.exactAlarmsAllowed(context)): Registration {
         val manager = context.getSystemService(AlarmManager::class.java)
-        val alarm = pending(context, due)
-        try {
-            if (exactAllowed) {
-                if (alarmClock) manager.setAlarmClock(AlarmManager.AlarmClockInfo(due, showIntent(context)), alarm)
-                else manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
-                return if (alarmClock) Registration.ALARM_CLOCK else Registration.EXACT
+        val alarm = try { pending(context, due) } catch (_: RuntimeException) { return Registration.FAILED }
+        return registerWithFallback(alarmClock, exactAllowed) { mode ->
+            when (mode) {
+                Registration.ALARM_CLOCK -> manager.setAlarmClock(AlarmManager.AlarmClockInfo(due, showIntent(context)), alarm)
+                Registration.EXACT -> manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
+                Registration.INEXACT -> manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
+                Registration.FAILED -> error("No alarm method for a failed registration")
             }
-        } catch (_: SecurityException) {
-            // Access can be revoked between the permission check and the platform call.
         }
-        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, due, alarm)
-        return Registration.INEXACT
+    }
+
+    internal fun registerWithFallback(alarmClock: Boolean, exactAllowed: Boolean,
+        submit: (Registration) -> Unit): Registration {
+        // Some systems accept ordinary exact reminders but reject a visible alarm clock.
+        // A denied permission or a full alarm queue must not abort the rest of the schedule.
+        fun accepted(mode: Registration) = try { submit(mode); true } catch (_: RuntimeException) { false }
+        return when {
+            exactAllowed && alarmClock && accepted(Registration.ALARM_CLOCK) -> Registration.ALARM_CLOCK
+            exactAllowed && accepted(Registration.EXACT) -> Registration.EXACT
+            accepted(Registration.INEXACT) -> Registration.INEXACT
+            else -> Registration.FAILED
+        }
     }
 
     @Synchronized
@@ -177,7 +259,10 @@ object ReminderScheduler {
     internal fun registeredDues(context: Context): Set<Long> = ReminderDeviceStore.registered(context)
 
     /** Called under this monitor before a repository commit can expose a changed plan. */
-    internal fun invalidateSnapshot(context: Context) = ReminderDeviceStore.invalidate(context)
+    internal fun invalidateSnapshot(context: Context) {
+        ReminderDeviceStore.invalidate(context)
+        currentStatus.value = null
+    }
 
     /** This path only touches device-protected data, AlarmManager and NotificationManager. */
     @Synchronized
@@ -189,12 +274,7 @@ object ReminderScheduler {
         val future = remaining.map { it.due(zone) }.filter { it > now.toEpochMilli() }.distinct().sorted()
             .take(ReminderPlanner.MAX_PENDING).toSet()
         val next = if (ReminderDelivery.canDeliver(context)) future else emptySet()
-        next.forEach { register(context, it, snapshot.alarmClock) }
-        val manager = context.getSystemService(AlarmManager::class.java)
-        (ReminderDeviceStore.registered(context) - next).forEach { due ->
-            pending(context, due).also { manager.cancel(it); it.cancel() }
-        }
-        ReminderDeviceStore.setRegistered(context, next)
+        replaceAlarms(context, pendingDues(context), next, snapshot.alarmClock)
         remaining.filter { it.due(zone) <= now.toEpochMilli() }.forEach {
             postNotice(context, it, snapshot.language, now, zone)
         }
@@ -228,12 +308,18 @@ object ReminderScheduler {
         ReminderDelivery.ensureChannel(context, language)
         if (!ReminderDelivery.canDeliver(context) || notice.id in ReminderDeviceStore.delivered(context) || notice.end(zone) <= now) return
         val localized = PlatformText.context(context, language)
+        val title = when {
+            notice.isExam -> "${localized.getString(R.string.platform_widget_exam)} · ${notice.title}"
+            notice.isMakeup -> "${localized.getString(R.string.platform_widget_makeup)} · ${notice.title}"
+            else -> notice.title
+        }
         val manager = context.getSystemService(NotificationManager::class.java)
         val notification = Notification.Builder(localized, ReminderDelivery.CHANNEL)
             .setSmallIcon(R.drawable.ic_course_notification)
-            .setContentTitle(notice.title).setContentText(notice.details)
+            .setContentTitle(title).setContentText(notice.details)
             .setStyle(Notification.BigTextStyle().bigText(notice.details))
-            .setContentIntent(showIntent(context)).setAutoCancel(true).setCategory(Notification.CATEGORY_EVENT)
+            .setContentIntent(showIntent(context, notice.startLocal.substringBefore('T')))
+            .setAutoCancel(true).setCategory(Notification.CATEGORY_EVENT)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE).setShowWhen(true)
             .setWhen(notice.start(zone).toEpochMilli())

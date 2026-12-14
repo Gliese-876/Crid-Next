@@ -1,4 +1,7 @@
 <resources>
+    <string name="platform_widget_makeup">Make-up</string>
+    <string name="platform_widget_exam">Exam</string>
+    <string name="platform_widget_exam_now">Exam now</string>
     <string name="platform_today">Today</string>
     <string name="platform_week">This week</string>
     <string name="platform_import">Import timetable</string>
@@ -15,19 +18,24 @@
     <string name="platform_light">Light</string>
     <string name="platform_dark">Dark</string>
     <string name="platform_save">Save</string>
-    <string name="platform_more_courses">%1$d more classes · Open timetable</string>
+    <string name="platform_more_courses">%1$d more · Open timetable</string>
     <string name="platform_widget_today_description">Your classes today, at a glance</string>
     <string name="platform_widget_week_description">Browse your classes for the week</string>
     <string name="platform_widget_week_resize">Enlarge widget</string>
-    <string name="platform_widget_more_day_classes">%1$d more classes</string>
+    <string name="platform_widget_more_day_classes">+%1$d</string>
     <string name="platform_class_now">In class</string>
     <string name="platform_class_next">Up next</string>
     <string name="platform_classes_finished">Today\'s classes are over</string>
     <string name="platform_widget_view_day">View today</string>
     <string name="platform_widget_other_courses">%1$d more · View today</string>
     <string name="platform_widget_day_off">Free</string>
-    <string name="platform_widget_day_entries">%1$d total</string>
-    <string name="platform_widget_actual_count">%1$d classes</string>
-    <string name="platform_widget_total_count">%1$d entries · Open timetable</string>
-    <string name="platform_widget_week_count">%1$d classes · %2$d entries · View week</string>
+    <string name="platform_widget_day_entries">Total %1$d</string>
+    <plurals name="platform_widget_events">
+        <item quantity="one">%1$d event</item>
+        <item quantity="other">%1$d events</item>
+    </plurals>
+    <string name="platform_events_finished">No more events today</string>
+    <string name="platform_widget_scheduled_total">%1$d scheduled · %2$d total</string>
+    <string name="platform_widget_total_count">%1$s · Open timetable</string>
+    <string name="platform_widget_week_count">%1$s · View week</string>
 </resources>

@@ -7,18 +7,59 @@ import cn.crid.next.core.PlanCodec
 import cn.crid.next.core.courseKey
 import java.text.Normalizer
 
-/** BNU row exports and weekly-grid exports share one lesson model. */
+/** Each sheet can contain weekly classes or dated exams. A malformed exam table stays an error. */
 object TimetableParser {
+    /** The campus page supplies just the visible cells of one exam table, including its header. */
+    fun parseExamRows(rows: List<List<String>>, name: String = "考试安排"): ParseResult {
+        if (rows.size > SpreadsheetReader.MAX_ROWS || rows.any { it.size > SpreadsheetReader.MAX_COLUMNS } ||
+            rows.sumOf { it.size } > SpreadsheetReader.MAX_CELLS ||
+            rows.sumOf { row -> row.sumOf { it.length.toLong() } } > SpreadsheetReader.MAX_FILE_BYTES) {
+            return ParseResult(name, emptyList(), errors = listOf("考试安排表过大，请分次导入。"))
+        }
+        val cells = buildList {
+            rows.forEachIndexed { row, values ->
+                values.forEachIndexed { column, value ->
+                    if (value.isNotBlank()) add(TableCell(row, column, value.trim()))
+                }
+            }
+        }
+        return ExamParser.parse(Table(name, cells), name)
+            ?: ParseResult(name, emptyList(), errors = listOf("未找到考试安排，请连同表头一起选择考试表格。"))
+    }
+
+    /** Browsers separate copied table cells with tabs. Empty columns must retain their positions. */
+    fun parseExamText(text: String, name: String = "考试安排"): ParseResult {
+        if (text.length > SpreadsheetReader.MAX_FILE_BYTES)
+            return ParseResult(name, emptyList(), errors = listOf("考试安排表过大，请分次导入。"))
+        val rows = text.removePrefix("\uFEFF").lineSequence().take(SpreadsheetReader.MAX_ROWS + 1)
+            .map { it.split('\t', limit = SpreadsheetReader.MAX_COLUMNS + 1) }.toList()
+        return parseExamRows(rows, name)
+    }
+
     fun parse(bytes: ByteArray, filename: String): ParseResult {
         val name = filename.substringBeforeLast('.').ifBlank { "导入的课表" }
         if (bytes.size > SpreadsheetReader.MAX_FILE_BYTES) return ParseResult(name, emptyList(), errors = listOf("文件过大，请选择不超过 15 MB 的课表文件。"))
         val prefix = String(bytes, 0, minOf(bytes.size, 1024), Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t')
         if (prefix.startsWith("{") || filename.endsWith(".json", true)) return PlanCodec.decode(bytes.toString(Charsets.UTF_8).trimStart('\uFEFF', ' ', '\r', '\n', '\t'))
+        if ('\t' in prefix && '<' !in prefix && !prefix.startsWith("PK") &&
+            (filename.endsWith(".tsv", true) || filename.endsWith(".txt", true) || "考试时间" in prefix)) {
+            return parseExamText(bytes.toString(Charsets.UTF_8), name)
+        }
         return try {
             val tables = SpreadsheetReader.read(bytes)
             val state = ParseState(name)
             var supported = false
             tables.forEach { table ->
+                val exams = ExamParser.parse(table, name)
+                if (exams != null) {
+                    supported = true
+                    state.exams += exams.courses
+                    state.warnings += exams.warnings
+                    state.errors += exams.errors
+                    state.unresolved += exams.unresolved
+                    exams.sourceSemester?.let { state.sourceSemester = it }
+                    return@forEach
+                }
                 val rows = table.rows
                 val listHeader = rows.entries.firstOrNull { (_, cells) ->
                     val labels = cells.map { listHeaderLabel(it.text) }
@@ -234,6 +275,7 @@ object TimetableParser {
     private data class MutableCourse(val name: String, var credits: String = "", val extra: MutableMap<String, String> = linkedMapOf(), val lessons: MutableList<Lesson> = mutableListOf())
     private class ParseState(val name: String) {
         val courses = linkedMapOf<String, MutableCourse>()
+        val exams = mutableListOf<Course>()
         val warnings = linkedSetOf<String>()
         val errors = linkedSetOf<String>()
         val unresolved = linkedSetOf<String>()
@@ -265,8 +307,14 @@ object TimetableParser {
             }
         }
         fun result(): ParseResult {
-            if (courses.isEmpty() && errors.isEmpty()) errors += "文件中没有识别到课程。"
-            return ParseResult(name, courses.values.map { Course(name = it.name, credits = it.credits, extra = it.extra.toMap(), lessons = it.lessons.toList()) }, warnings.toList(), errors.toList(), sourceSemester, unresolved.toList())
+            if (courses.isEmpty() && exams.isEmpty() && errors.isEmpty() && unresolved.isEmpty())
+                errors += "文件中没有识别到课程。"
+            val records = buildList {
+                for (course in courses.values) add(Course(name = course.name, credits = course.credits,
+                    extra = course.extra.toMap(), lessons = course.lessons.toList()))
+                addAll(exams)
+            }
+            return ParseResult(name, records, warnings.toList(), errors.toList(), sourceSemester, unresolved.toList())
         }
     }
 }

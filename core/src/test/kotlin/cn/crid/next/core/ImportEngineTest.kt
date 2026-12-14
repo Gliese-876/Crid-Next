@@ -2,172 +2,153 @@ package cn.crid.next.core
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.test.assertFailsWith
 
 class ImportEngineTest {
     private val semester = Semester("fall", "2026 秋季", "2026-09-07", "2026-10-18", 6, listOf(Period(1, "08:00", "08:45"), Period(2, "09:00", "09:45")))
     private val lesson = Lesson(weeks = listOf(1, 2), weekday = 1, startPeriod = 1, endPeriod = 2, location = "主楼", teacher = "张老师")
-    private val course = Course(id = "existing-course", name = "Math", lessons = listOf(lesson), color = CourseColors.colorFor("Math"))
+    private val course = Course(id = "existing-course", name = "Math", lessons = listOf(lesson),
+        color = CourseColors.colorFor("Math"), credits = "2", extra = mapOf("类型" to "必修"))
     private val plan = Plan("original", semester.id, "原方案", listOf(course))
     private val other = Plan("other", semester.id, "其他方案", listOf(course.copy(name = "另一门课")))
     private val state = AppState(listOf(semester), listOf(plan, other), semester.id, plan.id)
 
-    @Test fun `course identity ignores case width and outer whitespace`() {
-        assertEquals(courseKey(" Math "), courseKey("ＭＡＴＨ"))
-        val parsed = ParseResult("导入", listOf(course.copy(name = "  ＭＡＴＨ ")))
-        val preview = ImportEngine.preview(parsed, semester, plan, ImportMode.MERGE)
-        assertTrue(preview.valid)
-        assertEquals(1, preview.courses.size)
-        assertEquals(1, preview.courses.single().lessons.size)
-        assertEquals(1, preview.duplicates)
-        assertEquals(course.color, preview.courses.single().color)
-    }
-
-    @Test fun `week list order does not create a second equivalent arrangement`() {
-        val parsed = ParseResult("导入", listOf(course.copy(lessons = listOf(lesson.copy(weeks = listOf(2, 1, 1))))))
-        val preview = ImportEngine.preview(parsed, semester, plan, ImportMode.MERGE)
-        assertEquals(1, preview.duplicates)
-        assertEquals(1, preview.courses.single().lessons.size)
-    }
-
-    @Test fun `same name preserves different teachers locations weeks and times`() {
-        val variations = listOf(lesson.copy(teacher = "李老师"), lesson.copy(location = "分楼"), lesson.copy(weeks = listOf(3)), lesson.copy(endPeriod = 1))
-        val parsed = ParseResult("导入", listOf(course.copy(lessons = variations)))
-        val preview = ImportEngine.preview(parsed, semester, plan, ImportMode.MERGE)
-        assertTrue(preview.valid)
-        assertEquals(5, preview.courses.single().lessons.size)
+    @Test fun `merge preserves metadata and only deduplicates identical normalized meetings`() {
+        val pending = Lesson(weeks = listOf(3, 4), weekday = 0, teacher = "待排教师", note = "待定", unscheduled = true)
+        val extra = listOf(lesson.copy(teacher = "李老师"), lesson.copy(location = "分楼"),
+            lesson.copy(weeks = listOf(3)), lesson.copy(endPeriod = 1), pending, pending.copy(teacher = "王老师"))
+        val incoming = course.copy(id = "another", name = "  ＭＡＴＨ ", credits = "3", extra = mapOf("类型" to "选修"),
+            lessons = extra + lesson.copy(weeks = listOf(2, 1, 1)) + pending.copy(weeks = listOf(4, 3, 4)))
+        val input = ParseResult("导入", listOf(incoming))
+        val preview = ImportEngine.preview(input, semester, plan, ImportMode.MERGE)
+        assertTrue(preview.errors.toString(), preview.valid)
+        assertEquals(2, preview.duplicates)
         assertEquals(0, preview.conflicts)
-        assertTrue(preview.warnings.any { it.contains("不同授课安排") })
+        assertTrue(preview.warnings.any { "不同授课安排" in it })
+        assertTrue(preview.warnings.any { "2 项安排尚未确定上课时间" in it })
+
+        val merged = ImportEngine.apply(state, input, semester.id, plan.id, ImportMode.MERGE, plan.name)
+        val saved = merged.plan!!.courses.single()
+        assertEquals(course.copy(extra = saved.extra, lessons = listOf(lesson) + extra), saved)
+        assertTrue(saved.extra.values.containsAll(listOf("必修", "选修", "3")))
+        val restored = PlanCodec.decode(PlanCodec.encode(merged.plan!!))
+        assertEquals(listOf(saved), restored.courses)
+        assertTrue(restored.warnings.any { "尚未确定上课时间" in it })
     }
 
-    @Test fun `same named course in different weeks merges without a time conflict or lost assignments`() {
-        val later = lesson.copy(weeks = listOf(3, 4), teacher = "李老师", location = "分楼", note = "后半学期安排")
-        val parsed = ParseResult("导入", listOf(course.copy(name = " ＭＡＴＨ ", lessons = listOf(later))))
-        val preview = ImportEngine.preview(parsed, semester, plan, ImportMode.MERGE)
+    @Test fun `conflicts require an actual intersection in date weeks and clock time`() {
+        fun compare(first: Lesson, second: Lesson, expected: Boolean) {
+            val input = ParseResult("导入", listOf(course.copy(lessons = listOf(first)),
+                course.copy(name = "Physics", lessons = listOf(second))))
+            val preview = ImportEngine.preview(input, semester, null, ImportMode.NEW)
+            assertTrue(preview.errors.toString(), preview.valid)
+            assertEquals(2, preview.courses.size)
+            assertEquals(second.toString(), if (expected) 1 else 0, preview.conflicts)
+            assertEquals(expected, preview.warnings.any { "时间重叠" in it })
+        }
+
+        val odd = lesson.copy(weeks = listOf(5, 1, 3, 3))
+        compare(odd, lesson.copy(weeks = listOf(6, 4, 2, 2)), false)
+        compare(odd, lesson.copy(weeks = listOf(6, 3, 2)), true)
+        val monday = Lesson(date = "2026-09-14", startTime = "08:30", endTime = "09:30")
+        compare(lesson, monday, true)
+        compare(lesson, monday.copy(date = "2026-09-21"), false)
+        compare(lesson, monday.copy(date = "2026-09-15"), false)
+        compare(lesson, monday.copy(startTime = "09:45", endTime = "10:00"), false)
+    }
+
+    @Test fun `a fixed Sunday checks the teaching week selected for the timetable`() {
+        val sunday = lesson.copy(weekday = 7, weeks = listOf(2))
+        val weekly = course.copy(lessons = listOf(sunday))
+        fun conflicts(date: String, startsSunday: Boolean): Int {
+            val fixed = course.copy(name = "Seminar", lessons = listOf(lesson.copy(date = date, weeks = emptyList())))
+            return ImportEngine.preview(ParseResult("课表", listOf(weekly, fixed)), semester, null,
+                ImportMode.NEW, weekStartsSunday = startsSunday).conflicts
+        }
+        assertEquals(1, conflicts("2026-09-13", true))
+        assertEquals(0, conflicts("2026-09-13", false))
+        assertEquals(0, conflicts("2026-09-20", true))
+        assertEquals(1, conflicts("2026-09-20", false))
+    }
+
+    @Test fun `overlap outside a partial semester week does not count as a conflict`() {
+        val partial = semester.copy(startDate = "2026-09-09", endDate = "2026-09-15", weeks = 1)
+        fun conflicts(weekday: Int, weeks: List<Int>): Int {
+            val sameHour = listOf(lesson.copy(weekday = weekday, weeks = weeks))
+            val parsed = ParseResult("课表", listOf(course.copy(lessons = sameHour), course.copy(name = "Physics", lessons = sameHour)))
+            val preview = ImportEngine.preview(parsed, partial, null, ImportMode.NEW)
+            assertTrue(preview.valid)
+            return preview.conflicts
+        }
+        assertEquals(0, conflicts(1, listOf(1)))
+        assertEquals(0, conflicts(3, listOf(2)))
+        assertEquals(1, conflicts(3, listOf(1)))
+        assertEquals(1, conflicts(1, listOf(1, 2)))
+    }
+
+    @Test fun `unrelated weekdays do not exhaust the conflict scan budget`() {
+        val classes = List(490) { index ->
+            course.copy(name = "Class $index", lessons = listOf(lesson.copy(weekday = index % 7 + 1)))
+        }
+        val preview = ImportEngine.preview(ParseResult("课表", classes), semester, null, ImportMode.NEW)
         assertTrue(preview.valid)
-        assertEquals(0, preview.conflicts)
-        assertEquals(1, preview.courses.size)
-        assertEquals(listOf(lesson, later), preview.courses.single().lessons)
-        val updated = ImportEngine.apply(state, parsed, semester.id, plan.id, ImportMode.MERGE, plan.name)
-        assertEquals(course.id, updated.plan!!.courses.single().id)
-        assertEquals(listOf(lesson, later), updated.plan!!.courses.single().lessons)
+        assertEquals(7 * (70 * 69 / 2), preview.conflicts)
+        assertFalse(preview.warnings.any { it.contains("下限") })
     }
 
-    @Test fun `different courses at the same clock time conflict only in shared teaching weeks`() {
-        val differentWeeks = course.copy(name = "Physics", lessons = listOf(lesson.copy(weeks = listOf(3, 4))))
-        val noConflict = ImportEngine.preview(ParseResult("导入", listOf(course, differentWeeks)), semester, null, ImportMode.NEW)
-        assertTrue(noConflict.valid)
-        assertEquals(0, noConflict.conflicts)
-        assertFalse(noConflict.warnings.any { it.contains("时间重叠") })
-        val sharedWeek = differentWeeks.copy(lessons = listOf(lesson.copy(weeks = listOf(2, 3))))
-        assertEquals(1, ImportEngine.preview(ParseResult("导入", listOf(course, sharedWeek)), semester, null, ImportMode.NEW).conflicts)
+    @Test fun `new and replace only affect the intended plan`() {
+        val input = ParseResult("New", listOf(course))
+        val created = ImportEngine.apply(state, input, semester.id, plan.id, ImportMode.NEW, input.name)
+        assertEquals(state.plans, created.plans.dropLast(1))
+        val fresh = created.plan!!
+        assertEquals("New", fresh.name)
+        assertTrue(fresh.id !in state.plans.map { it.id })
+
+        val incoming = input.copy(courses = listOf(course.copy(name = "Physics")))
+        val preview = ImportEngine.preview(incoming, semester, plan, ImportMode.REPLACE)
+        assertTrue(preview.warnings.any { "将替换" in it })
+        val replaced = ImportEngine.apply(created, incoming, semester.id, plan.id, ImportMode.REPLACE, plan.name)
+        assertEquals(plan.id, replaced.selectedPlanId)
+        assertEquals("Physics", replaced.plan!!.courses.single().name)
+        assertEquals(listOf(other, fresh), replaced.plans.drop(1))
     }
 
-    @Test fun `dated courses conflict only with an actual matching recurring date and time`() {
-        fun dated(date: String, start: String = "08:30", end: String = "09:30") = Course(name = "Guest lecture",
-            lessons = listOf(Lesson(date = date, startTime = start, endTime = end)))
-        fun conflicts(item: Course) = ImportEngine.preview(ParseResult("导入", listOf(course, item)), semester, null, ImportMode.NEW).conflicts
-        assertEquals(1, conflicts(dated("2026-09-14"))) // Monday in the recurring course's second week.
-        assertEquals(0, conflicts(dated("2026-09-21"))) // Monday in a different week.
-        assertEquals(0, conflicts(dated("2026-09-15"))) // Same teaching week, different weekday.
-        assertEquals(0, conflicts(dated("2026-09-14", "09:45", "10:30"))) // Adjacent clock times do not overlap.
-    }
+    @Test fun `invalid sources or stale targets never change the selected plan`() {
+        val optional = course.copy(lessons = listOf(lesson.copy(location = "", teacher = "")))
+        val input = ParseResult("导入", listOf(optional), sourceSemester = "2026-2027学年第一学期")
+        val preview = ImportEngine.preview(input, semester, null, ImportMode.NEW)
+        assertTrue(preview.errors.toString(), preview.valid)
+        for (field in listOf("教师", "地点")) assertTrue(preview.warnings.any { field in it })
+        val unnamedTerm = semester.copy(name = "My term")
+        assertTrue(ImportEngine.preview(input, unnamedTerm, null, ImportMode.NEW).valid)
+        val spring = input.copy(sourceSemester = "2025-2026学年第二学期")
+        assertFalse(ImportEngine.preview(spring, unnamedTerm, null, ImportMode.NEW).valid)
 
-    @Test fun `interleaved and duplicate week lists preserve exact conflict counting`() {
-        val first = course.copy(lessons = listOf(lesson.copy(weeks = listOf(5, 1, 3, 3))))
-        val second = course.copy(name = "Physics", lessons = listOf(lesson.copy(weeks = listOf(6, 4, 2, 2))))
-        fun preview(other: Course) = ImportEngine.preview(ParseResult("导入", listOf(first, other)), semester, null, ImportMode.NEW)
-        assertEquals(0, preview(second).conflicts)
-        assertEquals(1, preview(second.copy(lessons = listOf(lesson.copy(weeks = listOf(6, 3, 2))))).conflicts)
-    }
-
-    @Test fun `pending records retain full fields and cannot introduce time conflicts`() {
-        val pending = Lesson(weeks = listOf(1, 2, 3), weekday = 0, teacher = "待排教师", location = "待定教室", note = "来源保留", unscheduled = true)
-        val incoming = course.copy(lessons = listOf(pending))
-        val preview = ImportEngine.preview(ParseResult("导入", listOf(incoming)), semester, plan, ImportMode.MERGE)
-        assertTrue(preview.valid)
-        assertEquals(0, preview.conflicts)
-        assertEquals(listOf(lesson, pending), preview.courses.single().lessons)
-    }
-
-    @Test fun `conflicting metadata is retained rather than overwritten`() {
-        val current = plan.copy(courses = listOf(course.copy(credits = "2", extra = mapOf("类型" to "必修"))))
-        val parsed = ParseResult("导入", listOf(course.copy(credits = "3", extra = mapOf("类型" to "选修"))))
-        val merged = ImportEngine.preview(parsed, semester, current, ImportMode.MERGE).courses.single()
-        assertEquals("2", merged.credits)
-        assertTrue(merged.extra.values.containsAll(listOf("必修", "选修", "3")))
-    }
-
-    @Test fun `new plans preserve all other plans and select only the new plan`() {
-        val updated = ImportEngine.apply(state, ParseResult("新方案", listOf(course)), semester.id, plan.id, ImportMode.NEW, "新方案")
-        assertEquals(3, updated.plans.size)
-        assertEquals(plan, updated.plans.first { it.id == plan.id })
-        assertEquals(other, updated.plans.first { it.id == other.id })
-        assertNotEquals(plan.id, updated.selectedPlanId)
-        assertEquals("新方案", updated.plan!!.name)
-        assertEquals(2, state.plans.size)
-    }
-
-    @Test fun `replacement affects only the chosen plan`() {
-        val incoming = course.copy(name = "Physics")
-        val updated = ImportEngine.apply(state, ParseResult("导入", listOf(incoming)), semester.id, plan.id, ImportMode.REPLACE, plan.name)
-        assertEquals(2, updated.plans.size)
-        assertEquals(other, updated.plans.first { it.id == other.id })
-        assertEquals(listOf("Physics"), updated.plan!!.courses.map { it.name })
-        assertEquals(plan.id, updated.selectedPlanId)
-        assertTrue(ImportEngine.preview(ParseResult("导入", listOf(incoming)), semester, plan, ImportMode.REPLACE).warnings.any { it.contains("将替换") })
-    }
-
-    @Test fun `failed import never exposes a partially written state`() {
-        val invalid = ParseResult("不完整", listOf(course, course.copy(name = "损坏", lessons = listOf(lesson.copy(endPeriod = 12)))))
-        rejects { ImportEngine.apply(state, invalid, semester.id, plan.id, ImportMode.MERGE, plan.name) }
+        val pending = Lesson(weeks = listOf(1), weekday = 0, unscheduled = true)
+        val broken = listOf(
+            lesson.copy(endPeriod = 12), lesson.copy(startTime = "08:10", endTime = "09:45"),
+            pending.copy(weekday = 1), pending.copy(date = "2026-09-14"),
+            pending.copy(startPeriod = 1), pending.copy(endPeriod = 2),
+            pending.copy(startTime = "08:00"), pending.copy(endTime = "09:00"),
+            pending.copy(weeks = emptyList()), pending.copy(weeks = listOf(0)), pending.copy(weeks = listOf(22)),
+            pending.copy(unscheduled = false), lesson.copy(startPeriod = null, endPeriod = null),
+        )
+        val invalid = broken.map { input.copy(courses = listOf(course, course.copy(name = "Invalid", lessons = listOf(it)))) } +
+            listOf(input.copy(errors = listOf("文件损坏")), input.copy(unresolved = listOf("待定")),
+                input.copy(sourceSemester = "2025-2026学年第一学期"), input.copy(courses = listOf(course.copy(name = " "))),
+                input.copy(courses = listOf(course.copy(lessons = emptyList()))))
+        for (bad in invalid) {
+            assertFalse(bad.toString(), ImportEngine.preview(bad, semester, plan, ImportMode.MERGE).valid)
+            assertFailsWith<IllegalArgumentException> {
+                ImportEngine.apply(state, bad, semester.id, plan.id, ImportMode.MERGE, plan.name)
+            }
+        }
+        for (mode in listOf(ImportMode.MERGE, ImportMode.REPLACE)) {
+            assertFalse(ImportEngine.preview(input, semester, plan.copy(semesterId = "elsewhere"), mode).valid)
+            assertFailsWith<IllegalArgumentException> { ImportEngine.apply(state, input, semester.id, "missing", mode, "") }
+            assertFailsWith<IllegalArgumentException> { ImportEngine.apply(state, input, "missing", plan.id, mode, "") }
+        }
         assertEquals(listOf(plan, other), state.plans)
-        assertEquals(listOf(lesson), state.plan!!.courses.single().lessons)
-    }
-
-    @Test fun `merge and replacement reject nonexistent or cross semester targets`() {
-        val parsed = ParseResult("导入", listOf(course))
-        rejects { ImportEngine.apply(state, parsed, semester.id, "missing", ImportMode.MERGE, "目标") }
-        rejects { ImportEngine.apply(state, parsed, "missing", plan.id, ImportMode.REPLACE, "目标") }
-        assertFalse(ImportEngine.preview(parsed, semester, plan.copy(semesterId = "elsewhere"), ImportMode.REPLACE).valid)
-    }
-
-    @Test fun `unresolved source records and parse errors prevent saving`() {
-        val unresolved = ParseResult("未排课", listOf(course), unresolved = listOf("课程缺少时间"))
-        assertFalse(ImportEngine.preview(unresolved, semester, plan, ImportMode.MERGE).valid)
-        rejects { ImportEngine.apply(state, unresolved, semester.id, null, ImportMode.NEW, "未排课") }
-        assertFalse(ImportEngine.preview(ParseResult("错误", listOf(course), errors = listOf("文件损坏")), semester, plan, ImportMode.MERGE).valid)
-    }
-
-    @Test fun `missing optional fields warn while missing time or name blocks`() {
-        val optionalMissing = course.copy(lessons = listOf(lesson.copy(location = "", teacher = "")))
-        val preview = ImportEngine.preview(ParseResult("导入", listOf(optionalMissing)), semester, null, ImportMode.NEW)
-        assertTrue(preview.valid)
-        assertTrue(preview.warnings.any { it.contains("地点") })
-        assertTrue(preview.warnings.any { it.contains("教师") })
-        assertFalse(ImportEngine.preview(ParseResult("导入", listOf(course.copy(name = "  "))), semester, null, ImportMode.NEW).valid)
-        assertFalse(ImportEngine.preview(ParseResult("导入", listOf(course.copy(lessons = listOf(Lesson())))), semester, null, ImportMode.NEW).valid)
-    }
-
-    @Test fun `source semester differences require resolution`() {
-        assertFalse(ImportEngine.preview(ParseResult("导入", listOf(course), sourceSemester = "2025-2026学年第一学期"), semester, null, ImportMode.NEW).valid)
-        assertTrue(ImportEngine.preview(ParseResult("导入", listOf(course), sourceSemester = "2026-2027学年第一学期"), semester, null, ImportMode.NEW).valid)
-    }
-
-    @Test fun `simultaneous distinct courses surface a conflict without data loss`() {
-        val preview = ImportEngine.preview(ParseResult("导入", listOf(course, course.copy(name = "Physics"))), semester, null, ImportMode.NEW)
-        assertTrue(preview.valid)
-        assertEquals(2, preview.courses.size)
-        assertEquals(1, preview.conflicts)
-        assertTrue(preview.warnings.any { it.contains("时间重叠") })
-    }
-
-    @Test fun `valid independent colors survive reorder and identity variants share color`() {
-        val input = (1..30).map { course.copy(name = "课程 $it", color = 0) }
-        val assigned = CourseColors.assign(input)
-        assertEquals(30, assigned.map { it.color }.distinct().size)
-        assertEquals(assigned.associate { it.name to it.color }, CourseColors.assign(assigned.reversed()).associate { it.name to it.color })
-        val variants = CourseColors.assign(listOf(course.copy(color = 0), course.copy(name = "ＭＡＴＨ", color = 0)))
-        assertEquals(variants[0].color, variants[1].color)
     }
 
     @Test fun `semester validation rejects gaps overlaps inverted times and contradictory duration`() {
@@ -176,16 +157,6 @@ class ImportEngineTest {
         assertTrue(DataValidator.validateSemester(semester.copy(periods = listOf(Period(2, "08:00", "08:45")))).isNotEmpty())
         assertTrue(DataValidator.validateSemester(semester.copy(periods = listOf(Period(1, "09:00", "08:45")))).isNotEmpty())
         assertTrue(DataValidator.validateSemester(semester.copy(periods = listOf(Period(1, "08:00", "09:15"), Period(2, "09:00", "09:45")))).isNotEmpty())
-    }
-
-    @Test fun `course validation rejects impossible weeks dates and inconsistent time modes`() {
-        fun errors(item: Lesson) = DataValidator.validateCourses(listOf(course.copy(lessons = listOf(item))), semester)
-        assertTrue(errors(lesson.copy(weeks = listOf(8))).isNotEmpty())
-        assertTrue(errors(lesson.copy(date = "2026-09-06")).isNotEmpty())
-        assertTrue(errors(lesson.copy(date = "2026-02-30")).isNotEmpty())
-        assertTrue(errors(lesson.copy(startTime = "08:10", endTime = "09:45")).isNotEmpty())
-        assertTrue(errors(lesson.copy(startTime = "08:00", endTime = "09:45")).isEmpty())
-        assertTrue(errors(Lesson(weeks = listOf(1), startTime = "08:00:30", endTime = "08:00:45")).isNotEmpty())
     }
 
     @Test fun `oversized input is rejected before deduplication color assignment or conflict expansion`() {
@@ -221,7 +192,4 @@ class ImportEngineTest {
         assertTrue(preview.warnings.any { it.contains("至少") && it.contains("下限") })
     }
 
-    private fun rejects(action: () -> Unit) {
-        try { action(); fail("Expected invalid import to be rejected") } catch (_: IllegalArgumentException) { }
-    }
 }

@@ -5,14 +5,14 @@ struct CourseReminderSettings: View {
     private var calendars: CalendarIntegration { library.calendars }
     private var targets: [HolidayEventStore.Source] { calendars.sources.filter(\.writable) }
     private var target: HolidayEventStore.Source? { targets.first { $0.id == targetID } }
-    @ViewState private var targetID = ""
-    @ViewState private var minutes = 10
-    @ViewState private var preview: Preview?
-    @ViewState private var preparing = false
-    @ViewState private var removing = false
-    @ViewState private var forgetting = false
-    @ViewState private var issue: String?
-    @ViewState private var result: String?
+    @State private var targetID = ""
+    @State private var minutes = 10
+    @State private var preview: Preview?
+    @State private var preparing = false
+    @State private var removing = false
+    @State private var forgetting = false
+    @State private var issue: String?
+    @State private var result: String?
 
     private struct Preview {
         let engine: ScheduleEngine

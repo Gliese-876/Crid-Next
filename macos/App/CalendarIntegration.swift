@@ -51,8 +51,10 @@ extension TimetableLibrary {
             calendars.issue = nil
         } catch {
             guard !Task.isCancelled, query == holidayQuery else { return }
+            // A temporary EventKit outage or renewed permission prompt is not
+            // an empty calendar. Only a successful read or source change may
+            // replace the user's previously imported schedule adjustments.
             calendars.issue = error.localizedDescription
-            do { try replaceDays(nil) } catch { calendars.issue = error.localizedDescription }
         }
     }
 }

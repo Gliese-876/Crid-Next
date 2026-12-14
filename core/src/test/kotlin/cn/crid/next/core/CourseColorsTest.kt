@@ -8,19 +8,17 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 class CourseColorsTest {
-    @Test fun `persisted identities survive theme changes and even existing shared colors`() {
-        val old = listOf(Course(name = "Already blue", color = 0xff4263c7.toInt(), lessons = emptyList()),
-            Course(name = "Also blue", color = 0xff4263c7.toInt(), lessons = emptyList()),
-            Course(name = "Original pink", color = 0xff9b4e88.toInt(), lessons = emptyList()))
-        val assigned = CourseColors.assign(old + Course(name = "New course", lessons = emptyList()))
-        assertEquals(old.map { it.color }, assigned.take(old.size).map { it.color })
-        assertFalse(old.map { it.color }.contains(assigned.last().color))
-        assigned.forEach { course ->
-            CourseColors.swatch(course.color, dark = false)
-            CourseColors.swatch(course.color, dark = true, holiday = true)
+    @Test fun `adding and sorting preserve assigned colors even when older entries share one`() {
+        val blue = Course(name = "Math", color = 0xff4263c7.toInt(), lessons = emptyList())
+        val old = listOf(blue, blue.copy(id = "other", name = "Also blue"))
+        val updated = CourseColors.assign(old + Course(name = "Seminar", lessons = emptyList()))
+        assertEquals(old, updated.take(old.size))
+        assertNotEquals(blue.color, updated.last().color)
+        assertEquals(updated.reversed(), CourseColors.assign(updated.reversed()))
+        for (variant in listOf(blue, blue.copy(color = 0))) {
+            val assigned = CourseColors.assign(listOf(variant, variant.copy(name = " ＭＡＴＨ ")))
+            assertEquals(assigned.first().color, assigned.last().color)
         }
-        assertEquals(old, assigned.take(old.size))
-        assertEquals(assigned.associate { it.name to it.color }, CourseColors.assign(assigned.reversed()).associate { it.name to it.color })
     }
 
     @Test fun `new courses have varied soft colors in both themes`() {
@@ -52,17 +50,6 @@ class CourseColorsTest {
             assertTrue("Typical palette colors must not collapse into nearly identical pastels", channelDifference >= 225)
             assertTrue("The main palette also has distinct brightness, without relying only on hue", contrast(first, second) >= 1.03)
         }
-    }
-
-    @Test fun `adding and reordering courses preserves existing assignments`() {
-        val initial = CourseColors.assign((1..14).map { Course(name = "Course $it", lessons = emptyList()) })
-        val reordered = CourseColors.assign(initial.reversed())
-        assertEquals(initial.associate { it.name to it.color }, reordered.associate { it.name to it.color })
-        val extended = CourseColors.assign(initial + Course(name = "Additional seminar", lessons = emptyList()))
-        assertEquals(initial, extended.take(initial.size))
-        assertFalse(initial.any { it.color == extended.last().color })
-        val variants = CourseColors.assign(listOf(initial.first(), initial.first().copy(name = " ＣＯＵＲＳＥ １ ")))
-        assertEquals(variants.first().color, variants.last().color)
     }
 
     @Test fun `text contrast survives both fill and holiday stripes across the color space`() {

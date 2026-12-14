@@ -2,6 +2,8 @@ package cn.crid.next.benchmark
 
 import cn.crid.next.core.*
 import cn.crid.next.platform.ReminderSnapshot
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.lang.management.ManagementFactory
 import java.security.MessageDigest
 import java.time.Instant
@@ -180,7 +182,8 @@ fun main(args: Array<String>) {
     val now = Instant.parse("2026-09-06T16:00:00Z")
     val reminderRun = { ReminderSnapshot.create(display.state, display.calendar, now, zone) }
     val snapshot = reminderRun()
-    println("CHECK\treminder_snapshot_64_alarms\t${digest(sequenceOf(snapshot.toString()))}")
+    // Compare the serialized notice fields. A new optional flag at its default need not change older snapshots.
+    println("CHECK\treminder_snapshot_64_alarms\t${digest(sequenceOf(Json.encodeToString(snapshot)))}")
     println("DETAIL\treminder_notices\t${snapshot.notices.size}")
     if (verifyOnly) return
 

@@ -34,7 +34,8 @@ object CourseEditing {
         val plan = currentPlan(state, target)
         val course = plan.courses.singleOrNull { it.id == courseId }
             ?: throw CourseEditConflictException("该课程已不存在，请重新打开课程")
-        return target.copy(expectedCourses = plan.courses.filter { courseKey(it.name) == courseKey(course.name) })
+        val key = course.identityKey()
+        return target.copy(expectedCourses = plan.courses.filter { it.identityKey() == key })
     }
 
     /** Keep conflicting imported metadata as separately named fields; preserve every teaching record. */
@@ -65,11 +66,14 @@ object CourseEditing {
         val plan = currentPlan(state, target)
         checkExpected(plan, target)
         val semester = state.semesters.single { it.id == target.semesterId }
-        val errors = validateDraft(draft, semester)
+        val original = target.expectedCourses.firstOrNull()
+        val typedDraft = if (original != null && original.isExam != draft.isExam) draft.copy(isExam = original.isExam) else draft
+        val errors = validateDraft(typedDraft, semester)
         if (errors.isNotEmpty()) throw CourseDraftValidationException(errors)
+        val course = typedDraft.copy(id = original?.id ?: draft.id, name = draft.name.trim())
         val expectedIds = target.expectedCourses.map { it.id }.toSet()
-        val course = draft.copy(id = target.expectedCourses.firstOrNull()?.id ?: draft.id, name = draft.name.trim())
-        val conflicts = plan.courses.filter { it.id !in expectedIds && courseKey(it.name) == courseKey(course.name) }
+        val key = course.identityKey()
+        val conflicts = plan.courses.filter { it.id !in expectedIds && it.identityKey() == key }
         if (conflicts.isNotEmpty()) throw CourseNameConflictException(conflicts.map { it.id })
         if (expectedIds.isEmpty() && plan.courses.any { it.id == course.id })
             throw CourseEditConflictException("课程标识已被使用，请重新打开新增课程")
@@ -141,7 +145,7 @@ object CourseEditing {
     private fun checkExpected(plan: Plan, target: CourseEditTarget, requireExisting: Boolean = false) {
         val expected = target.expectedCourses
         if ((requireExisting && expected.isEmpty()) || expected.map { it.id }.distinct().size != expected.size ||
-            expected.map { courseKey(it.name) }.distinct().size > 1 ||
+            expected.map { it.identityKey() }.distinct().size > 1 ||
             expected.any { snapshot -> plan.courses.singleOrNull { it.id == snapshot.id } != snapshot })
             throw CourseEditConflictException("课程已被修改或删除，请重新打开后再编辑")
     }

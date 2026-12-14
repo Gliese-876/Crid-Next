@@ -7,6 +7,7 @@ import android.content.Intent
 import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.crid.next.core.AppState
@@ -58,7 +59,7 @@ class WidgetConfigurationInstrumentedTest {
             compose.onNodeWithTag("widget_theme_DARK").assertIsSelected()
             compose.onNodeWithTag("widget_theme_LIGHT").assertIsNotSelected()
             press("widget_configuration_save")
-            val result = scenario.result
+            val result = scenario.finishedResult()
             assertEquals(Activity.RESULT_OK, result.resultCode)
             assertEquals(widgetId, requireNotNull(result.resultData).getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
             assertEquals("DARK", preferences.getString("theme:$widgetId", null))
@@ -77,7 +78,7 @@ class WidgetConfigurationInstrumentedTest {
                 choose(if (useBack) "DARK" else "LIGHT")
                 if (useBack) instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 else press("widget_configuration_cancel")
-                val result = scenario.result
+                val result = scenario.finishedResult()
                 assertEquals(Activity.RESULT_CANCELED, result.resultCode)
                 assertEquals(widgetId, requireNotNull(result.resultData).getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
                 assertEquals("APP", preferences.getString("theme:$widgetId", null))
@@ -90,12 +91,18 @@ class WidgetConfigurationInstrumentedTest {
         ActivityScenario.launchActivityForResult<WidgetConfigurationActivity>(
             Intent(context, WidgetConfigurationActivity::class.java)
         ).use { scenario ->
-            val result = scenario.result
+            val result = scenario.finishedResult()
             assertEquals(Activity.RESULT_CANCELED, result.resultCode)
             assertEquals(AppWidgetManager.INVALID_APPWIDGET_ID,
                 requireNotNull(result.resultData).getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
             assertEquals("LIGHT", preferences.getString("theme:$widgetId", null))
         }
+    }
+
+    // The caller can receive its result while the configuration sheet is still closing.
+    // Avoid ActivityScenario.close() racing that transition and launching another host.
+    private fun ActivityScenario<WidgetConfigurationActivity>.finishedResult() = result.also {
+        compose.waitUntil(timeoutMillis = 5_000) { state == Lifecycle.State.DESTROYED }
     }
 
     private fun intent() = Intent(context, WidgetConfigurationActivity::class.java)

@@ -15,4 +15,5 @@ local.properties
 captures/
 artifacts/
 tools/local/
+/tools/glass-calibration/__pycache__/
 /tests/private/

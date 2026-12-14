@@ -1,5 +1,11 @@
 package cn.crid.next.core
 
+/** Imported and edited weeks are usually already in strictly increasing order. */
+internal fun List<Int>.orderedWeeks(): List<Int> {
+    for (index in 1 until size) if (this[index - 1] >= this[index]) return distinct().sorted()
+    return this
+}
+
 /** Both lists are sorted and distinct. */
 internal fun weeksOverlap(first: List<Int>, second: List<Int>): Boolean {
     var left = 0

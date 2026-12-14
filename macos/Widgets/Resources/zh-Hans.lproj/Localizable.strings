@@ -1,6 +1,11 @@
 "Week Timetable" = "周课表";
 "Today's Classes" = "今日课程";
 "Next Class" = "下一节课";
+"Exam" = "考试";
+"EX" = "考";
+"In Progress" = "进行中";
+"In Progress, %@" = "进行中，%@";
+"Up Next" = "即将开始";
 "In Class" = "正在上课";
 "In Class, %@" = "正在上课，%@";
 "See all seven days of your active timetable." = "查看当前课表一周七天的安排。";
@@ -24,14 +29,12 @@
 "History" = "世界史";
 
 "Day Off" = "休假";
-"元旦" = "元旦";
-"春节" = "春节";
-"除夕" = "除夕";
-"清明节" = "清明节";
-"劳动节" = "劳动节";
-"端午节" = "端午节";
-"中秋节" = "中秋节";
-"国庆节" = "国庆节";
-"法定假日" = "法定假日";
-"休假" = "休假";
-"补班" = "补班";
+"New Year's Day" = "元旦";
+"Spring Festival" = "春节";
+"Qingming Festival" = "清明节";
+"Labor Day" = "劳动节";
+"Dragon Boat Festival" = "端午节";
+"Mid-Autumn Festival" = "中秋节";
+"National Day" = "国庆节";
+"Make-up" = "补课";
+"↪" = "补";

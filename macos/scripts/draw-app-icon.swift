@@ -209,7 +209,7 @@ private func iconElement(_ type: String, containing content: Data) -> Data {
 }
 
 guard (2...4).contains(CommandLine.arguments.count) else {
-    print("Usage: swift draw-app-icon.swift CridNextBlue.icns [preview.png [CridNextWidget.icns]]")
+    print("Usage: swift draw-app-icon.swift AppIcon.icns [preview.png [CridNextWidget.icns]]")
     exit(64)
 }
 

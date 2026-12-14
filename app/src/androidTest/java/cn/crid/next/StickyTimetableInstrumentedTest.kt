@@ -79,8 +79,12 @@ class StickyTimetableInstrumentedTest {
         val previousSize = Regex("Override size:\\s*(\\d+x\\d+)").find(shell("wm size"))?.groupValues?.get(1)
         val previousDensity = Regex("Override density:\\s*(\\d+)").find(shell("wm density"))?.groupValues?.get(1)
         try {
-            shell("wm size 560x1600")
+            // Let the status bar adopt the new density before the size change exposes the narrow grid.
+            // Otherwise the header can move by the inset delta during the horizontal gesture.
             shell("wm density 320")
+            compose.waitUntil(10_000) { compose.activity.resources.configuration.densityDpi == 320 }
+            compose.waitForIdle()
+            shell("wm size 560x1600")
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("narrow_grid_scroll").fetchSemanticsNodes().isNotEmpty() }
             compose.waitForIdle()
             val headerBefore = bounds("header_day_4")

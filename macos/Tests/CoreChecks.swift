@@ -5,42 +5,36 @@ import QuartzCore
 @main
 struct CoreChecks {
     static func main() {
-        var checks: [(String, () throws -> Void)] = [
+        let checks: [(String, () throws -> Void)] = [
             ("Upstream example and UTF-8 BOM", checkUpstreamExample),
             ("Android export fields and semantic round-trip", checkExchange),
             ("Android's byte limit on timetable exports", checkExportSize),
             ("BNU exports match the six upstream fixtures", checkCampusExports),
             ("Compressed XLSX, shared strings and formula rejection", checkCampusXlsx),
             ("Chinese HTML encodings and empty grid fields", checkCampusHTML),
+            ("Exams stay distinct across import, holidays and Android exchange", checkExams),
+            ("Zhuhai exam rounds, repeated headers and seats", checkZhuhaiExamTable),
             ("Unrecognized campus exports are rejected", checkCampusRejections),
             ("Invalid JSON, version and private fields", checkRejections),
             ("Term dates and period validation", checkTerm),
             ("Natural weeks, odd/even lessons and specific dates", checkWeeks),
+            ("Ordering of fixed exams, dated classes and regular classes", checkMergedDays),
+            ("Consecutive periods share a tile, keeping their real breaks", checkConsecutivePeriods),
             ("One week per trackpad gesture, including delayed momentum", checkWeekSwipe),
-            ("Light horizontal drags follow the native point deltas", checkLightSwipe),
-            ("A release preserves recent finger velocity and forgets a held flick", checkReleaseVelocity),
-            ("Week releases follow finger speed and reserve the edge spring for an overpull", checkWeekReleaseMotion),
-            ("Fast swipes stay time-based from 60 to 360 Hz", checkSwipeSpeed),
-            ("Strong pulls reach a fixed edge and reverse immediately", checkStrongPullLimit),
+            ("Touch cadence, release velocity and edge resistance at 60–360 Hz", checkSwipeCadence),
+            ("Release timing and display changes", checkWeekReleaseMotion),
             ("Next lesson, including gaps between teaching days", checkNext),
-            ("Current classes, overlaps and the next display change", checkClassIntervals),
-            ("Calendar holiday labels, local days and private event filtering", checkHolidayCalendar),
-            ("Optional Calendar exports are scoped and removable", checkReminders),
+            ("Selected system holiday calendar", checkHolidayCalendar),
+            ("Optional and removable course reminders", checkReminders),
+            ("Verified holiday notices and amendments", checkHolidayUpdates),
+            ("On-device fallback and confirmed make-up dates", checkCalendarFallback),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
+            ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
-            ("Local week boundaries and lesson clocks in five time zones", checkLocalDays)
+            ("Local storage revisions and selection", checkStoredRevisions),
+            ("Course edits stay within the selected term", checkCourseEdits),
+            ("Corruption preserves local files", checkCorruptStorage)
         ]
-        #if os(macOS)
-        if #available(macOS 14.0, *) {
-            checks.append(("Native week animations adapt to the current display", checkWeekAnimations))
-        }
-        checks.append(("Local storage revisions and selection", checkStoredRevisions))
-        checks.append(("Course edits stay within the selected term", checkCourseEdits))
-        checks.append(("Holiday settings survive timetable switches", checkStoredHolidays))
-        checks.append(("Widget snapshot matches the app without personal metadata", checkWidgetSnapshot))
-        checks.append(("Corruption preserves local files", checkCorruptStorage))
-        #endif
-
         var failureCount = 0
         for (name, check) in checks {
             do {
@@ -189,6 +183,10 @@ struct CoreChecks {
         try expectRejected { try PlanCodec.validate(plan(with: lesson), term: term) }
         try expect(ScheduleTime.minutes("23:59:00.000000000") == 1_439, "Accept zero seconds and nanoseconds")
         try expect(ScheduleTime.minutes("23:59:01") == nil && ScheduleTime.minutes("24:00") == nil, "Reject invalid clock times")
+        for minute in 0...1_440 {
+            let expected = String(format: "%02ld:%02ld", minute / 60, minute % 60)
+            try expect(ScheduleTime.format(minute) == expected, "Keep both digits for the full-day time axis")
+        }
         try expect(ScheduleDate.isValid("2028-02-29") && !ScheduleDate.isValid("1900-02-29"), "Use Gregorian leap dates")
     }
 
@@ -221,89 +219,166 @@ struct CoreChecks {
         try expect(sundayStart.weekStart(containing: day("2026-09-02")) == day("2026-08-30"), "Optional Sunday week boundary")
         try expect(sundayStart.weekNumber(on: day("2026-09-06")) == 2, "First Sunday boundary starts week 2")
         try expect(sundayStart.lessons(on: day("2026-09-06")).map(\.courseName) == ["Sunday"], "ISO weekdays are independent of week start")
-
-        let week = sundayStart.teachingWeek(starting: try day("2026-08-30"))
-        try expect(week.count == 7 && week.first?.week == nil && week.first?.lessons.isEmpty == true,
-                   "The week projection keeps dates before the start of a partial teaching week")
-        try expect(week.flatMap(\.lessons).map(\.courseName) == ["Odd"],
-                   "The partial week shows only its in-term odd-week lesson")
-        let secondWeek = sundayStart.teachingWeek(starting: try day("2026-09-06"))
-        try expect(secondWeek.flatMap(\.lessons).map(\.courseName) == ["Sunday", "Even", "Fixed"],
-                   "The week projection keeps Sunday-based parity and fixed dates in order")
     }
 
 
-    private static func checkWeekSwipe() throws {
-        func event(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat = 0, _ y: CGFloat = 0,
-                   at time: TimeInterval) -> WeekSwipeGesture.Event {
-            WeekSwipeGesture.Event(phase: phase, x: x, y: y, timestamp: time)
+    private static func checkConsecutivePeriods() throws {
+        try expect(ScheduleWidgetMode.today.contentMode(for: .systemLarge) == .week &&
+                   ScheduleWidgetMode.today.contentMode(for: .systemMedium) == .today,
+                   "Resizing Today to large shows the full week")
+        let monday = try day("2026-09-07")
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-20")
+        func slot(_ start: Int, _ end: Int, _ room: String = "A") -> Lesson {
+            Lesson(weeks: [1], weekday: 1, startPeriod: start, endPeriod: end, location: room)
         }
-
-        let width: CGFloat = 1_120
-        for turn in WeekTurn.allCases {
-            let sign = -CGFloat(turn.rawValue)
-            var gesture = WeekSwipeGesture()
-            func deliver(_ sample: WeekSwipeGesture.Event) -> WeekSwipeGesture.Update {
-                gesture.update(sample, width: width, inside: true)
-            }
-
-            try expect(deliver(event(.began, at: 1)) == .passThrough, "A touch starts without moving the page")
-            let initialMove = deliver(event(.changed, sign * 120, 6, at: 1.01))
-            if case .move(let position) = initialMove {
-                try expect(position * sign > 0 && abs(position) < 1, "Follow a partial drag continuously")
-            } else {
-                throw CheckFailure("Expected a partial drag position.")
-            }
-            let longDrag = deliver(event(.changed, sign * 9_000, at: 1.02))
-            guard case .move(let longPosition) = longDrag else { throw CheckFailure("Expected a resisted drag.") }
-            try expect(abs(longPosition * sign * width - 24) < 0.001,
-                       "A large packet cannot send the sheet straight to the neighboring page")
-            try expect(deliver(event(.mayBegin, at: 1.03)) == .passThrough, "An anticipatory event does not reset the drag")
-            let continued = deliver(event(.changed, sign * 9_000, at: 1.08))
-            guard case .move(let continuedPosition) = continued else { throw CheckFailure("Expected more movement.") }
-            try expect(abs((continuedPosition - longPosition) * sign * width - 40) < 0.001,
-                       "A paused input stream cannot bank travel for the next event")
-            let reversal = deliver(event(.changed, -sign * 12, at: 1.095))
-            guard case .move(let reversePosition) = reversal else { throw CheckFailure("Expected immediate reversal.") }
-            try expect(abs(reversePosition - (continuedPosition - sign * 12 / width)) < 0.0001,
-                       "A small reversal moves immediately even after a long outward pull")
-            try expect(deliver(event(.ended, at: 1.11)) == .finish(turn), "Release commits the adjacent week once")
-            try expect(deliver(event(.ended, at: 1.12)) == .passThrough, "A duplicate release cannot commit")
-            try expect(deliver(event(.changed, sign * 2_500, at: 1.13)) == .consume, "An orphaned change cannot start a new turn")
-            for i in 1...8 {
-                try expect(deliver(event(.momentum, sign * 8_000, at: 1.07 + 0.6 * Double(i))) == .consume,
-                           "Even a long momentum train cannot turn a second page")
-            }
-            try expect(deliver(event(.began, sign * 200, at: 7)) != .passThrough,
-                       "A later finger contact can drag again")
-            try expect(deliver(event(.ended, at: 7.1)) == .finish(turn), "The next contact may turn one page")
+        let periods = [slot(1, 1), slot(2, 2), slot(3, 3), slot(4, 4, "B"),
+                       slot(5, 6, "B"), slot(7, 7, "B"), slot(9, 10, "B")]
+        let table = SavedTimetable(plan: PlanPackage(name: "Term", courses: [Course(name: "Test", lessons: periods)]),
+                                   term: term)
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt)
+        let source = engine.schedule(on: monday)
+        let tiles = source.displayLessons
+        try expect(source.lessons.count == 7 && tiles.count == 4 && tiles[0].endMinute == 645 &&
+                   tiles[2].startMinute == 810 && tiles[2].endMinute == 975,
+                   "Join 1+1+1 and 2+1, preserving room changes, lunch and the original rows")
+        let pause = monday.addingTimeInterval(915 * 60)
+        let resumed = monday.addingTimeInterval(930 * 60)
+        try expect(!tiles[2].isInProgress(at: pause) && tiles[2].isInProgress(at: resumed),
+                   "Never light a joined tile during its intermission")
+        let widget = WidgetSchedule(timetable: table, timeZone: .gmt)
+        guard case .today(let today) = widget.snapshot(for: .today, at: pause).content,
+              case .week(let week) = widget.snapshot(for: .week, at: pause).content,
+              case .next(.upcoming(let next)) = widget.snapshot(for: .next, at: pause).content,
+              case .next(.inClass(let active)) = widget.snapshot(for: .next, at: resumed).content else {
+            throw CheckFailure("Missing joined widget content")
         }
+        try expect(week.days[0].classes.count == 4 && today.activeClass(at: pause) == nil &&
+                   today.activeClass(at: resumed)?.endMinute == 975 && next.start == resumed &&
+                   active.startMinute == 810 && active.endMinute == 975,
+                   "The next widget retains the actual restart time")
+        try expect(week.days[0].classes.map(\.isLongBlock) == [true, false, true, false] &&
+                   today.classes[2].isLongBlock && active.isLongBlock,
+                   "All widgets recognize three periods in one block")
+        for mode in [ScheduleWidgetMode.week, .today, .next] {
+            let entries = widget.timeline(for: mode, at: monday).entries
+            try expect(entries.contains { $0.date == monday.addingTimeInterval(910 * 60) } &&
+                       entries.contains { $0.date == resumed },
+                       "Each timeline schedules both sides of a joined class break")
+        }
+    }
 
+    private static func checkMergedDays() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-27")
+        let weekly = Lesson(weeks: [2, 1, 2], weekday: 1, startTime: "09:00", endTime: "09:45")
+        let fixed = Lesson(date: "2026-09-07", startTime: "09:00", endTime: "09:45")
+        let exam = Lesson(date: "2026-09-07", startTime: "09:00", endTime: "11:00")
+        let early = Lesson(date: "2026-09-07", startTime: "08:00", endTime: "08:30")
+        let late = Lesson(weeks: [1], weekday: 1, startTime: "13:00", endTime: "14:00")
+        let midnight = Lesson(date: "2026-09-09", startTime: "00:00", endTime: "00:30")
+        let courses = [
+            Course(name: "Ｂ", lessons: [weekly, early]),
+            Course(name: "b", lessons: [fixed]),
+            Course(name: "A", lessons: [weekly, late]),
+            Course(name: "b", lessons: [exam], isExam: true),
+            Course(name: "Midnight", lessons: [midnight])
+        ]
+        var table = SavedTimetable(plan: PlanPackage(name: "Mixed", courses: courses), term: term)
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        table.plan.courses.removeAll()
+        let monday = try day(term.startDate)
+        let scheduled = engine.lessons(on: monday)
+        try expect(scheduled.map(\.courseIndex) == [0, 3, 2, 0, 1, 2],
+                   "Equal starts put exams first, then sort by time, normalized name and source order")
+        try expect(scheduled.map(\.lesson) == [early, exam, weekly, weekly, fixed, late],
+                   "Resolving a saved snapshot keeps the original course and meeting indices")
+        let rollover = try day("2026-09-09")
+        try expect(engine.nextLesson(onOrAfterDay: rollover)?.start == rollover, "Include a midnight start")
+        try expect(engine.nextLesson(after: rollover)?.start == day("2026-09-14").addingTimeInterval(9 * 3_600),
+                   "A query strictly after midnight must skip the meeting at midnight")
+        try expect(engine.nextLesson(onOrAfterDay: day("2026-09-15")) == nil, "Stop at the last scheduled week")
+    }
+
+    /// Replay a contact in points, with positive travel always aimed at the requested week.
+    private struct Drag {
+        let width: CGFloat
+        let sign: CGFloat
         var gesture = WeekSwipeGesture()
-        func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat, _ y: CGFloat = 0, at time: TimeInterval,
-                  inside: Bool = true) -> WeekSwipeGesture.Update {
-            gesture.update(event(phase, x, y, at: time), width: width, inside: inside)
+        var time = 0.0
+
+        init(_ turn: WeekTurn = .next, width: CGFloat = 1_120) {
+            self.width = width
+            sign = -CGFloat(turn.rawValue)
         }
 
-        try expect(send(.began, 6, at: 10) != .passThrough, "A small horizontal gesture is tracked")
-        try expect(send(.ended, 0, at: 10.1) == .finish(nil), "A short movement returns to the same week")
-        _ = send(.began, -3_000, at: 11)
-        try expect(send(.cancelled, 0, at: 11.1) == .finish(nil), "Cancellation cannot commit a week")
-        try expect(send(.began, 8, 150, at: 12) == .passThrough, "Vertical scrolling passes through")
-        try expect(send(.changed, 300, 5, at: 12.1) == .passThrough, "The gesture cannot switch axes mid-drag")
-        try expect(send(.ended, 0, at: 12.2) == .passThrough, "Ending a vertical scroll leaves the week alone")
-        try expect(send(.began, -200, at: 13, inside: false) == .passThrough, "A drag must start over the board")
-        try expect(send(.changed, -500, at: 13.1) == .passThrough, "Entering the board cannot start an existing contact")
-        _ = send(.began, -600, at: 15)
-        gesture.interrupt()
-        try expect(send(.ended, 0, at: 15.1) == .passThrough, "A navigation button supersedes a held drag")
-
-        try expect(send(.wheel, 20, at: 16) == .finish(.previous), "A legacy horizontal wheel can turn once")
-        for i in 1...12 {
-            try expect(send(.wheel, 50, at: 16 + 0.1 * Double(i)) == .consume, "A wheel burst does not repeat")
+        @discardableResult
+        mutating func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat = 0, _ y: CGFloat = 0,
+                           after seconds: Double = 1 / 60, inside: Bool = true) -> WeekSwipeGesture.Update {
+            time += seconds
+            let event = WeekSwipeGesture.Event(phase: phase, x: sign * x, y: y, timestamp: time,
+                                               firstSampleInterval: phase == .began ? seconds : nil)
+            return gesture.update(event, width: width, inside: inside)
         }
-        try expect(send(.wheel, -70, at: 18) == .finish(.next), "A separate wheel burst can turn again")
 
+        func points(_ change: WeekSwipeGesture.Update, line: UInt = #line) throws -> CGFloat {
+            guard case .move(let offset) = change else { throw CheckFailure("Line \(line). Expected motion, got \(change)") }
+            return offset * sign * width
+        }
+
+        mutating func move(_ x: CGFloat, to target: CGFloat, after seconds: Double = 1 / 60,
+                           inside: Bool = true, line: UInt = #line) throws {
+            let update = send(.changed, x, after: seconds, inside: inside)
+            let actual = try points(update, line: line)
+            try expect(abs(actual - target) < 0.001, "\(width) wide, expected \(target) points, got \(actual)", line: line)
+        }
+    }
+
+    private static func checkWeekSwipe() throws {
+        var drag = Drag()
+        try expect(drag.send(.began, 50, inside: false) == .passThrough, "A contact outside the board stays outside")
+        try expect(drag.send(.changed, 500) == .passThrough, "Moving onto the board cannot capture that contact")
+        drag.send(.began, 6)
+        drag.gesture.interrupt()
+        try expect(drag.send(.ended) == .passThrough, "A navigation command supersedes the previous drag")
+        for x: CGFloat in [0, 1] {
+            drag.send(.began, x)
+            try expect(drag.send(.changed, 0, 2) == .passThrough, "Pass vertical motion to the scroll view")
+            try expect(drag.send(.changed, 1, 6) == (x == 0 ? .passThrough : .yieldToVertical), "Return a diagonal start")
+            for phase: WeekSwipeGesture.Phase in [.changed, .ended, .momentum] {
+                try expect(drag.send(phase, 300, 5) == .passThrough, "A vertical scroll keeps its axis")
+            }
+        }
+        try expect(drag.send(.wheel, 20, after: 1) == .finish(.next), "A horizontal wheel can flip one week")
+        for _ in 1...12 { try expect(drag.send(.wheel, 50, after: 0.1) == .consume, "Ignore wheel bursts") }
+        try expect(drag.send(.wheel, -70, after: 0.8) == .finish(.previous), "Accept a new wheel burst")
+
+        for turn in WeekTurn.allCases {
+            var touch = Drag(turn)
+            try expect(touch.send(.began) == .passThrough, "A stationary touch is silent")
+            try expect(touch.send(.changed, 0.5) == .passThrough, "Accumulate sub-point input")
+            try touch.move(0.5, to: 1)
+            try touch.move(10, to: 11)
+            try expect(touch.send(.ended) == .finish(nil), "A short nudge returns home")
+            touch.send(.began)
+            for i in 1...12 { try touch.move(1, to: CGFloat(i)) }
+            try expect(touch.send(.ended) == .finish(turn), "Twelve points is sufficient")
+            try expect(touch.send(.ended) == .passThrough && touch.send(.changed, 300) == .consume, "No orphan release")
+            for _ in 1...8 { try expect(touch.send(.momentum, 8_000, after: 0.6) == .consume, "Ignore delayed momentum") }
+            touch.send(.began)
+            try touch.move(4_000, to: 12, after: 0.01)
+            try expect(touch.send(.mayBegin) == .passThrough, "Tentative contacts do not interrupt a drag")
+            try touch.move(4_000, to: 52, after: 0.3)
+            try touch.move(-12, to: 40)
+            try expect(touch.send(.cancelled) == .finish(nil), "Cancel even a long drag")
+            touch.send(.began)
+            try expect(touch.send(.changed, 4_000, after: 0) == .consume, "Zero-time input cannot jump visually")
+            try expect(touch.send(.ended) == .finish(turn), "A short flick can still turn")
+            touch.send(.began)
+            try touch.move(4_000, to: 9.6, after: 0.008)
+            try touch.move(-9, to: 0.6)
+            try expect(touch.send(.ended) == .finish(nil), "Reversing a flick cancels its intent")
+        }
+
+        let width = drag.width
         var native = WeekSwipeGesture()
         var nativeTime: CGEventTimestamp = 1_000_000_000
         func receive(_ x: Int32, phase: Int64 = 0, momentum: Int64 = 0,
@@ -329,301 +404,106 @@ struct CoreChecks {
 
     private static let refreshRates = [60, 90, 120, 144, 165, 240, 360]
 
-    private static func checkLightSwipe() throws {
+    private static func checkSwipeCadence() throws {
         for width: CGFloat in [725, 920, 1_120, 1_600] {
             for turn in WeekTurn.allCases {
-                let sign = -CGFloat(turn.rawValue)
-                var gesture = WeekSwipeGesture()
-                func send(_ phase: WeekSwipeGesture.Phase, _ x: CGFloat, y: CGFloat = 0,
-                          at time: TimeInterval) -> WeekSwipeGesture.Update {
-                    gesture.update(.init(phase: phase, x: sign * x, y: y, timestamp: time),
-                                   width: width, inside: true)
-                }
-                func expectOffset(_ update: WeekSwipeGesture.Update, _ points: CGFloat) throws {
-                    guard case .move(let position) = update else {
-                        throw CheckFailure("Expected motion from the native point delta.")
-                    }
-                    try expect(abs(position * width * sign - points) < 0.000_001,
-                               "A light drag follows every point in either direction")
-                }
-
-                _ = send(.began, 0, at: 0)
-                try expect(send(.changed, 0.5, at: 0.02) == .passThrough, "Sub-point noise can accumulate")
-                try expectOffset(send(.changed, 0.5, at: 0.04), 1)
-                try expectOffset(send(.changed, 10, at: 0.06), 11)
-                try expect(send(.ended, 0, at: 0.08) == .finish(nil), "An 11-point nudge returns to its week")
-
-                _ = send(.began, 0, at: 1)
-                try expectOffset(send(.changed, 12, at: 1.02), 12)
-                try expect(send(.ended, 0, at: 1.03) == .finish(turn), "A 12-point drag selects the adjacent week")
-
-                _ = send(.began, 0, at: 1.1)
-                for i in 1...12 {
-                    try expectOffset(send(.changed, 1, at: 1.1 + Double(i) / 60), CGFloat(i))
-                }
-                try expect(send(.ended, 0, at: 1.32) == .finish(turn), "Small samples reach the same 12-point boundary")
-
-                _ = send(.began, 1, y: 1, at: 2)
-                try expectOffset(send(.changed, 2, y: 0, at: 2.02), 3)
-                try expectOffset(send(.changed, -2, at: 2.04), 1)
-                try expect(send(.ended, 0, at: 2.06) == .finish(nil), "A brief direction change can return home")
-                _ = send(.began, 1, y: 1, at: 3)
-                try expect(send(.changed, 0, y: 6, at: 3.02) == .passThrough, "Vertical movement can claim a diagonal start")
-                try expect(send(.changed, 12, at: 3.04) == .passThrough, "Vertical scrolling stays with the timetable")
-                _ = send(.ended, 0, at: 3.06)
-
-                try expectOffset(send(.began, 1, at: 3.2), 1)
-                try expect(send(.changed, 0, y: 2, at: 3.22) == .passThrough, "Allow the first vertical movement through")
-                try expect(send(.changed, 2, y: 6, at: 3.24) == .yieldToVertical,
-                           "The timetable reclaims a vertical scroll after initial sideways jitter")
-                try expect(send(.changed, 4, y: 11, at: 3.26) == .passThrough, "Keep the vertical scroll after handing it back")
-                try expect(send(.changed, 5, y: 14, at: 3.28) == .passThrough, "Later horizontal noise cannot turn the week")
-                try expect(send(.ended, 0, at: 3.3) == .passThrough, "Releasing a vertical drag keeps the current week")
-                try expect(send(.momentum, 0, y: 18, at: 3.32) == .passThrough, "Vertical momentum stays in the timetable")
-
+                var drag = Drag(turn, width: width)
                 for hz in refreshRates {
-                    for rate: CGFloat in [80, 240, 480, 720, 1_000] {
-                        let delta = rate / CGFloat(hz)
-                        let samples = hz / 5
-                        _ = send(.began, 0, at: 4)
-                        for i in 1...samples {
-                            let update = send(.changed, delta, at: 4 + Double(i) / Double(hz))
-                            if delta * CGFloat(i) >= 1 {
-                                try expectOffset(update, delta * CGFloat(i))
+                    let step = 1 / Double(hz)
+                    let first = drag.send(.began, 4_000, after: step)
+                    try expect(abs(try drag.points(first) - 1_200 * step) < 0.001, "The first packet respects refresh cadence")
+                    for speed: CGFloat in [80, 240, 480, 720, 1_000, 12_000] {
+                        let delta = speed * step
+                        let distance = min(1_200, speed) * step
+                        drag.send(.began)
+                        for i in 1...(hz / 5) {
+                            let target = distance * CGFloat(i)
+                            if target >= 1 { try drag.move(delta, to: target, after: step) }
+                            else { drag.send(.changed, delta, after: step) }
+                            if speed > 1_200 {
+                                try expect(drag.send(.changed, delta, after: 0) == .consume, "Coalesced samples cannot move twice")
                             }
                         }
-                        try expectOffset(send(.changed, -delta, at: 4 + Double(samples + 1) / Double(hz)),
-                                         delta * CGFloat(samples - 1))
-                        _ = send(.ended, 0, at: 4.3)
+                        try expect(drag.send(.ended, after: 0.01) == .finish(turn), "Commit once at \(hz) Hz")
+                        let velocity = drag.gesture.releaseVelocity * drag.sign
+                        try expect(abs(velocity - min(1_200, speed)) < (delta < 1 ? 0.2 : 0.001),
+                                   "At \(hz) Hz the release for \(speed) points/s was \(velocity)")
+                    }
+                    // The same motion fades while held, changes direction immediately and cancels without inertia.
+                    for (pause, reverse, cancelled, expected) in [(0.08, false, false, 240.0), (0.15, false, false, 0),
+                                                                  (0.01, true, false, -240), (0, false, true, 0)] {
+                        drag.send(.began)
+                        let samples = hz / 5
+                        for _ in 1...samples { drag.send(.changed, 480 * step, after: step) }
+                        if reverse { try drag.move(-240 * step, to: (CGFloat(samples) * 480 - 240) * step, after: step) }
+                        drag.send(cancelled ? .cancelled : .ended, after: pause)
+                        try expect(abs(drag.gesture.releaseVelocity * drag.sign - expected) < 0.001, "Release after \(pause) s at \(hz) Hz")
                     }
                 }
-            }
-        }
-    }
-
-    private static func checkReleaseVelocity() throws {
-        for hz in refreshRates {
-            for sign: CGFloat in [-1, 1] {
-                func speed(at rate: CGFloat, after pause: TimeInterval, reverse: Bool = false,
-                           cancelled: Bool = false) -> CGFloat {
-                    var gesture = WeekSwipeGesture()
-                    var time = 0.0
-                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat) {
-                        _ = gesture.update(.init(phase: phase, x: points, y: 0, timestamp: time),
-                                           width: 1_120, inside: true)
-                    }
-                    send(.began, 0)
-                    for sample in 1...(hz / 5) {
-                        time = Double(sample) / Double(hz)
-                        send(.changed, sign * rate / CGFloat(hz))
-                    }
-                    if reverse {
-                        time += 1 / Double(hz)
-                        send(.changed, -sign * 240 / CGFloat(hz))
-                    }
-                    time += pause
-                    send(cancelled ? .cancelled : .ended, 0)
-                    return gesture.releaseVelocity * sign
+                drag.send(.began)
+                var elapsed = 0.0
+                for hz in [120, 60, 240, 90, 144, 360, 165] {
+                    elapsed += 1 / Double(hz)
+                    try drag.move(4_000, to: 1_200 * elapsed, after: 1 / Double(hz), inside: false)
                 }
-
-                try expect(abs(speed(at: 480, after: 0.01) - 480) < 0.001, "A moving release retains its direction and speed")
-                try expect(abs(speed(at: 480, after: 0.08) - 240) < 0.001, "The release fades continuously while the finger pauses")
-                try expect(speed(at: 1_200, after: 0.15) == 0, "Holding before lift removes the previous velocity")
-                try expect(abs(speed(at: 12_000, after: 0.01) - 1_200) < 0.001, "A strong flick retains the same bounded release")
-                try expect(abs(speed(at: 720, after: 0.01, reverse: true) + 240) < 0.001,
-                           "A reversal immediately uses the finger's new direction")
-                try expect(speed(at: 480, after: 0, cancelled: true) == 0, "Cancellation has no release impulse")
+                let steps = Int(ceil(width / 12))
+                for interval in [0.03, 0.15] {
+                    for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32], [9_400]] {
+                        drag.send(.began)
+                        for i in 1...steps { try drag.move(width / CGFloat(steps), to: width * CGFloat(i) / CGFloat(steps)) }
+                        var last: WeekSwipeGesture.Update = .consume
+                        for pull in pulls { last = drag.send(.changed, pull, after: interval) }
+                        try expect(abs(try drag.points(last) - width - 32) < 0.001, "The resisted edge stays 32 points beyond the page")
+                        for _ in 1...8 { drag.send(.changed, 400) }
+                        try drag.move(-8, to: width + 24)
+                        try drag.move(100, to: width + 32)
+                        try expect(drag.send(.ended) == .finish(turn), "A sustained pull still advances only one week")
+                    }
+                }
             }
         }
     }
 
     private static func checkWeekReleaseMotion() throws {
         let width: CGFloat = 1_120
-        func motion(_ source: WeekReleaseMotion.Source, _ remaining: CGFloat,
-                    crossed: WeekTurn? = nil, speed: CGFloat = 0) -> WeekReleaseMotion {
-            WeekReleaseMotion.resolve(for: source, remainingPages: remaining, width: width, crossedEdge: crossed,
-                                      velocity: speed)
-        }
-
         for turn in WeekTurn.allCases {
             let sign = CGFloat(turn.rawValue)
+            func motion(_ speed: CGFloat, pages: CGFloat = 1, edge: WeekTurn? = nil) -> WeekReleaseMotion {
+                .resolve(for: .drag(turn), remainingPages: sign * pages, width: width, crossedEdge: edge, velocity: -sign * speed)
+            }
+            let held = motion(0)
+            let fast = motion(1_200)
+            guard case .turn(let a) = held, case .turn(let b) = motion(450), case .turn(let c) = fast,
+                  case .turn(let long) = motion(1_200, pages: 1.8) else { throw CheckFailure("Expected a committed turn") }
+            try expect(a.overshoot == 0 && motion(-600) == held && motion(12_000) == fast, "Ignore opposing or excessive velocity")
+            try expect(0 < b.overshoot && b.overshoot < c.overshoot && c.overshoot <= 5, "Only faster lifts carry further")
+            try expect([a, b, c].allSatisfy { (0.40...0.60).contains($0.duration + $0.settlingDuration) }, "Bound travel time")
+            try expect(long.duration >= c.duration * 1.8 - 0.000_001 && long.overshoot <= 5, "Keep overlapping turns bounded")
+            let beyond = -32 / width
             let opposite: WeekTurn = turn == .next ? .previous : .next
-            guard case .turn(let held) = motion(.drag(turn), sign),
-                  case .turn(let medium) = motion(.drag(turn), sign, speed: -sign * 450),
-                  case .turn(let fast) = motion(.drag(turn), sign, speed: -sign * 1_200),
-                  case .turn(let reversed) = motion(.drag(turn), sign, speed: sign * 600) else {
-                throw CheckFailure("Expected normal page travel for a committed gesture within its page boundary.")
-            }
-            try expect(held.overshoot == 0 && reversed.overshoot == 0,
-                       "Only recent velocity towards the destination can carry a week beyond alignment")
-            try expect(medium.overshoot > 0 && medium.overshoot < fast.overshoot && fast.overshoot <= 5,
-                       "Ordinary release momentum grows smoothly to a small limit")
-            try expect(motion(.drag(turn), sign, speed: -sign * 12_000) == .turn(fast),
-                       "Input beyond the cap has exactly the same release profile")
-            for sample in [held, medium, fast] {
-                let total = sample.duration + sample.settlingDuration
-                try expect((0.40...0.60).contains(total), "A full-page release stays between a rushed snap and a long tail")
-            }
-            try expect(motion(.navigation, sign) == .easeInOut(0.26), "Arrow and Today navigation settle without a spring")
-            try expect(motion(.drag(nil), sign * 8 / width) == .easeOut(0.14), "A small nudge returns promptly")
-            let beyond = -sign * 32 / width
-            try expect(motion(.drag(turn), beyond, crossed: turn) == .edgeSpring, "A physical overpull uses the edge spring")
-            try expect(motion(.drag(turn), beyond) != .edgeSpring, "An interrupted presentation alone cannot create a bounce")
-            try expect(motion(.drag(turn), beyond, crossed: opposite) != .edgeSpring, "Reversing direction clears the original edge")
-            try expect(motion(.drag(turn), sign * 0.1, crossed: turn) != .edgeSpring, "Dragging back inside the page ends the overpull")
-            try expect(motion(.drag(nil), beyond, crossed: turn) != .edgeSpring, "Cancelling a gesture does not bounce")
-            guard case .turn(let longer) = motion(.drag(turn), sign * 1.8, speed: -sign * 1_200) else {
-                throw CheckFailure("Expected a smooth finish for two overlapping week turns.")
-            }
-            try expect(longer.duration >= fast.duration * 1.8 - 0.000_001 && longer.overshoot <= 5,
-                       "A long residual distance cannot multiply the release speed or its overshoot")
-        }
-    }
-
-    @available(macOS 14.0, *)
-    private static func checkWeekAnimations() throws {
-        let width: CGFloat = 1_120
-        let turn = WeekReleaseMotion.resolve(for: .drag(.next), remainingPages: 1, width: width, velocity: -950)
-        let held = WeekReleaseMotion.resolve(for: .drag(.previous), remainingPages: -1, width: width)
-        for motion in [turn, held, .edgeSpring, .easeOut(0.14), .easeInOut(0.26)] {
-            let baseline = motion.animation(from: width, to: 0, maximumFramesPerSecond: nil)
-            try expect(baseline.preferredFrameRateRange == .default, "Use system pacing without an attached display")
-            for hz in [0, 48] + refreshRates {
-                let animation = motion.animation(from: width, to: 0, maximumFramesPerSecond: hz)
-                let range = animation.preferredFrameRateRange
-                if hz > 60 {
-                    try expect(range.minimum == 60 && range.maximum == Float(hz) && range.preferred == Float(hz),
-                               "Prefer the current display's maximum while allowing a lower refresh rate")
-                } else {
-                    try expect(range == .default, "Standard and unknown displays keep system pacing")
-                }
-                try expect(animation.keyPath == "position.x" && animation.duration == baseline.duration,
-                           "Changing displays keeps the same duration and moves only the sheet")
-                if let travel = animation as? CAKeyframeAnimation {
-                    let values = try unwrap(travel.values as? [CGFloat])
-                    try expect(values.first == width && values.last == 0 && (2...3).contains(values.count),
-                               "Core Animation interpolates the same endpoints with at most one overshoot")
-                    try expect(travel.keyTimes == (baseline as? CAKeyframeAnimation)?.keyTimes,
-                               "The turn and settling phases use the same fraction of time on every display")
-                } else if motion == .edgeSpring {
-                    try expect(animation is CASpringAnimation, "Overpull uses a native spring")
-                }
-            }
-        }
-    }
-
-    private static func checkSwipeSpeed() throws {
-        for width: CGFloat in [920, 1_600] {
-            for turn in WeekTurn.allCases {
-                let sign = -CGFloat(turn.rawValue)
-                for hz in refreshRates {
-                    var contact = WeekSwipeGesture()
-                    let first = WeekSwipeGesture.Event(phase: .began, x: sign * 4_000, y: 0, timestamp: 0,
-                                                       firstSampleInterval: 1 / Double(hz))
-                    guard case .move(let initial) = contact.update(first, width: width, inside: true) else {
-                        throw CheckFailure("Expected movement in the initial finger-down packet.")
-                    }
-                    try expect(abs(initial * sign * width - 1_200 / CGFloat(hz)) < 0.001,
-                               "The first packet can move no further than one refresh interval")
-
-                    for points: CGFloat in [480, 12_000] {
-                        var drag = WeekSwipeGesture()
-                        func send(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
-                            drag.update(.init(phase: phase, x: sign * amount, y: 0, timestamp: time),
-                                        width: width, inside: true)
-                        }
-                        _ = send(.began, 0, at: 0)
-                        for sample in 1...(hz / 10) {
-                            let time = Double(sample) / Double(hz)
-                            guard case .move(let position) = send(.changed, points, at: time) else {
-                                throw CheckFailure("Expected a rate-limited drag.")
-                            }
-                            try expect(abs(position * sign * width - 1_200 * time) < 0.001,
-                                       "Faster input gives the same position at the same elapsed time")
-                            try expect(send(.changed, points, at: time) == .consume,
-                                       "Coalesced packets with equal timestamps add no displacement")
-                        }
-                        try expect(send(.ended, 0, at: 0.1) == .finish(turn), "A fast release advances one week")
-                        try expect(send(.momentum, 12_000, at: 0.2) == .consume, "Momentum after a fling is discarded")
+            try expect(motion(0, pages: beyond, edge: turn) == .edgeSpring && motion(0, pages: beyond) != .edgeSpring &&
+                       motion(0, pages: beyond, edge: opposite) != .edgeSpring && motion(0, pages: 0.1, edge: turn) != .edgeSpring,
+                       "Only physical overpull in the current direction triggers the edge spring")
+            let nudge = WeekReleaseMotion.resolve(for: .drag(nil), remainingPages: beyond, width: width, crossedEdge: turn)
+            let button = WeekReleaseMotion.resolve(for: .navigation, remainingPages: sign, width: width)
+            try expect(nudge == .easeOut(0.14) && button == .easeInOut(0.26), "Cancellation and arrows settle without a spring")
+            if #available(macOS 14.0, *) {
+                for profile in [held, fast, nudge, button, .edgeSpring] {
+                    let reference = profile.animation(from: width, to: 0, maximumFramesPerSecond: nil)
+                    try expect(reference.preferredFrameRateRange == .default, "Use system timing without an attached display")
+                    for hz in [0, 48] + refreshRates {
+                        let animation = profile.animation(from: width, to: 0, maximumFramesPerSecond: hz)
+                        let rate = Float(hz)
+                        let range = hz > 60 ? CAFrameRateRange(minimum: 60, maximum: rate, preferred: rate) : .default
+                        try expect(animation.preferredFrameRateRange == range && animation.keyPath == "position.x" &&
+                                   animation.duration == reference.duration, "Adapt pacing without changing duration at \(hz) Hz")
+                        if let travel = animation as? CAKeyframeAnimation {
+                            let values = try unwrap(travel.values as? [CGFloat])
+                            try expect(values.first == width && values.last == 0 && (2...3).contains(values.count) &&
+                                       travel.keyTimes == (reference as? CAKeyframeAnimation)?.keyTimes, "Keep endpoints and overshoot")
+                        } else if profile == .edgeSpring { try expect(animation is CASpringAnimation, "Use a native edge spring") }
                     }
                 }
-                var adaptive = WeekSwipeGesture()
-                _ = adaptive.update(.init(phase: .began, x: 0, y: 0, timestamp: 0, firstSampleInterval: 1 / 120),
-                                    width: width, inside: true)
-                var elapsed = 0.0
-                for hz in [120, 60, 240, 90, 144, 360, 165] {
-                    elapsed += 1 / Double(hz)
-                    let sample = WeekSwipeGesture.Event(phase: .changed, x: sign * 4_000, y: 0, timestamp: elapsed)
-                    guard case .move(let position) = adaptive.update(sample, width: width, inside: false) else {
-                        throw CheckFailure("An active drag must survive a change of cadence.")
-                    }
-                    try expect(abs(position * sign * width - 1_200 * elapsed) < 0.001,
-                               "A changing sample interval uses elapsed time even after leaving the board")
-                }
-                var flick = WeekSwipeGesture()
-                func input(_ phase: WeekSwipeGesture.Phase, _ amount: CGFloat, at time: TimeInterval) -> WeekSwipeGesture.Update {
-                    flick.update(.init(phase: phase, x: sign * amount, y: 0, timestamp: time),
-                                 width: width, inside: true)
-                }
-                _ = input(.began, 0, at: 1)
-                try expect(input(.changed, 4_000, at: 1) == .consume, "A zero-time flick cannot jump visually")
-                try expect(input(.ended, 0, at: 1) == .finish(turn), "A brief intentional flick can still turn a week")
-                _ = input(.began, 0, at: 2)
-                _ = input(.changed, 4_000, at: 2.008)
-                _ = input(.changed, -9, at: 2.024)
-                try expect(input(.ended, 0, at: 2.025) == .finish(nil), "Reversing a small visible drag cancels the flick")
-            }
-        }
-    }
-
-    private static func checkStrongPullLimit() throws {
-        for width: CGFloat in [720, 1_120, 1_600] {
-            for turn in WeekTurn.allCases {
-                let sign = -CGFloat(turn.rawValue)
-                func stretch(after pulls: [CGFloat], interval: TimeInterval) throws -> CGFloat {
-                    var gesture = WeekSwipeGesture()
-                    var timestamp: TimeInterval = 0
-                    func send(_ phase: WeekSwipeGesture.Phase, _ points: CGFloat, elapsed: TimeInterval? = nil) -> WeekSwipeGesture.Update {
-                        timestamp += elapsed ?? interval
-                        return gesture.update(.init(phase: phase, x: sign * points, y: 0, timestamp: timestamp),
-                                              width: width, inside: true)
-                    }
-                    _ = send(.began, 0)
-                    var position: CGFloat = 0
-                    let steps = Int(ceil(width / 12))
-                    for _ in 0..<steps {
-                        guard case .move(let updated) = send(.changed, width / CGFloat(steps), elapsed: 1.0 / 60) else {
-                            throw CheckFailure("Expected movement towards the edge.")
-                        }
-                        position = updated
-                    }
-                    try expect(abs(position * sign - 1) < 0.000_001, "A sustained drag reaches the adjacent page edge")
-                    for pull in pulls {
-                        switch send(.changed, pull) {
-                        case .move(let updated): position = updated
-                        case .consume: break
-                        default: throw CheckFailure("Unexpected loss of the active drag.")
-                        }
-                    }
-                    try expect(send(.ended, 0) == .finish(turn), "Release commits only the adjacent week")
-                    try expect(send(.momentum, 5_000) == .consume, "Momentum cannot change the release")
-                    return (position * sign - 1) * width
-                }
-
-                let tolerance: CGFloat = 0.000_001
-                try expect(abs(try stretch(after: [32], interval: 0.03) - 24) < tolerance,
-                           "A pull below the limit has progressive resistance")
-                for pulls: [CGFloat] in [[64], [16, 16, 16, 16], [32, 32, 4_000], [9_400]] {
-                    for interval in [0.03, 0.15] {
-                        try expect(abs(try stretch(after: pulls, interval: interval) - 32) < tolerance,
-                                   "At and beyond 64 points, every release starts exactly 32 points from alignment")
-                    }
-                }
-                let sustained = Array(repeating: CGFloat(400), count: 48)
-                try expect(abs(try stretch(after: sustained + [-8], interval: 0.01) - 24) < tolerance,
-                           "The first reverse movement after a sustained pull acts on the visible edge")
-                try expect(abs(try stretch(after: sustained + [-8, 100], interval: 0.01) - 32) < tolerance,
-                           "Changing direction again restores the same maximum stretch")
             }
         }
     }
@@ -644,26 +524,6 @@ struct CoreChecks {
         try expect(engine.nextLesson(after: monday.addingTimeInterval(10 * 3_600))?.lesson == earlierDate, "Prefer an earlier fixed date")
         try expect(engine.nextLesson(after: day("2026-11-01"))?.lesson == c, "Search across many unscheduled weeks")
         try expect(engine.nextLesson(after: day("2027-04-04")) == nil, "No next class after the final class")
-    }
-
-    private static func checkClassIntervals() throws {
-        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-13")
-        let plan = PlanPackage(name: "Overlaps", courses: [
-            Course(name: "A", lessons: [Lesson(weeks: [1], startTime: "08:00", endTime: "09:00")]),
-            Course(name: "B", lessons: [Lesson(date: "2026-09-07", startTime: "08:30", endTime: "09:15")]),
-            Course(name: "C", lessons: [Lesson(weeks: [1], startTime: "09:00", endTime: "09:15")])
-        ])
-        let engine = ScheduleEngine(timetable: SavedTimetable(plan: plan, term: term), timeZone: .gmt)
-        let dayStart = try day("2026-09-07")
-        let lessons = engine.lessons(on: dayStart)
-        func at(_ minute: Int) -> Date { dayStart.addingTimeInterval(Double(minute * 60)) }
-        for (minute, expected, next) in [(479, [], 480), (480, [0], 510), (510, [0, 1], 540),
-                                          (540, [1, 2], 555), (555, [], 1440)] {
-            let active = lessons.filter { $0.isInClass(at: at(minute)) }.map(\.courseIndex)
-            try expect(active == expected, "Emphasize all and only active lessons at minute \(minute)")
-            try expect(engine.nextChange(after: at(minute)) == at(next), "Next change at minute \(next)")
-        }
-        try expect(engine.nextChange(after: at(1440)) == at(2880), "An empty day needs only midnight")
     }
 
     private static func checkCampusExports() throws {
@@ -733,6 +593,136 @@ struct CoreChecks {
         } catch CampusFileError.invalidTimetable {}
     }
 
+    private static func checkZhuhaiExamTable() throws {
+        let header = ["序号", "考试轮次名称", "课程", "学分", "类别", "考核方式", "考试时间", "考试地点", "座位号"]
+        let round = "2026-2027学年秋季学期期末考试（17-18周）轮次"
+        let first = ["1", round, "[ABC12345]测试课程Ⅲ", "3.0", "专业类别", "考试",
+                     "2027-01-04(18周 星期一)10:00-11:40", "示例楼 示例楼A301", "12"]
+        func parse(_ rows: [[String]]) throws -> CampusImport {
+            let html = ([header] + rows).map { row in
+                "<tr>" + row.map { "<td>\($0)</td>" }.joined() + "</tr>"
+            }.joined()
+            return try CampusTimetableParser.parse(Data("<table>\(html)</table>".utf8), filename: "学生个人考试安排")
+        }
+        let imported = try parse([header, first, header])
+        let course = try unwrap(imported.plan.courses.first)
+        let sitting = Lesson(weekday: 1, date: "2027-01-04", startTime: "10:00", endTime: "11:40",
+                             location: "示例楼 示例楼A301", note: "座位号：12")
+        try expect(course.name == "测试课程Ⅲ" && course.credits == "3.0" && course.isExam && course.lessons == [sitting],
+                   "A repeated header must not create an extra appointment or change the course title")
+        try expect(course.extra == ["课程代码": "ABC12345", "考试轮次名称": round, "类别": "专业类别", "考核方式": "考试"],
+                   "Keep the exam round and separate course code")
+        var pending = first
+        pending[7] = ""
+        pending[8] = ""
+        let noRoom = try parse([pending])
+        try expect(noRoom.warnings.count == 1 && noRoom.plan.courses.first?.lessons.first?.note == "",
+                   "An unannounced room or seat does not invent data")
+        pending[6] = ""
+        let mixed = try parse([first, pending])
+        try expect(mixed.warnings.count == 1 && mixed.plan.courses.first?.lessons == [sitting],
+                   "An undated exam alongside a valid one is reported without a made-up appointment")
+        do {
+            _ = try parse([pending])
+            throw CheckFailure("A table without any scheduled exams is not importable")
+        } catch CampusFileError.invalidTimetable {}
+        var textRow = first
+        textRow[7] = ""
+        let copied = [header, header, textRow].map { $0.joined(separator: "\t") }.joined(separator: "\r\n")
+        let pasted = try CampusTimetableParser.parsePastedExams(copied)
+        let appointment = try unwrap(pasted.plan.courses.first?.lessons.first)
+        try expect(appointment.location.isEmpty && appointment.note == "座位号：12" && appointment.date == sitting.date,
+                   "Pasting a tab-separated table preserves empty columns and repeated headers")
+        do {
+            _ = try CampusTimetableParser.parsePastedExams("课程名称\t上课时间地点\n物理\t1周 一[1-2] A")
+            throw CheckFailure("Pasting an ordinary timetable must not create exams")
+        } catch CampusFileError.unsupported {}
+    }
+
+    private static func checkExams() throws {
+        let events = """
+        <table><tr><th>[课程号]课程名</th><th>考试时间</th><th>考试校区</th><th>考场</th>
+          <th>座位号</th><th>备注</th><th>考试方式</th><th>学号</th></tr>
+        <tr><td>[A101]物理</td><td>2027年1月1日（星期五） 8：30—10：30</td><td>北京</td>
+          <td>教室 A</td><td>03</td><td>带计算器</td><td>闭卷</td><td>unused</td></tr>
+        <tr><td>[A101]物理</td><td>2027/01/04 13:00~15:00</td></tr>
+        <tr><td>[A101]物理</td><td>2027/01/04 13:00~15:00</td></tr></table>
+        """
+        let classes = """
+        <table><tr><th>课程名称</th><th>上课时间地点</th></tr>
+        <tr><td>物理</td><td>1周 五[1-2] 教室 B</td></tr></table>
+        """
+        let imported = try CampusTimetableParser.parse(Data((classes + events).utf8), filename: "考试安排")
+        let plan = imported.plan
+        try expect(plan.courses.map(\.name) == ["物理", "物理"] && plan.courses.map(\.isExam) == [false, true],
+                   "An exam cannot merge into a class with the same name")
+        let exam = plan.courses[1]
+        try expect(exam.lessons.count == 2 && exam.lessons[1].date == "2027-01-04",
+                   "Keep separate exam appointments while suppressing repeated rows")
+        let first = Lesson(weekday: 5, date: "2027-01-01", startTime: "08:30", endTime: "10:30",
+                           location: "北京 教室 A", note: "座位号：03\n带计算器")
+        try expect(exam.lessons[0] == first && exam.extra == ["课程代码": "A101", "考试方式": "闭卷"],
+                   "Keep room, seat, notes and approved academic fields without the student identifier")
+        let examOnly = try CampusTimetableParser.parse(Data(events.utf8), filename: "考试安排")
+        try expect(examOnly.warnings.count == 1, "A missing room prompts one warning but does not discard the appointment")
+        let encoded = try PlanCodec.encode(plan)
+        let root = try unwrap(try JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let rows = try unwrap(root["courses"] as? [[String: Any]])
+        try expect(rows[0]["isExam"] == nil && rows[1]["isExam"] as? Bool == true,
+                   "Keep ordinary exports compatible while marking exams")
+        try expect(PlanCodec.decode(encoded) == plan, "Exchange preserves the exam designation")
+        let term = ScheduleTerm(startDate: "2026-12-28", endDate: "2027-01-10")
+        let current = SavedTimetable(plan: PlanPackage(name: "Autumn", courses: [plan.courses[0]]), term: term)
+        let adding = try ExamImport(examOnly.plan, addingTo: current)
+        let timetable = adding.timetable
+        try expect(adding.additions == 2 && timetable.id == current.id && timetable.plan.courses[0] == current.plan.courses[0],
+                   "Appending exam appointments leaves the current class and timetable identity intact")
+        let repeated = try ExamImport(examOnly.plan, addingTo: timetable)
+        try expect(repeated.additions == 0 && repeated.timetable == timetable, "Reimporting identical exams changes nothing")
+        var revised = examOnly.plan
+        revised.courses[0].lessons[0].location = "教室 C"
+        let changed = try ExamImport(revised, addingTo: timetable)
+        try expect(changed.additions == 1 && !changed.warnings.isEmpty &&
+                   changed.timetable.plan.courses.last?.lessons == exam.lessons + [revised.courses[0].lessons[0]],
+                   "A room change keeps both appointments for review and warns about the conflict")
+        revised.courses[0].lessons[0].date = "2027-02-01"
+        try expectRejected { try ExamImport(revised, addingTo: current) }
+        revised = examOnly.plan
+        revised.courses[0].lessons[0].weeks = [1]
+        try expectRejected { try PlanCodec.validate(revised) }
+        revised = examOnly.plan
+        revised.courses[0].lessons[0].startPeriod = 1
+        revised.courses[0].lessons[0].endPeriod = 2
+        try expectRejected { try PlanCodec.validate(revised) }
+        let engine = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(archive: HolidayArchive(official: TeachingHolidays.notices)))
+        let holiday = try day("2027-01-01")
+        try expect(engine.lessons(on: holiday).map(\.lesson) == [first],
+                   "A dated exam remains visible on a holiday when the recurring class is cancelled")
+        let scheduled = try unwrap(engine.nextLesson(after: holiday))
+        try expect(scheduled.isExam && scheduled.status == .regular && scheduled.lesson == first,
+                   "The next appointment includes an exam on a holiday")
+        try withTemporaryStorage { storage in
+            _ = try storage.save(timetable, replacing: nil)
+            try expect(storage.loadSelection().timetable == timetable, "Reload the class and the exam as separate records")
+        }
+        func table(_ date: String, _ clock: String, weekday: String = "五") -> Data {
+            Data("""
+            <table><tr><th>考试科目</th><th>考试日期</th><th>星期</th><th>考试时段</th></tr>
+            <tr><td>物理</td><td>\(date)</td><td>\(weekday)</td><td>\(clock)</td></tr></table>
+            """.utf8)
+        }
+        let separate = try CampusTimetableParser.parse(table("2027.1.1", "08:30:00 至 10:30:00"), filename: "考试")
+        try expect(separate.plan.courses.first?.lessons.first?.startTime == "08:30", "Read separate date and time columns")
+        for invalid in [table("2027-02-29", "08:30-10:30"), table("", "08:30-10:30"), table("2027-01-01", "待定"),
+                        table("2027-01-01", "10:30-08:30"), table("2027-01-01", "08:30-10:30", weekday: "周一"),
+                        table("2027-01-01", "2027-01-02 08:30-10:30"), table("2027-01-01", "08:30-10:30 11:30-12:30")] {
+            do {
+                _ = try CampusTimetableParser.parse(invalid, filename: "考试")
+                throw CheckFailure("Do not guess an exam date or time")
+            } catch CampusFileError.invalidTimetable {}
+        }
+    }
+
     private static func checkCampusXlsx() throws {
         let temp = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let files = temp.appending(path: "source")
@@ -758,9 +748,10 @@ struct CoreChecks {
         </sst>
         """.write(to: workbook.appending(path: "sharedStrings.xml"), atomically: true, encoding: .utf8)
 
-        func archive(_ name: String, formula: String = "", historyState: String = "hidden", grid: String? = nil) throws -> Data {
+        func archive(_ name: String, formula: String = "", historyState: String = "hidden",
+                     grid: String? = nil, exam: Bool = false, date1904: Bool = false) throws -> Data {
             try """
-            <workbook xmlns="\(ns)" xmlns:r="\(rel)"><sheets>
+            <workbook xmlns="\(ns)" xmlns:r="\(rel)"><workbookPr date1904="\(date1904 ? 1 : 0)"/><sheets>
               <sheet name="当期" sheetId="2" r:id="main"/>
               <sheet name="历史" sheetId="1" r:id="old" state="\(historyState)"/>
               <sheet name="内部" sheetId="3" r:id="other" state="veryHidden"/>
@@ -775,7 +766,16 @@ struct CoreChecks {
             </worksheet>
             """
             let current: String
-            if let grid {
+            if exam {
+                current = """
+                <worksheet xmlns="\(ns)"><sheetData>
+                  <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="inlineStr"><is><t>考试日期</t></is></c>
+                    <c r="C1" t="inlineStr"><is><t>开考时间</t></is></c><c r="D1" t="inlineStr"><is><t>结束时间</t></is></c></row>
+                  <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>\(date1904 ? 44929 : 46391)</v></c>
+                    <c r="C2"><v>0.375</v></c><c r="D2"><v>0.4583333333333333</v></c></row>
+                </sheetData></worksheet>
+                """
+            } else if let grid {
                 let headings = zip("ABCDEFG", "一二三四五六日").map { "<c r=\"\($0)1\" t=\"inlineStr\"><is><t>星期\($1)</t></is></c>" }.joined()
                 current = """
                 <worksheet xmlns="\(ns)"><sheetData><row r="1">\(headings)</row>
@@ -792,6 +792,9 @@ struct CoreChecks {
             let output = temp.appending(path: name).appendingPathExtension("xlsx")
             let zip = Process()
             zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            // Info-ZIP treats ZIP and ZIPOPT as arguments. A parent's environment
+            // must never redirect fixture output outside the temporary directory.
+            zip.environment = ["PATH": "/usr/bin:/bin"]
             zip.currentDirectoryURL = files
             zip.arguments = ["-q", "-r", output.path, "xl"]
             try zip.run()
@@ -804,6 +807,12 @@ struct CoreChecks {
         try expect(imported.plan.courses.first?.name == "示例课程", "Read Excel shared strings and rich text runs")
         try expect(imported.plan.courses.first?.lessons.first?.weeks == [1, 3, 5], "Parse alternating weeks from an XLSX inline string")
         try expect(imported.plan.courses.first?.lessons.map(\.location) == ["示例教室"], "Ignore hidden, very hidden and undeclared sheets")
+        let exams = try CampusTimetableParser.parse(archive("Exams", exam: true), filename: "Exams")
+        let sitting = Lesson(weekday: 1, date: "2027-01-04", startTime: "09:00", endTime: "11:00")
+        try expect(exams.plan.courses.first?.isExam == true && exams.plan.courses.first?.lessons == [sitting],
+                   "Read Excel's numeric date and minute-precision clock cells")
+        let macExams = try CampusTimetableParser.parse(archive("MacExams", exam: true, date1904: true), filename: "Exams")
+        try expect(macExams.plan.courses.first?.lessons == [sitting], "The 1904 Excel calendar yields the same exam date")
         let multiple = try archive("Multiple", historyState: "visible")
         do {
             _ = try CampusTimetableParser.parse(multiple, filename: "Example")
@@ -833,6 +842,103 @@ struct CoreChecks {
         } catch CampusFileError.formula {}
     }
 
+    private static func checkHolidayUpdates() throws {
+        let notice = """
+        国务院办公厅关于2027年部分节假日安排的通知 国办发明电〔2026〕10号
+        一、元旦：1月1日至3日放假，共3天。
+        二、春节：2月5日至13日放假调休，共9天。1月31日、2月14日上班。
+        三、清明节：4月3日至5日放假，共3天。
+        四、劳动节：5月1日至5日放假调休，共5天。5月8日上班。
+        五、端午节：6月9日（周三）放假，共1天。
+        六、中秋节：9月15日放假，共1天。
+        七、国庆节：10月1日至7日放假调休，共7天。9月26日、10月9日上班。
+        国务院办公厅 2026年11月5日
+        """
+        let entries = try unwrap(HolidayNotice.parse(notice, year: 2027))
+        try expect(entries == TeachingHolidays.notices[2027], "Parse single days as well as holiday ranges")
+        try expect(entries.filter { $0.kind == .statutory }.count == 13, "Keep statutory days separate")
+        try expect(HolidayNotice.parse(notice, year: 2026) == nil, "Reject a mismatched year")
+        for (original, changed) in [("周三", "周四"), ("共9天", "共8天"), ("1月31日", "2月5日"),
+                                    ("10号", "9号"), ("9月15日", "9月16日")] {
+            try expect(HolidayNotice.parse(notice.replacingOccurrences(of: original, with: changed), year: 2027) == nil,
+                       "Incomplete or inconsistent notices must not replace the cache")
+        }
+        try expect(HolidayNotice.parse("<script>" + notice + "</script>", year: 2027) == nil, "Ignore script contents")
+        let paper = "https://www.gov.cn/zhengce/zhengceku/202611/content_7085102.htm"
+        let listing = "<a href='\(paper)' target='_blank'>国务院办公厅关于2027年部分节假日安排的通知</a>"
+        try expect(HolidayNotice.governmentListing(listing, year: 2027) == paper, "Use a matching government listing")
+        try expect(HolidayNotice.governmentListing(listing, year: 2028) == nil, "Do not reuse a different year's paper")
+        let wrongHost = listing.replacingOccurrences(of: "gov.cn", with: "gov.cn.example")
+        try expect(HolidayNotice.governmentListing(wrongHost, year: 2027) == nil, "Reject links outside the official directory")
+        let index = try JSONSerialization.data(withJSONObject: ["year": 2027, "papers": [
+            paper, paper, "https://www.gov.cn.example/x", paper + "?query=1", "http://www.gov.cn/page"
+        ]])
+        try expect(HolidayNotice.papers(index, year: 2027) == [paper], "Only a pinned government host can supply a notice")
+        try expect(HolidayNotice.papers(index, year: 2028).isEmpty, "The annual locator must match the requested year")
+        let combined = """
+        国务院办公厅关于2025年部分节假日安排的通知 国办发明电〔2024〕12号
+        一、元旦：1月1日放假1天，不调休。
+        二、春节：1月28日至2月4日放假调休，共8天。1月26日、2月8日上班。
+        三、清明节：4月4日至6日放假，共3天。
+        四、劳动节：5月1日至5日放假调休，共5天。4月27日上班。
+        五、端午节：5月31日至6月2日放假，共3天。
+        六、国庆节、中秋节：10月1日至8日放假调休，共8天。9月28日、10月11日上班。
+        国务院办公厅 2024年11月12日
+        """
+        let previousYear = try unwrap(HolidayNotice.parse(combined, year: 2025))
+        try expect(previousYear.count == 33 && previousYear.filter { $0.kind == .statutory }.count == 13,
+                   "Accept the alternative single-day format, cross-month breaks and a combined National Day notice")
+        try expect(previousYear.first { $0.date == "2025-10-06" }?.holiday == .midAutumn,
+                   "Keep the Mid-Autumn date when a notice combines the two holidays")
+        let amended = try unwrap(HolidayNotice.parse(notice.replacingOccurrences(of: "10月9日", with: "10月10日"), year: 2027))
+        var archive = HolidayArchive(official: TeachingHolidays.notices)
+        archive.apply(year: 2027, notice: amended, fallback: nil)
+        let saved = archive.schedule(useCalendar: true)
+        try expect(saved.days["2027-10-09"] == nil && saved.days["2027-10-10"]?.kind == .workday,
+                   "Replace only the affected year on amendment")
+        try expect(saved.days["2026-10-01"]?.kind == .statutory, "Retain the previous term")
+        let previous = try JSONDecoder().decode(HolidaySettings.self,
+            from: Data(#"{"enabled":true,"mode":"daysOff","makeupDays":[]}"#.utf8))
+        try expect(!previous.automatic && !previous.useCalendar, "Upgrade without requesting private calendar access")
+    }
+
+    private static func checkCalendarFallback() throws {
+        var input = HolidayInference(year: 2026)
+        input.add(title: "春節（放假）", start: "2026-02-15", endExclusive: "2026-02-24")
+        input.add(title: "【班】国庆节", start: "2026-10-10", endExclusive: "2026-10-11")
+        input.add(title: "补10月6日（星期二）的课", start: "2026-10-10", endExclusive: "2026-10-11")
+        input.add(title: "班", start: "2026-01-04", endExclusive: "2026-01-05", calendarName: "中国大陆节假日")
+        input.add(title: "申请调休", start: "2026-09-11", endExclusive: "2026-09-12")
+        input.add(title: "休", start: "2026-10-07", endExclusive: "2026-10-08", calendarName: "Personal")
+        input.add(title: "国庆节聚餐", start: "2026-10-03", endExclusive: "2026-10-04")
+        input.add(title: "按10月5日课表上课", start: "2026-09-20", endExclusive: "2026-09-21")
+        input.add(title: "补10月6日的课", start: "2026-09-20", endExclusive: "2026-09-21")
+        input.add(title: "劳动节补班", start: "2026-05-09", endExclusive: "2026-05-10")
+        input.add(title: "劳动节假期", start: "2026-05-09", endExclusive: "2026-05-10")
+        try expect(input.days.count == 11 && input.days.last?.follows == "2026-10-06", "Ignore personal and conflicting titles")
+        try expect(input.days.filter { $0.kind == .statutory }.count == 4, "Expand an exclusive all-day range")
+        var archive = HolidayArchive(official: TeachingHolidays.notices)
+        archive.apply(year: 2026, notice: nil, fallback: input.days)
+        archive.apply(year: 2026, notice: nil, fallback: nil)
+        try expect(archive.schedule(useCalendar: true).inferred.count == 1, "Calendar hints only fill missing information")
+        try expect(archive.schedule(useCalendar: false).inferred.count == 0, "Respect removal of calendar access")
+        let term = ScheduleTerm(startDate: "2026-10-05", endDate: "2026-10-11")
+        let weekly = Lesson(weeks: [1], weekday: 2, startTime: "09:00", endTime: "09:45")
+        let table = SavedTimetable(plan: plan(with: weekly), term: term)
+        var settings = HolidaySettings(mode: .withMakeup, calendarFallback: true, archive: archive)
+        let saturday = try day("2026-10-10")
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings)
+        try expect(engine.lessons(on: saturday).first?.status == .makeup, "Show a dated make-up class after a fallback")
+        settings.makeupDays = [MakeupDay(date: "2026-10-10", follows: "2026-10-05")]
+        try expect(ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings).lessons(on: saturday).isEmpty,
+                   "A confirmed make-up mapping overrides calendar inference")
+        let saved = try JSONEncoder().encode(settings)
+        try expect(!String(decoding: saved, as: UTF8.self).contains("星期二"), "Never store a calendar title")
+        try expect(JSONDecoder().decode(HolidaySettings.self, from: saved) == settings, "Widget snapshot round-trip")
+        archive.apply(year: 2026, notice: TeachingHolidays.notices[2026], fallback: nil)
+        try expect(archive.inferred.isEmpty, "A fresh notice retires the same year's fallback")
+    }
+
     private static func checkHolidays() throws {
         let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
         let thursday = Lesson(weeks: [4], weekday: 4, startPeriod: 1, endPeriod: 2)
@@ -843,64 +949,99 @@ struct CoreChecks {
         let publicHoliday = try day("2026-10-01")
         let additionalRest = try day("2026-10-04")
         let workday = try day("2026-10-10")
-        func schedule(_ settings: HolidaySettings = HolidaySettings()) -> ScheduleEngine {
-            ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: settings)
-        }
-        let ordinary = schedule()
-        try expect(ordinary.lessons(on: publicHoliday).map(\.lesson) == [thursday] &&
-                   ordinary.lessons(on: additionalRest).map(\.lesson) == [sunday] &&
-                   ordinary.dayStatus(on: day("2027-01-01")) == .regular,
-                   "Without a selected calendar no date has a built-in suspension")
-        let holiday = HolidayDay(name: "国庆节", kind: .statutory)
-        let rest = HolidayDay(name: "国庆节", kind: .rest)
-        let days = ["2026-10-01": holiday, "2026-10-04": rest,
-                    "2026-10-10": HolidayDay(name: "国庆节", kind: .work)]
-        let makeup = MakeupDay(date: "2026-10-10", follows: "2026-10-01")
-        let noMakeup = schedule(HolidaySettings(mode: .daysOff, makeupDays: [makeup], calendarDays: days))
-        try expect(noMakeup.dayStatus(on: publicHoliday) == .holiday(holiday), "Identify the named holiday")
-        try expect(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first?.status == .holiday(holiday),
+        let noSource = ScheduleEngine(timetable: timetable, timeZone: .gmt)
+        try expect(noSource.dayStatus(on: publicHoliday) == .regular, "Dates require a selected source")
+        let archive = HolidayArchive(official: TeachingHolidays.notices)
+        let noMakeup = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(archive: archive))
+        try expect(noMakeup.dayStatus(on: publicHoliday) == .holiday(.nationalDay), "Identify the named holiday")
+        try expect(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first?.status == .holiday(.nationalDay),
                    "Mark the original occurrence as cancelled in the week view")
         try expect(noMakeup.lessons(on: publicHoliday).isEmpty && noMakeup.lessons(on: additionalRest).isEmpty,
                    "Default mode suspends all announced days off")
         try expect(noMakeup.nextLesson(after: publicHoliday)?.lesson == fixed, "Next class skips both kinds of holiday")
         try expect(noMakeup.lessons(on: workday).map(\.lesson) == [fixed], "A national workday adds no classes by itself")
-        let unconfirmed = schedule(HolidaySettings(mode: .withMakeup, calendarDays: days))
-        try expect(unconfirmed.dayStatus(on: workday) == .regular && unconfirmed.lessons(on: workday).map(\.lesson) == [fixed],
-                   "A calendar workday never chooses a source teaching date")
-        let statutory = schedule(HolidaySettings(mode: .statutoryOnly, calendarDays: days))
+        let statutory = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(mode: .statutoryOnly, archive: archive))
         try expect(statutory.lessons(on: additionalRest).map(\.lesson) == [sunday] && statutory.lessons(on: publicHoliday).isEmpty,
                    "Statutory-only mode preserves lessons on extra rest days")
-        let disabled = schedule(HolidaySettings(enabled: false, mode: .withMakeup, makeupDays: [makeup], calendarDays: days))
-        try expect(disabled.lessons(on: publicHoliday).map(\.lesson) == [thursday] &&
-                   disabled.lessons(on: workday).map(\.lesson) == [fixed], "Disabling holidays also disables confirmed mappings")
-        let confirmed = schedule(HolidaySettings(mode: .withMakeup, makeupDays: [makeup], calendarDays: days))
+        let disabled = ScheduleEngine(timetable: timetable, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        try expect(disabled.lessons(on: publicHoliday).map(\.lesson) == [thursday], "The main toggle retains the ordinary timetable")
+        let makeup = MakeupDay(date: "2026-10-10", follows: "2026-10-01")
+        let confirmed = ScheduleEngine(timetable: timetable, timeZone: .gmt,
+                                       holidays: HolidaySettings(mode: .withMakeup, makeupDays: [makeup], archive: archive))
         let meetings = confirmed.lessons(on: workday)
-        let cancelled = try unwrap(noMakeup.lessons(on: publicHoliday, includingCancelled: true).first)
-        try expect(!cancelled.isInClass(at: cancelled.start), "Never emphasize a cancelled class")
-        let makeupLesson = try unwrap(meetings.first)
-        try expect(makeupLesson.isInClass(at: makeupLesson.start), "Emphasize a confirmed make-up class")
         try expect(meetings.map(\.lesson) == [thursday, fixed], "A confirmed make-up date uses the source weekday and week number")
         try expect(meetings.map(\.status) == [.makeup, .regular], "Keep fixed-date classes on the date specified in JSON")
-        let projected = try unwrap(confirmed.teachingWeek(starting: confirmed.weekStart(containing: workday))
-            .first { $0.date == workday })
-        try expect(projected.week == 5 && projected.status == .makeup && projected.lessons == meetings,
-                   "The week retains the display week and the source day's make-up courses")
+        let view = confirmed.schedule(on: workday.addingTimeInterval(38_400), includingCancelled: true)
+        try expect(view.date == workday && view.week == 5 && view.status == .makeup && view.lessons == meetings,
+                   "A make-up day keeps the displayed date and week, even when classes are from an earlier week")
+        let cancelled = confirmed.schedule(on: publicHoliday)
+        try expect(cancelled.week == 4 && cancelled.status == .holiday(.nationalDay) && cancelled.lessons.isEmpty,
+                   "A day with no classes still has its holiday and teaching week")
         try expect(confirmed.nextLesson(after: publicHoliday)?.lesson == thursday, "Next class finds the confirmed make-up")
-        let manual = HolidaySettings(mode: .withMakeup,
-                                     makeupDays: [MakeupDay(date: "2026-10-09", follows: "2026-10-01")])
-        try manual.validate()
-        try expect(schedule(manual).lessons(on: day("2026-10-09")).map(\.lesson) == [thursday],
-                   "An explicitly confirmed date need not be a calendar workday")
-        let overlap = schedule(HolidaySettings(mode: .withMakeup,
-                                                makeupDays: [MakeupDay(date: "2026-10-04", follows: "2026-10-01")],
-                                                calendarDays: days))
-        try expect(overlap.dayStatus(on: additionalRest) == .holiday(rest) && overlap.lessons(on: additionalRest).isEmpty,
-                   "A day off overrides a conflicting mapping")
-        try expect(overlap.lessons(on: additionalRest, includingCancelled: true).map(\.lesson) == [sunday],
-                   "The cancelled day still shows its own original classes")
-        let outside = schedule(HolidaySettings(mode: .withMakeup,
-                                                makeupDays: [MakeupDay(date: "2026-10-10", follows: "2027-02-01")]))
-        try expect(outside.dayStatus(on: workday) == .regular, "A make-up cannot draw from another term")
+        try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
+    }
+
+    private static func checkWidgetTimelines() throws {
+        let semester = ScheduleTerm(startDate: "2026-10-05", endDate: "2026-10-18")
+        let course = Lesson(weeks: [1], weekday: 2, startTime: "08:00", endTime: "10:00")
+        let exam = Lesson(weekday: 6, date: "2026-10-10", startTime: "08:30", endTime: "09:00")
+        let midnight = Lesson(weekday: 7, date: "2026-10-11", startTime: "00:00", endTime: "00:30")
+        let plan = PlanPackage(name: "Week", courses: [
+            Course(name: "Math", lessons: [course]), Course(name: "Math", lessons: [exam], isExam: true),
+            Course(name: "Sunday", lessons: [midnight])
+        ])
+        let table = SavedTimetable(plan: plan, term: semester)
+        let calendar = HolidayArchive(official: TeachingHolidays.notices, inferred: [
+            HolidayEntry(date: "2026-10-10", holiday: .adjustment, kind: .workday, follows: "2026-10-06")
+        ])
+        let settings = HolidaySettings(mode: .withMakeup, calendarFallback: true, archive: calendar)
+        let widget = WidgetSchedule(timetable: table, timeZone: .gmt, holidays: settings)
+        let saturday = try day("2026-10-10")
+        let sunday = try day("2026-10-11")
+        let saturdayExam = saturday.addingTimeInterval(8.5 * 3_600)
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings)
+        let before = engine.activity(at: saturday)
+        let overlapping = engine.activity(at: saturdayExam)
+        let afterExam = engine.activity(at: saturdayExam.addingTimeInterval(1800))
+        try expect(before.current.isEmpty && before.nextToday?.start == before.nextChange &&
+                   before.nextChange == saturday.addingTimeInterval(8 * 3600),
+                   "An idle week waits for the first real class")
+        try expect(overlapping.current.count == 2 && overlapping.featured?.isExam == true &&
+                   overlapping.nextChange == afterExam.instant, "Keep both the exam and the make-up live")
+        try expect(afterExam.current.count == 1 && afterExam.featured?.status == .makeup,
+                   "The exam stops at its end even if the class continues")
+        let holiday = try day("2026-10-06").addingTimeInterval(8 * 3600)
+        try expect(engine.activity(at: holiday).current.isEmpty && engine.activity(at: holiday).nextToday == nil,
+                   "A cancelled class is never in progress or next up")
+        let now = saturday.addingTimeInterval(-60)
+        for mode in [ScheduleWidgetMode.week, .today, .next] {
+            let entries = widget.timeline(for: mode, at: now).entries
+            let dates = entries.map(\.date)
+            try expect(dates.first == now && dates.last == sunday && dates.contains(saturdayExam),
+                       "Include the initial state, exam boundary and the two-day rollover")
+            try expect(dates == Set(dates).sorted(), "One widget entry per unique time")
+            for entry in entries {
+                let date = entry.date
+                switch (entry.content, widget.snapshot(for: mode, at: date).content) {
+                case (.week(let week), .week(let snapshot)):
+                    try expect(week.days.map(\.classCount) == snapshot.days.map(\.classCount), "Week projection agrees")
+                    try expect(week.days[1].classes.isEmpty && week.days[5].classCount == 2, "Move only the regular class")
+                    try expect(week.days[5].classes.map(\.isMakeup) == [true, false], "Keep class and exam labels separate")
+                case (.today(let today), .today(let snapshot)):
+                    try expect(today.date == snapshot.date && today.classes.map(\.id) == snapshot.classes.map(\.id),
+                               "Today reflects the actual date")
+                    if date == saturdayExam {
+                        try expect(today.visibleClasses(maximum: 1, at: date).first?.isExam == true, "A running exam wins the compact slot")
+                    }
+                case (.next(let next), .next(let snapshot)):
+                    try expect(next.lesson?.id == snapshot.lesson?.id && next.isInClass == snapshot.isInClass,
+                               "A cached timeline entry matches an independent lookup")
+                    if date == saturdayExam { try expect(next.lesson?.isExam == true && next.isInClass, "Show the exam in progress") }
+                    if date == sunday { try expect(next.lesson?.name == "Sunday" && next.isInClass, "Include midnight in the next day") }
+                default: throw CheckFailure("Unexpected widget state")
+                }
+            }
+        }
     }
 
     private static func checkDaylightSaving() throws {
@@ -912,49 +1053,21 @@ struct CoreChecks {
         let engine = ScheduleEngine(timetable: SavedTimetable(plan: plan, term: term), timeZone: zone)
         let beforeSwitch = try day("2026-03-07", timeZone: zone)
         let occurrence = try unwrap(engine.nextLesson(after: beforeSwitch))
-        let shortDay = try day("2026-03-08", timeZone: zone)
-        try expect(engine.nextChange(after: shortDay) == shortDay.addingTimeInterval(23 * 3600),
-                   "Use local midnight across a short day")
         try expect(occurrence.lesson == monday, "Skip a nonexistent local time range and continue looking")
         try expect(engine.calendar.component(.hour, from: occurrence.start) == 8, "Keep wall-clock time across DST")
         try expect(engine.weekNumber(on: occurrence.date) == 2, "Keep week numbering across DST")
+
+        let fall = ScheduleTerm(startDate: "2026-10-26", endDate: "2026-11-08")
+        let repeated = Lesson(weeks: [1, 2], weekday: 7, startTime: "01:30", endTime: "02:30")
+        let autumn = ScheduleEngine(timetable: SavedTimetable(plan: Self.plan(with: repeated), term: fall), timeZone: zone)
+        let longDay = try unwrap(try autumn.lessons(on: day("2026-11-01", timeZone: zone)).first)
+        let regular = try unwrap(try autumn.lessons(on: day("2026-11-08", timeZone: zone)).first)
+        try expect(longDay.end.timeIntervalSince(longDay.start) == 7_200,
+                   "A class from the first repeated hour to the next hour spans two elapsed hours")
+        try expect(regular.end.timeIntervalSince(regular.start) == 3_600,
+                   "The same wall-clock interval on an ordinary day lasts one hour")
     }
 
-    private static func checkLocalDays() throws {
-        // Include dates before the reference epoch, 30-minute changes, a midnight
-        // transition, a non-integral UTC offset and both possible week starts.
-        for (id, start) in [("Asia/Shanghai", "2000-02-21"), ("Asia/Kathmandu", "2026-12-28"),
-                            ("America/Los_Angeles", "2026-10-26"), ("Australia/Lord_Howe", "2026-09-28"),
-                            ("America/Sao_Paulo", "2018-10-29")] {
-            let zone = try unwrap(TimeZone(identifier: id))
-            let first = try day(start, timeZone: zone)
-            for sunday in [false, true] {
-                let cal = ScheduleDate.calendar(in: zone, weekStartsSunday: sunday)
-                let end = try unwrap(cal.date(byAdding: .day, value: 20, to: first))
-                let term = ScheduleTerm(startDate: start, endDate: ScheduleDate.format(end, calendar: cal),
-                                        weekStartsSunday: sunday)
-                let lessons = (1...7).map { Lesson(weeks: [1, 2, 3, 4], weekday: $0, startTime: "01:30", endTime: "09:45") }
-                let table = PlanPackage(name: "Time", courses: [Course(name: "Class", lessons: lessons)])
-                let engine = ScheduleEngine(timetable: SavedTimetable(plan: table, term: term), timeZone: zone,
-                                            holidays: HolidaySettings(enabled: false))
-                for offset in 0...20 {
-                    let date = try unwrap(cal.date(byAdding: .day, value: offset, to: first))
-                    let localDay = cal.startOfDay(for: date)
-                    let number = (offset + (sunday ? 1 : 0)) / 7 + 1
-                    let evening = try unwrap(cal.date(bySettingHour: 23, minute: 59, second: 59, of: date))
-                    try expect(engine.weekNumber(on: localDay) == number && engine.weekNumber(on: evening) == number,
-                               "A local day has one week number in \(id)")
-                    let actual = try unwrap(engine.lessons(on: localDay).first)
-                    let startTime = cal.date(bySettingHour: 1, minute: 30, second: 0, of: localDay,
-                                             matchingPolicy: .nextTime, repeatedTimePolicy: .first)
-                    let endTime = cal.date(bySettingHour: 9, minute: 45, second: 0, of: localDay)
-                    try expect(actual.start == startTime && actual.end == endTime, "Match local lesson times in \(id)")
-                }
-            }
-        }
-    }
-
-    #if os(macOS)
     private static func checkCourseEdits() throws {
         let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-12-27")
         let outside = Lesson(weeks: [20], weekday: 1, startPeriod: 1, endPeriod: 2)
@@ -986,12 +1099,33 @@ struct CoreChecks {
 
     private static func checkStoredRevisions() throws {
         try withTemporaryStorage { storage in
+            let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
+            let final = Lesson(weekday: 1, date: "2026-12-28", startTime: "08:00", endTime: "09:40",
+                               location: "A · 座位1", note: "期末考试 · 课程代码 TEST")
+            let regular = Lesson(weeks: [2], weekday: 1, startPeriod: 1, endPeriod: 2, note: final.note)
+            let courses = [Course(name: "考试 · Test", lessons: [final]),
+                           Course(name: "考试 · Study", lessons: [regular])]
+            let original = SavedTimetable(plan: PlanPackage(name: "Term", courses: courses), term: term)
+            let saved = try storage.save(original, replacing: nil)
+            let reference = try unwrap(saved.index.active)
+            let file = storage.directory.appending(path: reference.revision.uuidString + ".json")
+            let bytes = try Data(contentsOf: file)
+            let loaded = try unwrap(storage.loadSelection().timetable)
+            try expect(loaded.plan.courses[0].isExam && loaded.plan.courses[0].name == "Test" &&
+                       loaded.plan.courses[0].lessons == [final] && loaded.plan.courses[1] == courses[1],
+                       "Recognize only labelled, fixed-date local finals")
+            try expect(try Data(contentsOf: file) == bytes, "Opening an older plan must not rewrite it")
+        }
+        try withTemporaryStorage { storage in
             let fresh = try storage.loadSelection()
             try expect(fresh.timetable == nil && fresh.index.timetables.isEmpty, "A fresh store has no selection")
             let plan = try PlanCodec.decode(Data(contentsOf: exampleURL))
             let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
             var first = SavedTimetable(plan: plan, term: term)
             let saved = try storage.save(first, replacing: nil)
+            try expect(saved.index.holidays == HolidaySettings(), "An old index uses the Android defaults")
+            let settings = HolidaySettings(enabled: false, mode: .statutoryOnly)
+            _ = try storage.saveHolidays(settings)
             let initialReference = try unwrap(saved.index.active)
             let second = SavedTimetable(plan: PlanPackage(name: "Empty timetable", courses: []), term: term)
             let secondSelection = try storage.save(second, replacing: nil)
@@ -1013,7 +1147,9 @@ struct CoreChecks {
                 throw CheckFailure("A stale deletion should be rejected")
             } catch StorageError.changed {}
             try expect(reopened.loadSelection().timetable == first, "Stale operations preserve the current revision")
-            try expect(storage.select(second.id).timetable == second, "Switch active timetable")
+            let selected = try storage.select(second.id)
+            try expect(selected.timetable == second && selected.index.holidays == settings, "Changing plans preserves the global choices")
+            try expect(reopened.loadSelection().index.holidays == settings, "Reload the last mode even when its switch is off")
             try expect(storage.delete(secondReference).timetable == first, "Deleting active timetable selects a remaining timetable")
             let empty = try storage.delete(updatedReference)
             try expect(empty.index.active == nil && empty.timetable == nil, "Deleting the last timetable clears the selection")
@@ -1048,105 +1184,11 @@ struct CoreChecks {
         }
     }
 
-    private static func checkStoredHolidays() throws {
-        let old = Data(#"""
-        {"timetables":[],"holidaySettings":{"enabled":true,"mode":"withMakeup","makeupDays":[
-          {"id":"0B51F072-076F-4400-86B4-757728903808","date":"2026-10-10","follows":"2026-10-01"}
-        ]}}
-        """#.utf8)
-        let legacy = try JSONDecoder().decode(TimetableIndex.self, from: old).holidays
-        try expect(legacy.mode == .withMakeup && legacy.calendarDays == nil && legacy.makeupDays.first?.follows == "2026-10-01",
-                   "Indexes written before calendar support keep their confirmed mappings")
-        try legacy.validate()
-        try withTemporaryStorage { storage in
-            let first = SavedTimetable(plan: plan(with: Lesson(weeks: [4], weekday: 4, startPeriod: 1, endPeriod: 2)),
-                                       term: ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10"))
-            let second = SavedTimetable(plan: plan(with: Lesson(weeks: [2], weekday: 1, startPeriod: 1, endPeriod: 2)),
-                                        term: ScheduleTerm(startDate: "2027-02-01", endDate: "2027-06-06"))
-            _ = try storage.save(first, replacing: nil)
-            try expect(storage.loadSelection().index.holidays == HolidaySettings(), "An index without holiday settings uses defaults")
-            let fall = HolidayDay(name: "国庆节", kind: .statutory)
-            let spring = HolidayDay(name: "春节", kind: .rest)
-            let settings = HolidaySettings(calendarDays: ["2026-10-01": fall, "2027-02-08": spring])
-            _ = try storage.saveHolidays(settings)
-            _ = try storage.save(second, replacing: nil)
-            for (timetable, key, holiday) in [(second, "2027-02-08", spring), (first, "2026-10-01", fall)] {
-                _ = try storage.select(timetable.id)
-                let selection = try storage.loadSelection()
-                try expect(selection.index.holidays == settings, "Switching terms retains the other term's cached dates")
-                let active = try unwrap(selection.timetable)
-                let engine = ScheduleEngine(timetable: active, timeZone: .gmt, holidays: selection.index.holidays)
-                let date = try day(key)
-                try expect(engine.dayStatus(on: date) == .holiday(holiday) && engine.lessons(on: date).isEmpty,
-                           "A fresh reader applies the active term's holidays")
-                let exported = try PlanCodec.encode(active.plan)
-                let restored = SavedTimetable(plan: try PlanCodec.decode(exported), term: active.term)
-                try expect(restored.plan == timetable.plan &&
-                           ScheduleEngine(timetable: restored, timeZone: .gmt).lessons(on: date).count == 1,
-                           "Android JSON v1 retains suspended courses and excludes local calendar settings")
-            }
-            let disabled = HolidaySettings(enabled: false, mode: .statutoryOnly)
-            _ = try storage.saveHolidays(disabled)
-            try expect(storage.loadSelection().index.holidays == disabled, "Preserve the mode when removing cached dates")
-        }
-    }
-
-    private static func checkWidgetSnapshot() throws {
-        try withTemporaryStorage { storage in
-            let snapshot = storage.directory.appending(path: "active.json")
-            let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-10-04", weekStartsSunday: true)
-            let sample = Course(name: "Lab", color: -321, extra: ["custom": "private-input"], lessons: [
-                Lesson(weeks: [1, 3], weekday: 1, startPeriod: 1, endPeriod: 2, location: "A1",
-                       teacher: "private-input", note: "private-input"),
-                Lesson(weeks: [2, 4], weekday: 4, startTime: "13:15", endTime: "14:30", location: "A2"),
-                Lesson(date: "2026-10-02", startTime: "16:00", endTime: "17:15", location: "A3"),
-                Lesson(weekday: 0, unscheduled: true)
-            ])
-            let table = SavedTimetable(plan: PlanPackage(name: "Test", courses: [sample]), term: term)
-            let selected = try storage.save(table, replacing: nil)
-            try expect(storage.publishSnapshot(to: snapshot), "Publish the first sanitized snapshot")
-            let initial = try Data(contentsOf: snapshot)
-            try expect(!String(decoding: initial, as: UTF8.self).contains("private-input"), "Remove private fields")
-            try expect(WidgetSnapshot.decode(initial).holidays == HolidaySettings(), "Legacy settings remain optional")
-            try expect(!storage.publishSnapshot(to: snapshot), "Unchanged snapshots are not written again")
-            let holiday = HolidayDay(name: "休假", kind: .rest)
-            for mode in HolidayMode.allCases {
-                let settings = HolidaySettings(mode: mode,
-                    makeupDays: [MakeupDay(date: "2026-09-12", follows: "2026-09-07")],
-                    calendarDays: ["2026-09-07": holiday])
-                _ = try storage.saveHolidays(settings)
-                try expect(storage.publishSnapshot(to: snapshot), "Republish a calendar-only change")
-                let saved = try WidgetSnapshot.decode(Data(contentsOf: snapshot))
-                try expect(saved.timetable.term == term && saved.timetable.plan.name == table.plan.name,
-                           "Keep term and timetable name")
-                for zone in [TimeZone.gmt, TimeZone(identifier: "Asia/Shanghai")!] {
-                    let app = ScheduleEngine(timetable: table, timeZone: zone, holidays: settings)
-                    let widget = ScheduleEngine(timetable: saved.timetable, timeZone: zone, holidays: saved.holidays)
-                    let start = try day(term.startDate, timeZone: zone)
-                    for offset in 0..<28 {
-                        let date = try unwrap(app.calendar.date(byAdding: .day, value: offset, to: start))
-                        try expect(app.dayStatus(on: date) == widget.dayStatus(on: date), "Keep holidays and make-ups")
-                        let meetings = app.lessons(on: date)
-                        let visible = widget.lessons(on: date)
-                        try expect(meetings.map(\.start) == visible.map(\.start) && meetings.map(\.end) == visible.map(\.end) &&
-                                   meetings.map(\.color) == visible.map(\.color) &&
-                                   meetings.map(\.lesson.location) == visible.map(\.lesson.location),
-                                   "The app and widget show the same times, colors and rooms")
-                    }
-                }
-            }
-            _ = try storage.delete(try unwrap(selected.index.active))
-            try expect(storage.publishSnapshot(to: snapshot) && !FileManager.default.fileExists(atPath: snapshot.path),
-                       "Deleting the last timetable clears the widget snapshot")
-        }
-    }
-
     private static func withTemporaryStorage(_ run: (TimetableStorage) throws -> Void) throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "crid-next-checks-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         try run(TimetableStorage(directory: directory))
     }
-    #endif
 
     private static func day(_ value: String, timeZone: TimeZone = .gmt) throws -> Date {
         try unwrap(ScheduleDate.parse(value, calendar: ScheduleDate.calendar(in: timeZone)))

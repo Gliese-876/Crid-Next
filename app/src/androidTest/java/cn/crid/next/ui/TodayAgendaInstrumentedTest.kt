@@ -17,6 +17,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.crid.next.MainActivity
 import cn.crid.next.core.*
@@ -363,7 +364,11 @@ class TodayAgendaInstrumentedTest {
         compose.onNodeWithTag("course_editor").assertExists()
         compose.onNodeWithTag("editor_name").performScrollTo().assertTextContains(afternoon.name)
             .performTextReplacement("Edited crossing evening")
-        compose.onNodeWithTag("editor_save").performClick()
+        // The IME animates outside Compose's test clock. Verify the edit and
+        // wait for the save target to return to its resting position before tapping.
+        compose.onNodeWithTag("editor_name").assertTextContains("Edited crossing evening")
+        Espresso.closeSoftKeyboard()
+        compose.onNodeWithTag("editor_save").assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("course_editor").fetchSemanticsNodes().isEmpty() }
         compose.runOnIdle {
             val saved = requireNotNull(repository.state.value.plan).courses

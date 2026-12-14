@@ -22,13 +22,50 @@ enum CampusTimetableParser {
         } catch {
             throw CampusFileError.damaged
         }
+        return try parse(tables, filename: filename)
+    }
+
+    static func parsePastedExams(_ text: String) throws -> CampusImport {
+        guard text.utf8.count <= CampusSpreadsheet.maxBytes else { throw CampusFileError.oversized }
+        let lines = text.drop(while: { $0 == "\u{FEFF}" })
+            .split(maxSplits: CampusSpreadsheet.maxRows, whereSeparator: \.isNewline)
+        guard lines.count <= CampusSpreadsheet.maxRows else { throw CampusFileError.oversized }
+        let separator: Character = text.contains("\t") ? "\t" : "|"
+        var cells: [CampusCell] = []
+        for (row, line) in lines.enumerated() {
+            let values = line.split(separator: separator, maxSplits: CampusSpreadsheet.maxColumns,
+                                    omittingEmptySubsequences: false)
+            guard values.count <= CampusSpreadsheet.maxColumns,
+                  cells.count + values.count <= CampusSpreadsheet.maxCells else { throw CampusFileError.oversized }
+            for (column, value) in values.enumerated() {
+                cells.append(CampusCell(row: row, column: column, text: String(value)))
+            }
+        }
+        let imported = try parse([CampusTable(cells: cells)], filename: String(localized: "Exam Schedule"), pasted: true)
+        guard imported.plan.courses.allSatisfy(\.isExam) else { throw CampusFileError.unsupported }
+        return imported
+    }
+
+    private static func parse(_ tables: [CampusTable], filename: String, pasted: Bool = false) throws -> CampusImport {
         let state = ParseState()
         var recognized = false
         for table in tables {
             let rows = table.rows
+            let examTitle = pasted || filename.contains("考试") || table.worksheetName?.contains("考试") == true ||
+                table.cells.prefix(15).contains { $0.text.contains("考试安排") }
             if let index = rows.firstIndex(where: { row in
                 let labels = Set(row.map { listHeader($0.text) })
-                return labels.contains("上课时间地点") && (labels.contains("课程名称") || labels.contains("课程代码及名称"))
+                if labels.contains("上课时间地点") {
+                    return labels.contains("课程名称") || labels.contains("课程代码及名称")
+                }
+                guard examTitle || labels.contains(where: { $0.contains("考") || $0.contains("座") }) else { return false }
+                let fields = Set(labels.compactMap(examHeader))
+                let explicitlyExam = labels.contains { label in
+                    guard label.contains("考"), let key = examHeader(label) else { return false }
+                    return examTimeFields.contains(key) || key == "考场" || key == "课程名称"
+                }
+                return (fields.contains("课程名称") || fields.contains("课程代码及名称"))
+                    && (explicitlyExam || fields.contains("座位号") || (examTitle && !fields.isDisjoint(with: examTimeFields)))
             }) {
                 parseList(table, rows: rows, header: index, state: state)
                 recognized = true
@@ -43,7 +80,9 @@ enum CampusTimetableParser {
         }
         let courses = state.courses.map(\.course)
         guard !courses.isEmpty else {
-            throw CampusFileError.invalidTimetable(String(localized: "No courses were found in this timetable."))
+            throw CampusFileError.invalidTimetable(state.hasExamTable
+                ? String(localized: "No exams with a confirmed date and time were found.")
+                : String(localized: "No courses were found in this timetable."))
         }
         let name = CampusSemester.name(in: state.semester ?? "") ?? CampusSemester.name(in: filename)
             ?? (filename.isEmpty ? String(localized: "Imported Timetable") : filename)
@@ -53,24 +92,44 @@ enum CampusTimetableParser {
     }
 
     private static func parseList(_ table: CampusTable, rows: [[CampusCell]], header: Int, state: ParseState) {
-        let labels = Dictionary(rows[header].map { (listHeader($0.text), $0.column) }, uniquingKeysWith: { _, last in last })
+        let isExam = !rows[header].contains { listHeader($0.text) == "上课时间地点" }
+        if isExam { state.hasExamTable = true }
+        var labels: [String: Int] = [:]
+        for cell in rows[header] {
+            let label = listHeader(cell.text)
+            if isExam {
+                guard let key = examHeader(label) else { continue }
+                guard labels.updateValue(cell.column, forKey: key) == nil else {
+                    state.errors.append(String(localized: "The exam schedule has duplicate columns."))
+                    return
+                }
+            } else {
+                labels[label] = cell.column
+            }
+        }
         state.semester = rows[..<header].lazy.flatMap { $0 }.map(\.text)
             .first { CampusSemester.name(in: $0) != nil } ?? table.semester ?? state.semester
         let combined = labels["课程代码及名称"] != nil
         for row in rows.dropFirst(header + 1) {
             let fields = Dictionary(row.map { ($0.column, $0.text.campusTrimmed) }, uniquingKeysWith: { _, last in last })
             func field(_ key: String) -> String { labels[key].flatMap { fields[$0] } ?? "" }
-            let rawName = field(combined ? "课程代码及名称" : "课程名称")
+            if isExam, labels.allSatisfy({ key, index in examHeader(listHeader(fields[index] ?? "")) == key }) {
+                continue
+            }
+            let useCode = combined && (!isExam || !field("课程代码及名称").isEmpty)
+            let rawName = field(useCode ? "课程代码及名称" : "课程名称")
+            if isExam, ["暂无数据", "没有数据", "暂无考试安排", "无考试安排"].contains(rawName) { continue }
             let schedule = field("上课时间地点")
-            if rawName.isEmpty, schedule.isEmpty { continue }
-            let identity = combined ? codeAndName.fullMatch(rawName) : nil
+            if rawName.isEmpty, schedule.isEmpty,
+               !isExam || examTimeFields.allSatisfy({ field($0).isEmpty }) { continue }
+            let identity = useCode || isExam ? codeAndName.fullMatch(rawName) : nil
             let name = identity?[2].campusTrimmed ?? rawName
-            guard !name.isEmpty, !combined || identity != nil else {
+            guard !name.isEmpty, !useCode || identity != nil else {
                 state.errors.append(String(localized: "A row is missing its course name or course code."))
                 continue
             }
             var extra: [String: String] = [:]
-            for key in extras {
+            for key in isExam ? examExtras : extras {
                 let value = field(key)
                 if !value.isEmpty { extra[key] = value }
             }
@@ -81,12 +140,118 @@ enum CampusTimetableParser {
                 }
                 extra["课程代码"] = code
             }
-            let course = state.course(name, credits: field("学分"), extra: extra)
             let teacher = field("任课教师").isEmpty ? field("授课教师") : field("任课教师")
+            if isExam {
+                if ["时间", "开始时间", "结束时间"].allSatisfy({ pendingTimes.contains(normalize(field($0))) }),
+                   !normalize(field("日期")).contains(":") {
+                    state.warn(String(localized: "The exam time for \(name) has not been announced yet."))
+                    continue
+                }
+                guard let exam = examLesson(field: field, teacher: teacher, uses1904Dates: table.uses1904Dates) else {
+                    state.errors.append(String(localized: "The exam date or time for \(name) is missing or invalid."))
+                    continue
+                }
+                if state.semester == nil { state.semester = CampusSemester.name(in: field("考试轮次名称")) }
+                if field("考场").isEmpty { state.warn(String(localized: "\(name) has no exam room in the export.")) }
+                let course = state.course(name, credits: field("学分"), extra: extra, isExam: true)
+                if course.examAppointments.insert(exam).inserted { course.course.lessons.append(exam) }
+                continue
+            }
+            let course = state.course(name, credits: field("学分"), extra: extra)
             if teacher.isEmpty { state.warn(String(localized: "\(name) has no teacher in the export.")) }
             if course.course.credits.isEmpty { state.warn(String(localized: "\(name) has no credits in the export.")) }
             parseListSchedule(schedule, teacher: teacher, course: course, state: state)
         }
+    }
+
+    private static let pendingTimes: Set<String> = ["", "-", "--", "待定", "未定", "待安排", "未安排", "暂未安排"]
+    private static let examTimeFields = ["日期", "时间", "开始时间", "结束时间"]
+    private static let examExtras = ["课程代码", "考试方式", "考试类型", "考场号", "上课班号", "考试轮次名称", "类别", "考核方式"]
+    private static let examDate = CampusExpression(#"^([0-9]{4})\s*[-./年]\s*([0-9]{1,2})\s*[-./月]\s*([0-9]{1,2})日?"#)
+    private static let examWeekday = CampusExpression(#"\(?\s*(?:第?[0-9]{1,3}周\s*)?(?:星期|周|礼拜)([一二三四五六日天1-7])\s*\)?"#)
+    private static let examRange = CampusExpression(#"^([0-9]{1,2}:[0-9]{2})(?::00)?\s*(?:--|[-~至到])\s*([0-9]{1,2}:[0-9]{2})(?::00)?$"#)
+
+    private static func examHeader(_ label: String) -> String? {
+        let key = label.hasSuffix(":") ? String(label.dropLast()) : label
+        switch key {
+        case "课程名", "考试课程", "考试课程名称", "科目", "考试科目", "考试科目名称", "课程", "课程名称": return "课程名称"
+        case "课程代码及名称", "考试方式", "考试类型", "考场号", "上课班号", "学分", "考试轮次名称", "类别", "考核方式": return key
+        case "课程号", "课号", "课程编号", "课程代码": return "课程代码"
+        case "考试日期", "日期": return "日期"
+        case "考试时间", "考试日期时间", "考试日期及时间", "考试起止时间", "考试时段", "考试时间段", "时间", "时间段": return "时间"
+        case "考试开始时间", "开考时间", "开始时间": return "开始时间"
+        case "考试结束时间", "结束时间": return "结束时间"
+        case "考试星期", "星期", "星期几": return "星期"
+        case "考场", "考试地点", "考场地点", "考场名称", "考场教室", "考试教室", "地点", "教室": return "考场"
+        case "座号", "座位", "考场座位", "考场座位号", "座位编号", "座位号", "考试座位号": return "座位号"
+        case "考试校区", "校区": return "校区"
+        case "教学楼", "考试楼", "楼宇": return "教学楼"
+        case "任课教师", "授课教师": return "任课教师"
+        case "备注", "考试备注": return "备注"
+        default: return nil
+        }
+    }
+
+    private static func examLesson(field: (String) -> String, teacher: String, uses1904Dates: Bool) -> Lesson? {
+        let calendar = ScheduleDate.calendar(in: .gmt)
+        var dates: Set<Date> = []
+        var statedWeekdays: Set<Int> = []
+        func stripWeekday(_ source: String) -> String {
+            guard let found = examWeekday.firstMatch(source), let day = weekday(found[1]) else { return source }
+            statedWeekdays.insert(day)
+            return source.replacingOccurrences(of: found[0], with: "").campusTrimmed
+        }
+        // A date may be a stand-alone field or part of either clock field.
+        func clock(_ source: String, dateOnly: Bool = false) -> String? {
+            guard source.utf8.count <= 256 else { return nil }
+            let text = stripWeekday(normalize(source))
+            if let found = examDate.firstMatch(text), let month = Int(found[2]), let day = Int(found[3]) {
+                let iso = found[1] + String(format: "-%02d-%02d", month, day)
+                guard let date = ScheduleDate.parse(iso, calendar: calendar) else { return nil }
+                dates.insert(date)
+                let rest = String(text.dropFirst(found[0].count)).campusTrimmed
+                let suffix = rest.hasPrefix("T") ? String(rest.dropFirst()) : rest
+                if dateOnly && (suffix == "00:00" || suffix == "00:00:00") { return "" }
+                return suffix
+            }
+            guard let serial = Double(text) else { return text }
+            // Excel's 1900 calendar includes a fictional leap day at serial 60.
+            guard serial.isFinite, (0...2_958_465).contains(serial) else { return nil }
+            let days = Int(serial)
+            if dateOnly || days > 0 {
+                guard uses1904Dates || days > 60 else { return nil }
+                let unixEpoch = uses1904Dates ? 24_107 : 25_569
+                dates.insert(Date(timeIntervalSince1970: TimeInterval(days - unixEpoch) * 86_400))
+            }
+            let minutes = (serial - Double(days)) * 1440
+            guard abs(minutes - minutes.rounded()) < 0.00001, minutes.rounded() < 1440 else { return nil }
+            if dateOnly, minutes.rounded() == 0 { return "" }
+            return ScheduleTime.format(Int(minutes.rounded()))
+        }
+        let stated = normalize(field("星期"))
+        if !stated.isEmpty, !stripWeekday(stated.count == 1 ? "周" + stated : stated).isEmpty { return nil }
+        guard let date = clock(field("日期"), dateOnly: true), let time = clock(field("时间")) else { return nil }
+        var ranges = [date, time].filter { !$0.isEmpty }
+        if !field("开始时间").isEmpty || !field("结束时间").isEmpty {
+            guard let start = clock(field("开始时间")), let end = clock(field("结束时间")) else { return nil }
+            ranges.append(start + "-" + end)
+        }
+        guard let day = dates.first, dates.count == 1, ranges.count == 1,
+              let range = examRange.fullMatch(ranges[0]),
+              let start = ScheduleTime.minutes(range[1].count == 4 ? "0" + range[1] : range[1]),
+              let end = ScheduleTime.minutes(range[2].count == 4 ? "0" + range[2] : range[2]),
+              start < end else { return nil }
+        let isoWeekday = (calendar.component(.weekday, from: day) + 5) % 7 + 1
+        guard statedWeekdays.allSatisfy({ $0 == isoWeekday }) else { return nil }
+        var location: [String] = []
+        for value in [field("校区"), field("教学楼"), field("考场")] where !value.isEmpty && !location.contains(value) {
+            location.append(value)
+        }
+        let seat = field("座位号")
+        let note = [seat.isEmpty ? "" : "座位号：" + seat, field("备注")].filter { !$0.isEmpty }.joined(separator: "\n")
+        return Lesson(weekday: isoWeekday, date: ScheduleDate.format(day, calendar: calendar),
+                      startTime: ScheduleTime.format(start), endTime: ScheduleTime.format(end),
+                      location: location.joined(separator: " "), teacher: teacher, note: note)
     }
 
     private static func parseListSchedule(_ schedule: String, teacher: String, course: ImportedCourse, state: ParseState) {
@@ -272,6 +437,7 @@ enum CampusTimetableParser {
 
     private final class ImportedCourse {
         var course: Course
+        var examAppointments: Set<Lesson> = []
         init(_ course: Course) { self.course = course }
 
         func addExtra(_ value: String, key: String, separator: String = "；") {
@@ -288,15 +454,22 @@ enum CampusTimetableParser {
         var warnings: [String] = []
         var errors: [String] = []
         var semester: String?
-        private var indexed: [String: ImportedCourse] = [:]
+        var hasExamTable = false
+
+        private struct Identity: Hashable {
+            let name: String
+            let isExam: Bool
+        }
+
+        private var indexed: [Identity: ImportedCourse] = [:]
         private var warned: Set<String> = []
 
         func warn(_ text: String) {
             if warned.insert(text).inserted { warnings.append(text) }
         }
 
-        func course(_ name: String, credits: String = "", extra: [String: String] = [:]) -> ImportedCourse {
-            let key = CampusCourseIdentity.key(name)
+        func course(_ name: String, credits: String = "", extra: [String: String] = [:], isExam: Bool = false) -> ImportedCourse {
+            let key = Identity(name: CampusCourseIdentity.key(name), isExam: isExam)
             let item: ImportedCourse
             if let previous = indexed[key] {
                 item = previous
@@ -307,7 +480,7 @@ enum CampusTimetableParser {
                     warn(String(localized: "\(name) has different credit values in the export. Both were kept."))
                 }
             } else {
-                item = ImportedCourse(Course(name: name.campusTrimmed, credits: credits, lessons: []))
+                item = ImportedCourse(Course(name: name.campusTrimmed, credits: credits, lessons: [], isExam: isExam))
                 indexed[key] = item
                 courses.append(item)
             }
@@ -394,7 +567,7 @@ private struct CampusExpression {
 }
 
 
-private enum CampusCourseIdentity {
+enum CampusCourseIdentity {
     private static let words = CampusExpression(#"\.?[\p{Latin}\p{Nd}]+(?:[._'’/-][\p{Latin}\p{Nd}]+)*[+#]*"#)
     private static let addresses = CampusExpression(
         #"(?:[A-Za-z][A-Za-z0-9+.-]*://|www\.)[^\s<>"，；。！？、（）]+|[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}"#,

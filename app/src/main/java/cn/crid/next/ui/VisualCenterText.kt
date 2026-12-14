@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +55,22 @@ internal fun Modifier.centerVisualText(): Modifier = layout { measurable, constr
     layout(placeable.width, placeable.height) { placeable.placeRelative(0, offset) }
 }
 
+// The two moving week pages share numbers and times. Keep only small ink rectangles
+// for this screen, with the resolved font and size in the key for accessibility changes.
+private data class DigitKey(val text: String, val typeface: Typeface, val size: Float)
+private class DigitBounds : android.util.LruCache<DigitKey, Rect>(96) {
+    override fun create(key: DigitKey): Rect {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = key.typeface; textSize = key.size }
+        return Rect().also { paint.getTextBounds(key.text, 0, key.text.length, it) }
+    }
+}
+private val LocalDigits = staticCompositionLocalOf<DigitBounds?> { null }
+
+@Composable
+internal fun WithTimetableDigits(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDigits provides remember { DigitBounds() }, content = content)
+}
+
 /**
  * Native Material Text with invisible glyph-bound alignment lines. Its own onTextLayout supplies
  * the actual first and last rendered line ranges; text layout, placement and baselines are unchanged.
@@ -83,6 +101,23 @@ internal fun VisualCenterText(
         effectiveStyle.fontStyle ?: FontStyle.Normal, effectiveStyle.fontSynthesis ?: FontSynthesis.All,
     )
     val textSize = with(LocalDensity.current) { effectiveStyle.fontSize.toPx() }
+    // A single line of digits and colons has no wrapping or ellipsis to resolve.
+    // Supplying no callback keeps Compose's simpler, reusable plain-text layout.
+    val fixedDigits = onTextLayout == null && maxLines == 1 && overflow == TextOverflow.Clip &&
+        text.all { it in '0'..'9' || it == ':' }
+    val digits = if (fixedDigits && text.isNotEmpty()) LocalDigits.current else null
+    if (digits != null) {
+        val bounds = remember(digits, text, typeface, textSize) {
+            digits.get(DigitKey(text, typeface as Typeface, textSize))
+        }
+        Text(text, modifier.layout { measurable, constraints ->
+            val label = measurable.measure(constraints)
+            val baseline = label[FirstBaseline]
+            val lines = mapOf<AlignmentLine, Int>(InkTop to baseline + bounds.top, InkBottom to baseline + bounds.bottom)
+            layout(label.width, label.height, lines) { label.placeRelative(0, 0) }
+        }, style = effectiveStyle, softWrap = softWrap, maxLines = 1, minLines = minLines)
+        return
+    }
     val ink = remember(text, typeface, textSize) {
         TextInkBounds(text, Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.typeface = typeface as Typeface
@@ -97,7 +132,7 @@ internal fun VisualCenterText(
         ) else emptyMap()
         layout(placeable.width, placeable.height, lines) { placeable.placeRelative(0, 0) }
     }, style = effectiveStyle, overflow = overflow, softWrap = softWrap, maxLines = maxLines, minLines = minLines,
-        onTextLayout = { result -> ink.update(result); onTextLayout?.invoke(result) })
+        onTextLayout = if (fixedDigits) null else { result -> ink.update(result); onTextLayout?.invoke(result) })
 }
 
 private class TextInkBounds(private val text: String, private val paint: Paint) {

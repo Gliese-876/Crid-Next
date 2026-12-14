@@ -127,7 +127,7 @@ class CompleteSemesterWeeksInstrumentedTest {
         compose.onNodeWithContentDescription("Edit term").performClick()
         selectDate("semester_start", startDay + 7)
         compose.onNodeWithTag("semester_weeks").performScrollTo()
-        compose.onNode(hasText("1 weeks") and hasAnyAncestor(hasTestTag("semester_weeks")), useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("1 week") and hasAnyAncestor(hasTestTag("semester_weeks")), useUnmergedTree = true).assertExists()
         compose.onNodeWithTag("semester_weeks").performClick()
         incrementWeeks()
         compose.onNodeWithTag("native_picker_confirm").performClick()

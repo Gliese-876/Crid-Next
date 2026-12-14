@@ -1,7 +1,6 @@
 package cn.crid.next.platform
 
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetHostView
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -10,7 +9,6 @@ import android.util.SizeF
 import android.view.View
 import android.view.ViewGroup
 import android.view.MotionEvent
-import android.widget.FrameLayout
 import android.widget.ListView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -92,7 +90,7 @@ class CourseWidgetLifecycleInstrumentedTest {
                         finally { event.recycle() }
                     }
                 }
-                awaitIntent(scenario, "today", today)
+                awaitWidgetIntent(scenario, "today", today)
 
                 repeat(7) { offset ->
                     scenario.onActivity {
@@ -107,11 +105,11 @@ class CourseWidgetLifecycleInstrumentedTest {
                         assertTrue("Weekday $offset must have a framework click listener", day.hasOnClickListeners())
                         assertTrue("Weekday $offset must open its own date", day.performClick())
                     }
-                    awaitIntent(scenario, "timetable", today.minusDays(2).plusDays(offset.toLong()))
+                    awaitWidgetIntent(scenario, "timetable", today.minusDays(2).plusDays(offset.toLong()))
                 }
 
                 scenario.onActivity { assertTrue(todayRoot.findViewById<View>(R.id.widget_heading).performClick()) }
-                awaitIntent(scenario, "today", today)
+                awaitWidgetIntent(scenario, "today", today)
             } finally {
                 // ActivityScenario matches lifecycle events against its original launch identity.
                 scenario.onActivity { it.intent = Intent(startingIntent) }
@@ -120,17 +118,12 @@ class CourseWidgetLifecycleInstrumentedTest {
     }
 
     private fun mountWidget(activity: MainActivity, id: Int, weekly: Boolean, size: SizeF): View {
-        val host = AppWidgetHostView(activity)
-        val root = CourseWidgets.layout(activity, PlatformText.context(activity, Language.EN), id,
-            weekly, size, fixture(), HolidayCalendar(), false, today, LocalTime.of(10, 0)).apply(activity, host)
-        host.addView(root, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val density = activity.resources.displayMetrics.density
-        val width = (size.width * density).toInt()
-        val height = (size.height * density).toInt()
-        activity.addContentView(host, FrameLayout.LayoutParams(width, height))
-        host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        host.layout(0, 0, width, height)
+        val remote = CourseWidgets.layout(activity, PlatformText.context(activity, Language.EN), id,
+            weekly, size, fixture(), HolidayCalendar(), false, today, LocalTime.of(10, 0))
+        val root = inflateWidget(remote, size, activity)
+        val host = root.parent as View
+        activity.addContentView(host, host.widgetLayoutParams(size))
+        host.measureWidgetHost(size)
         return root
     }
 
@@ -177,23 +170,6 @@ class CourseWidgetLifecycleInstrumentedTest {
         // A launcher may preserve IDs; restoring those IDs must retain their saved modes.
         assertRestore(intArrayOf(ids[1], ids[2]), intArrayOf(ids[1], ids[2]),
             mapOf(ids[1] to "DARK", ids[2] to "LIGHT", ids[4] to "LIGHT"))
-    }
-
-    private fun awaitIntent(scenario: ActivityScenario<MainActivity>, route: String, date: LocalDate?) {
-        val deadline = SystemClock.uptimeMillis() + 5_000
-        var actualRoute: String? = null
-        var actualDate: String? = null
-        do {
-            instrumentation.waitForIdleSync()
-            scenario.onActivity {
-                actualRoute = it.intent.getStringExtra("route")
-                actualDate = it.intent.getStringExtra("date")
-            }
-            if (actualRoute == route && actualDate == date?.toString()) return
-            SystemClock.sleep(30)
-        } while (SystemClock.uptimeMillis() < deadline)
-        assertEquals("PendingIntent route", route, actualRoute)
-        assertEquals("PendingIntent date", date?.toString(), actualDate)
     }
 
     private fun fixture(): AppState {

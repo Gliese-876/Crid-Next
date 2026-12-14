@@ -24,6 +24,7 @@ import android.webkit.JsResult
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import cn.crid.next.MainActivity
@@ -40,6 +41,8 @@ import org.junit.Test
 import java.io.File
 import java.io.ByteArrayInputStream
 import java.net.URLDecoder
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -90,7 +93,7 @@ class CampusLiveInstrumentedTest {
             val root = """<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=980">
                 <body style="margin:0;width:980px"><input type="radio" checked>按列表方式显示
                 <iframe src="/native-tap-frame" style="position:absolute;left:120px;top:180px;width:700px;height:260px;border:6px solid black"></iframe></body>"""
-            val frame = """<!doctype html><meta charset="UTF-8"><body><table><tr><th>任课教师</th><th>学分</th></tr></table>
+            val frame = """<!doctype html><meta charset="UTF-8"><body><table><tr><th>任课教师</th><th>学分</th></tr><tr><td>示例</td><td>2</td></tr></table>
                 <button style="margin:60px 80px" onclick="window.tapCount=(window.tapCount||0)+1;window.tapTrusted=event.isTrusted">导出</button></body>"""
             instrumentation.runOnMainSync {
                 view = WebView(compose.activity).apply {
@@ -116,12 +119,52 @@ class CampusLiveInstrumentedTest {
                 SystemClock.sleep(100)
             }
             checkSafe(state.optBoolean("listTablePresent") && state.optInt("documentCount") == 2, "fixture_not_ready")
+            // Display mode can load before the term control. Never submit the portal's default term blindly.
+            val autumn = "{year:2026,part:1}"
+            checkSafe(evaluate(active, "($PAGE_STEP)(true,false,$autumn)").optBoolean("waitingForTerm"), "term_not_ready")
+            evaluate(active, """(function(){
+                const select = document.createElement('select');
+                select.add(new Option('2025–2026学年第二学期'));
+                select.add(new Option('请选择','2026-2027-01'));
+                document.body.appendChild(select);
+                return '{}';
+            })()""")
+            checkSafe(evaluate(active, "($PAGE_STEP)(true,false,$autumn)").optString("action") == "select_term",
+                "wrong_term_selection")
+            checkSafe(evaluate(active, "($PAGE_STEP)(false,true,$autumn)").optBoolean("targetTermSelected"),
+                "target_term_unavailable")
+            checkSafe(evaluate(active, "($PAGE_STEP)(true,true,{year:2025,part:2})").optString("blocked") == "target_term_changed",
+                "changed_term_not_blocked")
+            evaluate(active, """(function(){
+                const select = document.querySelector('select');
+                select.add(new Option('2026年秋季学期'));
+                return '{}';
+            })()""")
+            checkSafe(evaluate(active, "($PAGE_STEP)(true,false,$autumn)").optString("blocked") == "ambiguous_target_term",
+                "ambiguous_term_not_blocked")
+            // The iframe DOM can be queryable before the scaled page has been presented.
+            val drawn = CountDownLatch(1)
+            instrumentation.runOnMainSync {
+                active.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        active.doOnPreDraw { active.post { drawn.countDown() } }
+                        active.postInvalidateOnAnimation()
+                    }
+                })
+            }
+            checkSafe(drawn.await(5, TimeUnit.SECONDS), "fixture_draw_timeout")
             val target = evaluate(active, "($PAGE_STEP)(true,true)").optJSONObject("nativeTap")
                 ?: throw SafeStop("export_target_invalid")
             performNativeExportTap(active, target)
-            SystemClock.sleep(200)
-            val hit = evaluate(active, "JSON.stringify({count:window.frames[0].tapCount||0,trusted:window.frames[0].tapTrusted===true})")
-            checkSafe(hit.getInt("count") == 1 && hit.getBoolean("trusted"), "native_tap_not_trusted")
+            val limit = SystemClock.elapsedRealtime() + 3_000
+            var hit: JSONObject
+            do {
+                hit = evaluate(active, "JSON.stringify({count:window.frames[0].tapCount||0,trusted:window.frames[0].tapTrusted===true})")
+                if (hit.getInt("count") > 0) break
+                SystemClock.sleep(50)
+            } while (SystemClock.elapsedRealtime() < limit)
+            checkSafe(hit.getInt("count") == 1, "unexpected_native_tap_count")
+            checkSafe(hit.getBoolean("trusted"), "native_tap_not_trusted")
             report.put("nativeTapTrusted", true).put("nativeTapCount", 1).put("iframeVerified", true)
                 .put("scaledViewport", kotlin.math.abs(target.getDouble("viewportWidth") - active.width) > 1)
             succeeded = true; reason = "verified"
@@ -202,6 +245,10 @@ class CampusLiveInstrumentedTest {
             installBrowser { downloaded.set(it) }
             browser = awaitBrowser(report)
             val deadline = SystemClock.elapsedRealtime() + 180_000
+            val date = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+            val spring = date.monthValue in 2..7
+            val academicYear = if (date.monthValue >= 8) date.year else date.year - 1
+            val targetTerm = JSONObject().put("year", academicYear).put("part", if (spring) 2 else 1)
             var submitted = false
             var navigationActions = 0
             var idlePolls = 0
@@ -227,7 +274,7 @@ class CampusLiveInstrumentedTest {
                     observedBrowser = browser
                 }
                 val searchSubmitted = report.optBoolean("listSearchSubmitted")
-                val snapshot = evaluate(browser!!, "($PAGE_STEP)(false,$searchSubmitted,true)")
+                val snapshot = evaluate(browser!!, "($PAGE_STEP)(false,$searchSubmitted,$targetTerm)")
                 report.put("lastPage", snapshot)
                 val blocked = snapshot.optString("blocked")
                 if (blocked.isNotEmpty()) throw SafeStop(blocked)
@@ -254,7 +301,7 @@ class CampusLiveInstrumentedTest {
                     phase = "read_only_timetable_navigation"
                     val dispatched = AtomicBoolean(false)
                     if (searchSubmitted && snapshot.optBoolean("listTablePresent")) observation.exportPhase.set(true)
-                    val next = try { evaluate(browser!!, "($PAGE_STEP)(true,$searchSubmitted,true)", dispatched) }
+                    val next = try { evaluate(browser!!, "($PAGE_STEP)(true,$searchSubmitted,$targetTerm)", dispatched) }
                     catch (problem: Throwable) {
                         if (searchSubmitted && snapshot.optBoolean("listTablePresent")) {
                             runCatching { advanceBrowserUi() }
@@ -280,6 +327,7 @@ class CampusLiveInstrumentedTest {
                         report.put("nativeExportTap", true)
                     }
                     report.put("lastPage", next)
+                    if (next.optBoolean("targetTermSelected")) report.put("termConfirmed", true)
                     val nextBlocked = next.optString("blocked")
                     if (nextBlocked.isNotEmpty()) throw SafeStop(nextBlocked)
                     if (next.optBoolean("clicked")) {
@@ -329,6 +377,7 @@ class CampusLiveInstrumentedTest {
             checkSafe(parsed.valid && parsed.courses.isNotEmpty(), "download_parse_failed")
             checkSafe(parsed.name == filename.substringBeforeLast('.'), "preview_name_mismatch")
             report.put("authenticated", true).put("listExportVerified", report.optBoolean("listExportClicked"))
+            checkSafe(report.optBoolean("termConfirmed"), "term_not_confirmed")
             checkSafe(report.optBoolean("listExportClicked"), "list_export_not_confirmed")
             successful = true
             reason = "verified"
@@ -540,7 +589,7 @@ class CampusLiveInstrumentedTest {
 
     companion object {
         // Only fixed, visible labels are returned. No account, arbitrary text, HTML or URL leaves WebView.
-        private val PAGE_STEP = """function(act,searchSubmitted,verifyTerm){
+        private val PAGE_STEP = """function(act,searchSubmitted,targetTerm){
             var out={schoolPage:false,casReady:false,clicked:false},docs=[],seenDocs=[];
             function add(w,depth){try{if(depth>3||seenDocs.indexOf(w.document)>=0)return;seenDocs.push(w.document);docs.push(w.document);for(var i=0;i<w.frames.length;i++)add(w.frames[i],depth+1);}catch(e){}}
             add(window,0);
@@ -600,16 +649,54 @@ class CampusLiveInstrumentedTest {
             }
             for(var format of formats)if(!knownFormats.includes(format.text))knownFormats.push(format.text);
             out.knownFormatLabels=knownFormats;out.listModeSelected=formats.some(f=>f.selected);
-            function termOf(option){var value=option.textContent.replace(/\s+/g,'').replace(/[–—/]/g,'-'),year=/(20\d{2})[^\d]+(20\d{2})/.exec(value);if(!year)return null;
-                var tail=value.slice(year.index+year[0].length),term=/秋|第一|第1|上学期|(?:^|\D)1(?:\D|$)/.test(tail)?1:/春|第二|第2|下学期|(?:^|\D)2(?:\D|$)/.test(tail)?2:0;
-                return {start:Number(year[1]),end:Number(year[2]),term:term};}
-            if(verifyTerm&&formats.length){var targetTerms=[];
-                for(var d of docs)if(formats.some(f=>f.d===d))for(var select of d.querySelectorAll('select'))if(visible(select)&&!select.disabled){
-                    var current=select.selectedOptions.length?termOf(select.selectedOptions[0]):null;if(current){out.selectedYearStart=current.start;out.selectedYearEnd=current.end;out.selectedTermNumber=current.term;}
-                    for(var option of select.options){var term=termOf(option);if(term&&term.start===2026&&term.end===2027&&term.term===1)targetTerms.push({select:select,option:option});}}
-                out.targetTermPresent=targetTerms.length===1;out.targetTermSelected=targetTerms.length===1&&targetTerms[0].option.selected;
-                if(!out.targetTermPresent){out.blocked='target_term_unavailable';return JSON.stringify(out);}
-                if(!out.targetTermSelected){if(searchSubmitted){out.blocked='target_term_changed';return JSON.stringify(out);}if(act){var target=targetTerms[0];target.select.selectedIndex=target.option.index;target.select.dispatchEvent(new Event('change',{bubbles:true}));out.clicked=true;out.action='select_term';out.actionLabel='target_term';}return JSON.stringify(out);}
+            function termOf(option) {
+                // Some campuses populate option values before their localized labels.
+                for (var text of [option.textContent, option.value]) {
+                    var value = text.normalize('NFKC').replace(/\s+/g,'');
+                    var years = /(20\d{2})\D*(20\d{2})(.*)$/.exec(value);
+                    if (!years) {
+                        // A single year before 春季 names the calendar year, not the academic year.
+                        var season = /^(20\d{2})年?([春秋])季?(?:学期)?$/.exec(value);
+                        if (season) return {year:Number(season[1]) - (season[2] === '春' ? 1 : 0),
+                            part:season[2] === '春' ? 2 : 1};
+                        continue;
+                    }
+                    if (Number(years[2]) !== Number(years[1]) + 1) continue;
+                    var tail = years[3];
+                    var first = /秋|第一|上学期|(?:^|\D)0?1(?:\D|$)/.test(tail);
+                    var second = /春|第二|下学期|(?:^|\D)0?2(?:\D|$)/.test(tail);
+                    if (first !== second) return {year:Number(years[1]), part:first ? 1 : 2};
+                }
+                return null;
+            }
+            if (targetTerm && formats.length) {
+                var matches = [];
+                for (var d of docs) {
+                    if (!formats.some(f => f.d === d)) continue;
+                    for (var select of d.querySelectorAll('select')) {
+                        if (!visible(select) || select.disabled) continue;
+                        for (var option of select.options) {
+                            var term = termOf(option);
+                            if (term && !option.disabled && term.year === targetTerm.year && term.part === targetTerm.part)
+                                matches.push(option);
+                        }
+                    }
+                }
+                // The list controls can appear while the portal is still populating the semester menu.
+                if (matches.length === 0) { out.waitingForTerm = true; return JSON.stringify(out); }
+                if (matches.length > 1) { out.blocked = 'ambiguous_target_term'; return JSON.stringify(out); }
+                var option = matches[0];
+                if (!option.selected) {
+                    if (searchSubmitted) { out.blocked = 'target_term_changed'; return JSON.stringify(out); }
+                    if (act) {
+                        var select = option.closest('select');
+                        select.selectedIndex = option.index;
+                        select.dispatchEvent(new Event('change',{bubbles:true}));
+                        out.clicked = true; out.action = 'select_term'; out.actionLabel = 'target_term';
+                    }
+                    return JSON.stringify(out);
+                }
+                out.targetTermSelected = true;
             }
             function click(labels,key,predicate){for(var d of docs){var prior=d.defaultView.__cridLiveClicked||(d.defaultView.__cridLiveClicked={});if(prior[key])continue;
                 var all=buttons(d).filter(e=>labels.includes(label(e))&&(!predicate||predicate(d)));
@@ -641,7 +728,14 @@ class CampusLiveInstrumentedTest {
             if(!act)return JSON.stringify(out);
             // Searching is mandatory even when the list radio was already selected on first load.
             // The host remembers submission across a frame's document reload.
-            if(searchSubmitted){if(out.listTablePresent)nativeExport();return JSON.stringify(out);}
+            if (searchSubmitted) {
+                if (out.listTablePresent && out.tableDataRowCount > 0) nativeExport();
+                return JSON.stringify(out);
+            }
+            if (targetTerm && !out.targetTermSelected && (out.listSearchPending || out.listModeSelected)) {
+                out.waitingForTerm = true;
+                return JSON.stringify(out);
+            }
             if(out.listSearchPending||out.listModeSelected){click(['检索'],'search_list',d=>d.defaultView.__cridLiveNeedsListSearch===true||formats.some(f=>f.d===d&&f.selected));return JSON.stringify(out);}
             for(var format of formats)if(!format.selected){var prior=format.d.defaultView.__cridLiveClicked||(format.d.defaultView.__cridLiveClicked={});if(prior.list_view)continue;prior.list_view=true;format.d.defaultView.__cridLiveNeedsListSearch=true;
                 if(format.type==='select'){format.e.value=format.o.value;format.e.dispatchEvent(new Event('change',{bubbles:true}));}else format.e.click();

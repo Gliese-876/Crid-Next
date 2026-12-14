@@ -4,7 +4,7 @@
 
 ## Project artwork and interface captures
 
-The [Android download button](download-android.svg) and [Mac download button](download-macos.svg) are original vector controls for the release page and project overviews. They use device outlines and system fonts.
+The [Android download button](download-android.svg) and [Mac download button](download-macos.svg) are original vector controls for the release page and project overviews. Architecture and version variants use the same device outlines and system fonts. The [app bundle control](download-aab-2.2.0.svg) uses a package icon to distinguish store uploads from directly installable files.
 
 The Android theme chooser uses original illustrations of a calendar rendered as [glass](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) and [cut paper](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp).
 

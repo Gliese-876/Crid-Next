@@ -6,9 +6,39 @@ Crid Next 是適用於 Android 與 macOS 的本機課表應用程式，支援匯
 
 ## 2.2.0 下載與系統需求
 
-[![下載 Android ARM64 安裝包](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk) [![下載 Apple 晶片版 Mac 磁碟映像檔](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)
+[![下載 Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk) [![下載 macOS Apple 晶片 DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)
 
-[全部安裝包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) · [文件目錄](docs/README.md)
+<details>
+<summary>其他架構與通用版</summary>
+
+**Android 13 以上**
+
+[![下載 Android 通用版 APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![下載 Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-armeabi-v7a.apk) [![下載 Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-x86_64.apk) [![下載 Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-x86.apk)
+
+**macOS 26 以上**
+
+[![下載 macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg) [![下載 macOS 通用版 DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)
+
+</details>
+
+<details>
+<summary>歷史版本與商店發佈</summary>
+
+**Android 12 裝置**
+
+Android 12 裝置建議使用 2.1.0。歷史版本不支援考試匯入。
+
+[![下載 Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![下載 Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
+
+**應用程式商店發佈（AAB）**
+
+以下檔案供應用程式商店發佈。直接安裝請使用 APK。
+
+[![下載 Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![下載 Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![下載 Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
+
+</details>
+
+[發行說明](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) · [文件目錄](docs/README.md)
 
 ### Android 13 以上
 

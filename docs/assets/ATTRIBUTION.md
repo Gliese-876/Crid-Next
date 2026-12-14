@@ -4,6 +4,8 @@
 
 ## Project artwork and interface captures
 
+The [Android download button](download-android.svg) and [Mac download button](download-macos.svg) are original vector controls for the release page and project overviews. They use device outlines and system fonts.
+
 The Android theme chooser uses original illustrations of a calendar rendered as [glass](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) and [cut paper](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp).
 
 The Mac app and its widget use [matching icons](../../macos/scripts/draw-app-icon.swift) adapted by [Fangyuanz06](https://github.com/Fangyuanz06/Crid-Next/commit/7cec8aa5c94d255addba94732441d0a9a586c62f) from the Android calendar artwork. The [application icon](../../macos/Configuration/AppIcon.icns) includes seven pixel sizes, while the [widget icon](../../macos/Widgets/CridNextWidget.icns) includes the four smaller sizes.

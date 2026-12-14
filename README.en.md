@@ -4,9 +4,11 @@
 
 Crid Next stores timetables locally on Android and macOS. It imports class and exam schedules from Beijing Normal University’s Beijing and Zhuhai campuses. The weekly timetable reflects alternating weeks, consecutive periods and make-up classes. The Today view lists times and locations for current and upcoming events.
 
-**[Android · ARM64](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk)**　·　**[Mac · Apple silicon](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)**　·　[All downloads](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)　·　[Documentation](docs/README.md)
-
 ## Version 2.2.0 downloads and requirements
+
+[![Download the Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk) [![Download the Mac disk image for Apple silicon](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)
+
+[All downloads](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) · [Documentation](docs/README.md)
 
 ### Android 13 or later
 
@@ -18,7 +20,7 @@ Android 12 devices can use [2.1.0](https://github.com/Gliese-876/Crid-Next/relea
 
 Use the [arm64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg) for Apple silicon or the [x86_64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg) for Intel. The [universal disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg) contains both architectures for deployment on different Mac models.
 
-Open the disk image and drag Crid Next to Applications. The [Mac guide](macos/README.md) covers timetable imports and desktop widgets.
+See the [Mac guide](macos/README.md) for installation and first launch.
 
 ## Features
 

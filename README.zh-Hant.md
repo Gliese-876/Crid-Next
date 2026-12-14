@@ -4,9 +4,11 @@
 
 Crid Next 是適用於 Android 與 macOS 的本機課表應用程式，支援匯入北京師範大學北京校區及珠海校區的課程與考試安排。週課表依實際授課日期顯示單雙週課程、連堂課及補課，「今天」頁面提供目前課程與下一項安排的時間和地點。
 
-**[Android · ARM64](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk)**　·　**[Mac · Apple 晶片](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)**　·　[全部安裝包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0)　·　[文件目錄](docs/README.md)
-
 ## 2.2.0 下載與系統需求
+
+[![下載 Android ARM64 安裝包](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk) [![下載 Apple 晶片版 Mac 磁碟映像檔](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)
+
+[全部安裝包](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) · [文件目錄](docs/README.md)
 
 ### Android 13 以上
 
@@ -18,7 +20,7 @@ Android 12 裝置請繼續使用 [2.1.0](https://github.com/Gliese-876/Crid-Next
 
 採用 Apple 晶片的 Mac 建議下載 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)，Intel 機型請使用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg)。[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)包含兩種架構，適合需要在不同機型間共用安裝包的情況。
 
-開啟磁碟映像檔，將「Crid Next」拖入「應用程式」。課表匯入與桌面小工具設定請參閱 [Mac 使用指南](macos/README.md)。
+安裝與首次開啟的操作步驟見 [Mac 使用指南](macos/README.md)。
 
 ## 主要功能
 

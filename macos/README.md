@@ -8,32 +8,13 @@ Crid Next for Mac 以单周为单位显示课程和考试。选择日期可查�
 
 ## 下载与安装
 
-2.2.0 需要 macOS 26 或更高版本。在苹果菜单的「关于本机」中查看芯片或处理器型号，选择相应的磁盘映像（DMG）。
+Crid Next 2.2.0 适用于 macOS 26 及以上版本。可在苹果菜单的「关于本机」中查看芯片或处理器型号。
 
-- **Apple 芯片**适用 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)。主程序与小组件均只包含此架构的代码。
-- **Intel 机型**适用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg)。
-- **跨架构部署**可使用[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)。macOS 启动时会选择对应架构，但两种架构的代码均保留在磁盘上。
+- 使用 Apple 芯片的 Mac 推荐下载 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)。
+- 使用 Intel 处理器的 Mac 请下载 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg)。
+- 在两种机型间共用安装包时，可下载[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)。
 
-安装前，请将下载文件的 SHA-256 摘要与[发行校验文件](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/SHA256SUMS)核对。打开磁盘映像，将「Crid Next」拖入「应用程序」，推出映像后再启动应用。更新已安装的版本时，应先备份课表并退出旧版本。
-
-**签名与公证。** 主程序与小组件均采用临时签名（ad hoc），未使用 Developer ID 分发证书，未经 Apple 公证。临时签名不提供经 Apple 验证的开发者身份。macOS 可能阻止应用打开。请依据 [Apple 的安全说明](https://support.apple.com/en-us/102445)评估来源，不应关闭系统安全检查。也可从对应版本的源码自行构建。
-
-## 本机构建
-
-项目使用 Xcode 27 工具链验证。在仓库根目录运行以下命令，可按当前处理器架构构建主程序和小组件。脚本完成签名检查后输出应用路径。
-
-```sh
-bash macos/scripts/build-local.sh
-open "macos/build/local/Crid Next.app"
-```
-
-脚本默认替换 `macos/build/local/Crid Next.app`。如需保留现有构建，可指定其他输出目录。以下命令在 `arm64`、`x86_64` 和 `universal` 子目录中分别生成应用包。
-
-```sh
-bash macos/scripts/build-local.sh --all-architectures macos/build/architectures
-```
-
-独立构建使用当前用户目录下的 `Library/Application Support/Crid Next Widget/active.json` 共享快照，完整课表保留在主程序沙盒中。小组件只获得该快照的读取权限。使用开发团队签名和 App Group 的版本沿用共享容器。
+打开下载的磁盘映像（DMG），将「Crid Next」拖入「应用程序」。更新时，先退出旧版并在复制时选择「替换」。安装完成后，推出磁盘映像，从「应用程序」启动 Crid Next。
 
 ## 课表与考试导入
 
@@ -64,6 +45,23 @@ bash macos/scripts/build-local.sh --all-architectures macos/build/architectures
 打开应用并保存课表后，在桌面的「编辑小组件」中搜索 Crid Next。可添加「周课表」「今日课程」或「下一节课」。小组件没有日历权限。如果切换构建后课表为空，先检查当前应用使用的数据目录和选中课表，再参照[小组件排查](../docs/小组件设计.md)。
 
 当有课或考试正在进行时，「周课表」的标题下方会显示时间、名称和地点。如果多项安排同时进行，小组件会优先显示考试。上课结束后，标题下方恢复显示日期范围。
+
+## 本机构建
+
+项目使用 Xcode 27 工具链验证。在仓库根目录运行以下命令，可按当前处理器架构构建主程序和小组件。脚本完成签名检查后输出应用路径。
+
+```sh
+bash macos/scripts/build-local.sh
+open "macos/build/local/Crid Next.app"
+```
+
+脚本默认替换 `macos/build/local/Crid Next.app`。如需保留现有构建，可指定其他输出目录。以下命令在 `arm64`、`x86_64` 和 `universal` 子目录中分别生成应用包。
+
+```sh
+bash macos/scripts/build-local.sh --all-architectures macos/build/architectures
+```
+
+独立构建使用当前用户目录下的 `Library/Application Support/Crid Next Widget/active.json` 共享快照，完整课表保留在主程序沙盒中。小组件只获得该快照的读取权限。使用开发团队签名和 App Group 的版本沿用共享容器。
 
 ## Xcode 工程与团队签名
 

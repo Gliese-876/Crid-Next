@@ -18,7 +18,7 @@ Android 12 设备请继续使用 [2.1.0](https://github.com/Gliese-876/Crid-Next
 
 使用 Apple 芯片的 Mac 推荐下载 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)，Intel 机型请使用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg)。[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)包含两种架构，适用于需要在不同机型间共用安装包的场景。
 
-Mac 应用和小组件采用临时签名，未经 Apple 公证，系统可能阻止首次打开。安装、验证与本机构建方法见 [Mac 指南](macos/README.md)。
+打开磁盘映像，将「Crid Next」拖入「应用程序」。课表导入与桌面小组件设置见 [Mac 使用指南](macos/README.md)。
 
 ## 主要功能
 

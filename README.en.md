@@ -18,7 +18,7 @@ Android 12 devices can use [2.1.0](https://github.com/Gliese-876/Crid-Next/relea
 
 Use the [arm64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg) for Apple silicon or the [x86_64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg) for Intel. The [universal disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg) contains both architectures for deployment on different Mac models.
 
-The app and widget extension use ad hoc signatures. Apple has not notarized this release, so macOS may prevent it from opening. The [Mac guide](macos/README.md) covers installation, verification and local builds.
+Open the disk image and drag Crid Next to Applications. The [Mac guide](macos/README.md) covers timetable imports and desktop widgets.
 
 ## Features
 

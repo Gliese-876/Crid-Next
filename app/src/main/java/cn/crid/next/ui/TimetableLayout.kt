@@ -1,6 +1,8 @@
 package cn.crid.next.ui
 
 import cn.crid.next.core.Occurrence
+import cn.crid.next.core.PreparedSchedule
+import java.time.LocalDate
 import cn.crid.next.core.Period
 import cn.crid.next.core.DisplayCourse
 import cn.crid.next.core.TimetableBreakDisplay
@@ -68,16 +70,42 @@ internal class WeekAxisCache(
 ) {
     val breaks = timetableBreaks(periods, display)
     val breakInset = 6f
-    private var last: Pair<Set<MinuteSpan>, TimetableAxis>? = null
+    @Volatile private var last: Pair<Set<MinuteSpan>, TimetableAxis>? = null
 
     fun resolve(spans: Set<MinuteSpan>): TimetableAxis {
         last?.let { if (it.first == spans) return it.second }
-        val axis = TimetableAxis(periods, spans.toList(), 1.6f * fontScale, 6f * fontScale,
-            minimumLessonHeight = 64f * fontScale, heightSmoothing = 8f * fontScale,
+        val axis = TimetableAxis(periods, spans.toList(), 1.12f * fontScale, 5f * fontScale,
+            minimumLessonHeight = 52f * fontScale, heightSmoothing = 5f * fontScale,
             minimumHeightStep = 1f / density + .01f, displayedBreaks = breaks.map { it.span },
             minimumBreakHeight = 46f * fontScale + 2 * breakInset)
         last = spans to axis
         return axis
+    }
+}
+
+/** The visible week and its neighbours share no view state. Preparing an
+ * adjacent week must never lock the UI behind a dense set of courses. */
+internal class WeekLayoutCache(private val schedule: PreparedSchedule, private val axes: WeekAxisCache) {
+    class Week(
+        val dates: List<LocalDate>,
+        val layouts: List<List<TimetableGroup>>,
+        val holidays: List<Boolean>,
+        val axis: TimetableAxis,
+    ) {
+        val empty = layouts.all { it.isEmpty() }
+    }
+
+    private val recent = object : LinkedHashMap<LocalDate, Week>(6, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<LocalDate, Week>) = size > 5
+    }
+
+    fun resolve(first: LocalDate): Week {
+        synchronized(recent) { recent[first]?.let { return it } }
+        val dates = List(7) { first.plusDays(it.toLong()) }
+        val layouts = dates.map { timetableGroups(schedule.occurrences(it)) }
+        val axis = axes.resolve(buildSet { layouts.forEach { day -> day.mapTo(this) { it.span } } })
+        val week = Week(dates, layouts, dates.map(schedule::isHoliday), axis)
+        return synchronized(recent) { recent.getOrPut(first) { week } }
     }
 }
 
@@ -222,7 +250,7 @@ internal data class TimetableColumns(val contentWidth: Float, val timeWidth: Flo
 /** No lane count or font-size decision can expand a normal-width weekly grid. */
 internal fun timetableColumns(availableWidth: Float, days: Int, fontScale: Float = 1f): TimetableColumns {
     require(days > 0)
-    val scrolls = availableWidth < 272f // 300dp viewport, with the screen's 14dp side padding.
+    val scrolls = availableWidth < 272f
     val width = if (scrolls) 272f else availableWidth
     val gap = if (days == 1) 6f else 3f
     val timeWidth = (42f * fontScale.coerceIn(1f, 1.6f)).coerceAtMost(width / 3)

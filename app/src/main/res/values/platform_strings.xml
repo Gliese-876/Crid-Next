@@ -38,4 +38,10 @@
     <string name="platform_widget_scheduled_total">%1$d scheduled · %2$d total</string>
     <string name="platform_widget_total_count">%1$s · Open timetable</string>
     <string name="platform_widget_week_count">%1$s · View week</string>
+    <string name="preview_math">Mathematics</string>
+    <string name="preview_studio">Design Studio</string>
+    <string name="preview_seminar">Reading Seminar</string>
+    <string name="preview_location">Main Hall 216</string>
+    <string name="preview_monday">Mon</string>
+    <string name="preview_tuesday">Tue</string>
 </resources>

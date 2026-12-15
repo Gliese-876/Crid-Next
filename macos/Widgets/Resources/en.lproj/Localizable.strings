@@ -2,7 +2,6 @@
 "Today's Classes" = "Today's Classes";
 "Next Class" = "Next Class";
 "Exam" = "Exam";
-"EX" = "EX";
 "In Progress" = "In Progress";
 "In Progress, %@" = "In Progress, %@";
 "Up Next" = "Up Next";
@@ -28,4 +27,12 @@
 "Reading Seminar" = "Reading Seminar";
 "History" = "History";
 "Make-up" = "Make-up";
-"↪" = "↪";
+"Appearance" = "Appearance";
+"Follow System" = "Follow System";
+"Follow App" = "Follow App";
+"Light" = "Light";
+"Dark" = "Dark";
+"Timetable Appearance" = "Timetable Appearance";
+"Exam in progress, %@" = "Exam in progress, %@";
+"Exam, %@" = "Exam, %@";
+"Make-up, %@" = "Make-up, %@";

@@ -2,7 +2,6 @@
 "Today's Classes" = "今日課程";
 "Next Class" = "下一節課";
 "Exam" = "考試";
-"EX" = "考";
 "In Progress" = "進行中";
 "In Progress, %@" = "進行中，%@";
 "Up Next" = "即將開始";
@@ -37,4 +36,12 @@
 "Mid-Autumn Festival" = "中秋節";
 "National Day" = "國慶節";
 "Make-up" = "補課";
-"↪" = "補";
+"Appearance" = "外觀";
+"Follow System" = "跟隨系統";
+"Follow App" = "跟隨 App";
+"Light" = "淺色";
+"Dark" = "深色";
+"Timetable Appearance" = "課表外觀";
+"Exam in progress, %@" = "考試進行中，%@";
+"Exam, %@" = "考試，%@";
+"Make-up, %@" = "補課，%@";

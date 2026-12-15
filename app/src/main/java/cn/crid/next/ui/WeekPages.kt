@@ -4,8 +4,9 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -27,7 +28,10 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
@@ -42,6 +46,8 @@ import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -169,63 +175,157 @@ internal class WeekMotion(initial: LocalDate, private val scope: CoroutineScope)
     }
 }
 
-/** Only the fixed controls and weekday strip take this gesture. Vertical input
- * stays with the timetable, and the course body can still switch main tabs. */
+// Drive the native pager only once a page drag is intentional. Absolute targets
+// let a slow frame skip queued moves without losing any of the displacement.
+private class PageDrag(scope: CoroutineScope, pager: PagerState, settle: (Int) -> Unit) {
+    private val targets = Channel<Float>(Channel.CONFLATED)
+    private var destination = 0
+
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            pager.scroll {
+                var consumed = 0f
+                for (target in targets) consumed += scrollBy(target - consumed)
+            }
+            settle(destination)
+        }
+    }
+
+    fun move(distance: Float) { targets.trySend(distance) }
+
+    fun finish(direction: Int) {
+        destination = direction
+        targets.close()
+    }
+}
+
+private class WeekBounds { var windowX = 0f }
+
+/** A single recognizer covers the title, week controls, dates and lessons.
+ * Do not nominate the app for system back gestures, even on three-button devices. */
 @Composable
-internal fun Modifier.weekSwipe(motion: WeekMotion, onWeek: (Int) -> Unit): Modifier {
+internal fun Modifier.weekSwipe(
+    motion: WeekMotion, pager: PagerState, page: Int,
+    onWeek: (Int) -> Unit, onPage: (Int) -> Unit,
+): Modifier {
     val host = LocalView.current
     val enabled = LocalMotionEnabled.current
     val haptic = LocalButtonHapticsEnabled.current
+    val scope = rememberCoroutineScope()
+    val pageTurn by rememberUpdatedState(onPage)
     val turn by rememberUpdatedState<(Int) -> Unit> { direction ->
         if (haptic) ViewCompat.performHapticFeedback(host, HapticFeedbackConstantsCompat.SEGMENT_TICK)
         onWeek(direction)
     }
-    val threshold = with(LocalDensity.current) { 32.dp.toPx() }
-    return pointerInput(motion, enabled, threshold) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val width = size.width.toFloat().coerceAtLeast(1f)
-            var distance = 0f
-            var lastMotion = down.uptimeMillis
-            val tracker = if (enabled) VelocityTracker() else null
-            val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, excess ->
-                change.consume()
-                distance = excess
-            } ?: return@awaitEachGesture
-            val token = Any()
-            if (enabled) {
-                motion.begin(token)
-                motion.drag(token, distance / width, threshold / width)
-                lastMotion = start.uptimeMillis
-                tracker?.addPosition(start.uptimeMillis, Offset(distance, 0f))
-            }
-            try {
-                val released = horizontalDrag(start.id) { change ->
-                    val dx = change.positionChange().x
-                    change.consume()
-                    distance += dx
-                    if (enabled) {
-                        lastMotion = change.uptimeMillis
-                        tracker?.addPosition(lastMotion, Offset(distance, 0f))
-                        motion.drag(token, dx / width, threshold / width)
+    val bounds = remember { WeekBounds() }
+    val density = LocalDensity.current
+    val layout = LocalLayoutDirection.current
+    val insets = WindowInsets.systemGestures
+    val minimum = with(density) { 32.dp.toPx() }
+    return onGloballyPositioned { bounds.windowX = it.positionInWindow().x }
+        .pointerInput(motion, pager, enabled, minimum, layout, insets) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (pager.settledPage != page || pager.isScrollInProgress) return@awaitEachGesture
+                val left = maxOf(minimum / 2, insets.getLeft(density, layout).toFloat())
+                val right = host.width - maxOf(minimum / 2, insets.getRight(density, layout).toFloat())
+                if (down.position.x + bounds.windowX !in left..right) return@awaitEachGesture
+                val width = size.width.toFloat().coerceAtLeast(1f)
+                val longDrag = width * .56f
+                val token = Any()
+                val tracker = if (enabled) VelocityTracker() else null
+                var lastMotion = down.uptimeMillis
+                var horizontal = false
+                var preview = false
+                var pageDrag: PageDrag? = null
+                var pageMode = false
+                var two = false
+                var firstTravel = 0f
+                var secondTravel = 0f
+                var distance = 0f
+                var pageDirection = 0
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val changes = event.changes
+                        if (changes.any { it.isConsumed } || changes.size > 2) break
+                        if (changes.none { it.pressed }) {
+                            if (!horizontal || !changes.all { it.changedToUp() }) break
+                            val direction = when {
+                                abs(distance) < minimum -> 0
+                                distance < 0 -> 1
+                                else -> -1
+                            }
+                            if (pageMode || two) {
+                                // Pulling a long drag back cancels it instead of changing a week.
+                                if (two || abs(distance) >= longDrag) pageDirection = direction
+                                if (pageDrag == null && pageDirection != 0) pageTurn(pageDirection)
+                            } else {
+                                val idle = changes.first().uptimeMillis - lastMotion
+                                val velocity = if (direction == 0 || idle >= 120L) 0f
+                                    else (tracker?.calculateVelocity()?.x ?: 0f) / width
+                                val accepted = !enabled || motion.release(token, direction, velocity)
+                                if (accepted && direction != 0) turn(direction)
+                            }
+                            break
+                        }
+                        val primary = changes.firstOrNull { it.id == down.id }
+                        if (changes.size == 2 && !two) {
+                            if (changes.any { it.position.x + bounds.windowX !in left..right }) break
+                            two = true
+                            distance = 0f
+                            if (preview) motion.release(token, 0, 0f)
+                        }
+                        if (two && (changes.size < 2 || !changes.all { it.pressed })) {
+                            // A remaining finger cannot turn the same gesture into another action.
+                            if (horizontal) changes.forEach { it.consume() }
+                            continue
+                        }
+                        if (primary == null) break
+                        val delta = primary.position - down.position
+                        if (!horizontal) {
+                            if (abs(delta.y) > viewConfiguration.touchSlop && abs(delta.y) >= abs(delta.x)) break
+                            if (abs(delta.x) < viewConfiguration.touchSlop || abs(delta.x) < abs(delta.y) * 1.35f) continue
+                            horizontal = true
+                        }
+                        changes.forEach { it.consume() }
+                        val previous = distance
+                        if (two) {
+                            val other = changes.first { it.id != down.id }
+                            firstTravel += primary.position.x - primary.previousPosition.x
+                            secondTravel += other.position.x - other.previousPosition.x
+                            // Only the common translation counts. A pinch or a resting second finger cannot page.
+                            distance = when {
+                                firstTravel > 0 && secondTravel > 0 -> minOf(firstTravel, secondTravel)
+                                firstTravel < 0 && secondTravel < 0 -> maxOf(firstTravel, secondTravel)
+                                else -> 0f
+                            }
+                        } else distance = delta.x
+                        if (two || abs(distance) >= longDrag) pageMode = true
+                        if (pageMode) {
+                            if (preview) {
+                                motion.release(token, 0, 0f)
+                                preview = false
+                            }
+                            if (enabled && (pageDrag != null || abs(distance) >= viewConfiguration.touchSlop)) {
+                                val drag = pageDrag ?: PageDrag(scope, pager) { pageTurn(it) }.also { pageDrag = it }
+                                val travel = if (two) distance else (abs(distance) - longDrag).coerceAtLeast(0f) *
+                                    if (distance < 0) -1f else 1f
+                                drag.move(-travel.coerceIn(-width * .82f, width * .82f))
+                            }
+                        } else if (enabled) {
+                            if (!preview) { motion.begin(token); preview = true }
+                            lastMotion = primary.uptimeMillis
+                            tracker?.addPosition(lastMotion, Offset(distance, 0f))
+                            motion.drag(token, (distance - previous) / width, minimum / width)
+                        }
                     }
+                } finally {
+                    if (preview) motion.release(token, 0, 0f)
+                    pageDrag?.finish(pageDirection)
                 }
-                val direction = when {
-                    !released || abs(distance) < threshold -> 0
-                    distance < 0 -> 1
-                    else -> -1
-                }
-                // A finger held still before lift-off releases from rest.
-                val idle = (currentEvent.changes.firstOrNull()?.uptimeMillis ?: lastMotion) - lastMotion
-                val velocity = if (direction == 0 || idle >= 120L) 0f
-                    else (tracker?.calculateVelocity()?.x ?: 0f) / width
-                val accepted = !enabled || motion.release(token, direction, velocity)
-                if (accepted && direction != 0) turn(direction)
-            } finally {
-                if (enabled) motion.release(token, 0, 0f)
             }
         }
-    }
 }
 
 @Composable
@@ -252,6 +352,7 @@ internal fun WeekPages(first: LocalDate, motion: WeekMotion = rememberWeekMotion
         val current = measurables.first { it.layoutId == active }.measure(constraints)
         val other = if (neighbor == 0) null else measurables.first { it.layoutId != active }.measure(constraints)
         layout(constraints.maxWidth, constraints.maxHeight) {
+            // During a turn reuse the two rasterized pages across frames. Release the buffer at rest.
             other?.placeWithLayer(0, 0) {
                 translationX = (motion.offset + neighbor) * size.width
                 compositingStrategy = CompositingStrategy.Offscreen

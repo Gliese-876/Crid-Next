@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -63,11 +62,10 @@ class ExamPresentationInstrumentedTest {
         val event = lesson.copy(note = "座位号：007")
         val exam = regular.copy(course = course.copy(id = "exam", lessons = listOf(event), isExam = true), lesson = event)
         val text = UiText(Language.EN)
-        var glass by mutableStateOf(false)
+        var dark by mutableStateOf(false)
         var selected: Occurrence? = null
         compose.setContent {
-            MaterialTheme(colorScheme = rememberAppColorScheme(dark = glass, liquidGlass = glass)) {
-                CompositionLocalProvider(LocalLiquidGlassDark provides true.takeIf { glass }) {
+            MaterialTheme(colorScheme = rememberAppColorScheme(dark = dark)) {
                     val measurer = rememberWeekTileMetrics()
                     Column(Modifier.statusBarsPadding()) {
                         Row {
@@ -80,25 +78,24 @@ class ExamPresentationInstrumentedTest {
                         }
                         TodayAgenda(DayAgenda(regular.date, listOf(regular, exam)), emptyList(), text, null) { item, _ -> selected = item }
                     }
-                }
             }
         }
-        for (useGlass in listOf(false, true)) {
-            compose.runOnIdle { glass = useGlass }
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark = night }
             compose.onNodeWithTag("exam_tile").assertContentDescriptionContains("Exam", substring = true)
-            compose.onNodeWithText("EX", useUnmergedTree = true).assertIsDisplayed()
-            compose.onNodeWithText("Exam", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("EX", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("Exam", useUnmergedTree = true).assertDoesNotExist()
             val seat = hasText("Seat 007", substring = true)
             compose.onNode(seat and hasAnyAncestor(hasTestTag("exam_tile")), useUnmergedTree = true).assertIsDisplayed()
             compose.onNode(seat and hasAnyAncestor(hasTestTag("today_agenda")), useUnmergedTree = true).assertIsDisplayed()
-            compose.onAllNodesWithTag("exam_badge", useUnmergedTree = true).assertCountEquals(2)
-            // With identical course colors and no text in this strip, only the dotted texture differs.
+            compose.onAllNodesWithTag("exam_symbol", useUnmergedTree = true).assertCountEquals(2)
+            // The warm paper tone remains distinguishable even below the last line of text.
             val normal = compose.onNodeWithTag("class_tile").captureToImage().toPixelMap()
-            val dotted = compose.onNodeWithTag("exam_tile").captureToImage().toPixelMap()
+            val paper = compose.onNodeWithTag("exam_tile").captureToImage().toPixelMap()
             var different = 0
             for (y in normal.height * 3 / 4 until normal.height * 9 / 10) {
                 for (x in normal.width / 6 until normal.width * 5 / 6) {
-                    if (normal[x, y] != dotted[x, y]) different++
+                    if (normal[x, y] != paper[x, y]) different++
                 }
             }
             assertTrue(different > 0)

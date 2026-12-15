@@ -84,6 +84,21 @@ class CourseColorsTest {
         }
     }
 
+    @Test fun activeTonePreservesContrastAndCancelledLessonsNeverLookActive() {
+        val channels = listOf(0, 34, 85, 136, 187, 221, 255)
+        for (r in channels) for (g in channels) for (b in channels) {
+            val id = 0xff000000.toInt() or (r shl 16) or (g shl 8) or b
+            for (dark in listOf(false, true)) for (exam in listOf(false, true)) {
+                val live = CourseColors.swatch(id, dark, ongoing = true, exam = exam)
+                val usual = CourseColors.swatch(id, dark, exam = exam)
+                assertTrue(contrast(live.content, live.fill) >= 5.5)
+                assertTrue(contrast(live.fill, usual.fill) >= 2.0)
+                assertEquals(CourseColors.swatch(id, dark, holiday = true, exam = exam),
+                    CourseColors.swatch(id, dark, holiday = true, ongoing = true, exam = exam))
+            }
+        }
+    }
+
     private fun contrast(first: Int, second: Int): Double {
         fun luminance(color: Int): Double {
             fun channel(shift: Int): Double {

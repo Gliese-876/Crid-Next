@@ -8,12 +8,17 @@ app="$work/WindowJourney.app/Contents"
 src="$work/Sources"
 mkdir -p "$app/MacOS" "$src"
 cp App/*.swift Shared/*.swift "$src/"
+mkdir -p "$app/Resources"
+xcrun actool --compile "$app/Resources" --platform macosx --target-device mac \
+    --minimum-deployment-target 26.0 App/Artwork.xcassets >/dev/null
 plist="$app/Info.plist"
 plutil -create xml1 "$plist"
 plutil -insert CFBundleIdentifier -string cn.crid.next.windowTests "$plist"
 plutil -insert CFBundleExecutable -string WindowJourney "$plist"
 plutil -insert CFBundlePackageType -string APPL "$plist"
 plutil -insert LSUIElement -bool true "$plist"
+cp Configuration/AppIcon.icns "$app/Resources/AppIcon.icns"
+plutil -insert CFBundleIconFile -string AppIcon "$plist"
 
 # Do not compile any reader for app data, shared containers or personal calendars.
 sed -i '' -e '/^    static func forApp()/,/^    }/d' -e '/^    static func loadActive()/,/^    }/d' \
@@ -37,7 +42,7 @@ sed -i '' -e 's/TimetableStorage.forApp()/WindowJourney.isolatedStore()/g' \
 sed -i '' 's/\.accessibilityReduceMotion/.journeyReduceMotion/g' "$src/WeekSheet.swift" "$src/CridNextApp.swift"
 sed -i '' -e '/private var library = TimetableLibrary()/a\
     @State private var journey = WindowJourney()
-' -e '/\.frame(minWidth: 920,/a\
+' -e '/\.frame(minWidth: 820,/a\
                 .environment(\\.journeyReduceMotion, journey.reduced)\
                 .task { await journey.run(library) }
 ' -e '/^        \.defaultSize/i\
@@ -45,6 +50,10 @@ sed -i '' -e '/private var library = TimetableLibrary()/a\
 ' "$src/CridNextApp.swift"
 grep -q 'await journey.run(library)' "$src/CridNextApp.swift"
 cp scripts/WindowJourney.swift "$src"
+# Observe actual hit regions without adding a target to the production view.
+sed -i '' '/\.accessibilityValue(expanded/a\
+        .background(DisclosureHitProbe(expanded: expanded))
+' "$src/DisclosureRow.swift"
 # Exercise WebKit and file downloads without visiting a live sign-in page.
 sed -i '' -e 's|view.load(URLRequest(url: entry))|view.loadHTMLString("<html><body>Campus</body></html>", baseURL: entry)|' \
     -e '/Button("Open in Browser"/s/$/.keyboardShortcut("3")/' \
@@ -60,7 +69,12 @@ if grep -Eq 'forApp\(|loadActive\(|containerURL|applicationSupportDirectory|getp
     echo 'Test isolation failed. Check storage and calendar dependencies.' >&2
     exit 1
 fi
-xcrun --sdk macosx swiftc -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos26.0" \
+xcrun --sdk macosx clang++ -std=c++20 -O3 -fno-exceptions -target "$(uname -m)-apple-macos26.0" \
+    -c App/NapModel/NapGeometry.cpp -o "$work/NapGeometry.o"
+xcrun --sdk macosx clang++ -std=c++20 -O2 -I App/NapModel scripts/CheckNapGeometry.cpp \
+    "$work/NapGeometry.o" -o "$work/CheckNapGeometry"
+"$work/CheckNapGeometry"
+xcrun --sdk macosx swiftc -D WINDOW_JOURNEY -import-objc-header App/NapModel/NapGeometry.h "$work/NapGeometry.o" -lc++ -swift-version 6 -parse-as-library -target "$(uname -m)-apple-macos26.0" \
     -module-cache-path "$work/Modules" -module-name WindowJourney Import/*.swift Paging/*.swift \
     "$src"/*.swift -o "$app/MacOS/WindowJourney"
 codesign -s - "$work/WindowJourney.app"

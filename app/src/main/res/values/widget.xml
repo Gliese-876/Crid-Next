@@ -1,0 +1,14 @@
+<resources>
+    <color name="widget_preview_background">@android:color/system_neutral1_50</color>
+    <color name="widget_preview_ink">@android:color/system_neutral1_900</color>
+    <color name="widget_preview_accent">@android:color/system_accent1_600</color>
+    <color name="widget_preview_primary">@android:color/system_accent1_100</color>
+    <color name="widget_preview_secondary">@android:color/system_accent2_100</color>
+    <color name="widget_preview_tertiary">@android:color/system_accent3_100</color>
+
+    <string name="preview_date_sample" translatable="false">9/7</string>
+    <string name="preview_week_sample" translatable="false">9/7–9/13</string>
+    <string name="preview_early_class" translatable="false">08:00–09:40</string>
+    <string name="preview_next_class" translatable="false">10:00–11:40</string>
+    <string name="preview_afternoon_class" translatable="false">14:00–15:40</string>
+</resources>

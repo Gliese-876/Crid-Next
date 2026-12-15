@@ -1,92 +1,14 @@
 import SwiftUI
 
-struct CourseList: View {
-    let library: TimetableLibrary
-    @Environment(\.dismiss) private var dismiss
-    @State private var filter = ""
-    @State private var edit: CoursePosition?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("Courses").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button {
-                    edit = CoursePosition(index: nil)
-                } label: {
-                    Label("Add Course", systemImage: "plus")
-                }
-                .buttonStyle(.glass)
-                .controlSize(.large)
-            }
-            .padding(14)
-            TextField("Find a Course", text: $filter)
-                .textFieldStyle(.roundedBorder)
-                .controlSize(.large)
-                .padding(.horizontal, 14)
-                .padding(.bottom, 10)
-            if let courses = library.active?.plan.courses, !courses.isEmpty {
-                let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-                let matches = courses.indices.filter { query.isEmpty || courses[$0].name.localizedStandardContains(query) }
-                let ongoing = Set(library.activity.current.map(\.courseIndex))
-                List {
-                    ForEach(matches, id: \.self) { index in
-                        let course = courses[index]
-                        Button {
-                            edit = CoursePosition(index: index)
-                        } label: {
-                            HStack(spacing: 8) {
-                                if course.isExam { ExamBadge() }
-                                else {
-                                    Circle().fill(CourseColor.tint(course.color, position: index))
-                                        .frame(width: 7, height: 7)
-                                }
-                                Text(course.name)
-                                    .font(.body.weight(ongoing.contains(index) ? .bold : .medium))
-                                    .lineLimit(1)
-                                if ongoing.contains(index) { InProgressBadge(exam: course.isExam) }
-                                Spacer(minLength: 0)
-                                Group {
-                                    if course.isExam { Text("\(course.lessons.count) exams") }
-                                    else { Text("\(course.lessons.count) meetings") }
-                                }.foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .listStyle(.inset)
-                .overlay {
-                    if matches.isEmpty { ContentUnavailableView.search(text: query) }
-                }
-            } else {
-                ContentUnavailableView("No Courses", systemImage: "list.bullet")
-            }
-        }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
-            Button("Done") { dismiss() }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(14)
-        }
-        .frame(width: 520, height: 465)
-        .sheet(item: $edit) { edit in
-            if let timetable = library.active {
-                CourseEditor(in: timetable, at: edit.index, activity: library.activity,
-                             save: library.saveCourse, remove: library.removeCourse)
-            }
-        }
-    }
-}
-
 private struct CoursePosition: Identifiable {
     let index: Int?
     var id: Int { index ?? -1 }
+}
+
+private struct CourseField: Identifiable, Equatable {
+    let id = UUID()
+    var key: String
+    var value: String
 }
 
 struct CourseEditor: View {
@@ -95,6 +17,11 @@ struct CourseEditor: View {
     @State private var lessonToEdit: CoursePosition?
     @State private var issue: String?
     @State private var deleteCourse = false
+    @State private var askDiscard = false
+    @State private var editDetails = false
+    @State private var fields: [CourseField]
+    private let original: Course
+    private let originalFields: [CourseField]
     let position: Int?
     let activity: ScheduleActivity
     let term: ScheduleTerm
@@ -107,7 +34,12 @@ struct CourseEditor: View {
          remove: @escaping (Int) throws -> Void) {
         let courses = timetable.plan.courses
         let course = position.flatMap { courses.indices.contains($0) ? courses[$0] : nil }
-        self._course = State(initialValue: course ?? Course(name: "", lessons: []))
+        let source = course ?? Course(name: "", lessons: [])
+        original = source
+        let details = source.extra.keys.sorted().map { CourseField(key: $0, value: source.extra[$0] ?? "") }
+        originalFields = details
+        _fields = State(initialValue: details)
+        _course = State(initialValue: source)
         self.position = position
         self.activity = activity
         self.colorIndex = position ?? courses.count
@@ -116,45 +48,28 @@ struct CourseEditor: View {
         self.remove = remove
     }
 
+    private var dirty: Bool { course != original || fields != originalFields }
+
     var body: some View {
         VStack(spacing: 0) {
+            SheetTitle(title: course.isExam ? "Edit Exam" : position == nil ? "New Course" : "Edit Course")
             Form {
-                Section(course.isExam ? "Edit Exam" : position == nil ? "New Course" : "Edit Course") {
+                Section {
                     TextField("Course Name", text: $course.name)
                     if !course.isExam { TextField("Credits", text: $course.credits) }
-                    ColorPicker("Course Color", selection: Binding(
-                        get: { CourseColor.tint(course.color, position: colorIndex, isExam: course.isExam) },
-                        set: { course.color = CourseColor.argb($0) }), supportsOpacity: false)
-                    if course.color != 0 { Button("Use Automatic Color") { course.color = 0 } }
-                    if !course.extra.isEmpty {
-                        DisclosureGroup("Imported Details") {
-                            ForEach(course.extra.keys.sorted(), id: \.self) { key in
-                                LabeledContent(key, value: course.extra[key] ?? "")
-                                    .textSelection(.enabled)
-                            }
+                    HStack {
+                        ColorPicker("Course Color", selection: Binding(
+                            get: { CourseColor.tint(course.color, position: colorIndex, isExam: course.isExam) },
+                            set: { course.color = CourseColor.argb($0) }), supportsOpacity: false)
+                        if course.color != 0 {
+                            Button("Use Automatic Color") { course.color = 0 }
                         }
                     }
                 }
-            }
-            .formStyle(.grouped)
-            .frame(height: 184 + (course.extra.isEmpty ? 0 : 44) + (course.color == 0 ? 0 : 40))
-            HStack {
-                Text(course.isExam ? "Exam Schedule" : "Meetings").font(.headline)
-                Spacer()
-                Button {
-                    lessonToEdit = CoursePosition(index: nil)
-                } label: {
-                    Label(course.isExam ? "Add Exam" : "Add Meeting", systemImage: "plus")
-                }
-                .buttonStyle(.glass)
-            }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 6)
-            if course.lessons.isEmpty {
-                ContentUnavailableView("No Meetings", systemImage: "calendar.badge.plus")
-                    .frame(maxHeight: .infinity)
-            } else {
-                List {
+                Section {
+                    if course.lessons.isEmpty {
+                        Text("No Meetings").foregroundStyle(.secondary)
+                    }
                     ForEach(course.lessons.indices, id: \.self) { index in
                         let lesson = course.lessons[index]
                         Button {
@@ -171,29 +86,66 @@ struct CourseEditor: View {
                             }
                         }
                     }
+                    Button {
+                        lessonToEdit = CoursePosition(index: nil)
+                    } label: {
+                        Label(course.isExam ? "Add Exam" : "Add Meeting", systemImage: "plus")
+                    }
+                } header: {
+                    Text(course.isExam ? "Exam Schedule" : "Meetings")
                 }
-                .listStyle(.inset)
-            }
-            if position != nil {
-                Button(course.isExam ? "Delete Exams…" : "Delete Course…", systemImage: "trash", role: .destructive) {
-                    deleteCourse = true
+                Section {
+                    DisclosureGroup(isExpanded: $editDetails) {
+                        ForEach($fields) { $field in
+                            HStack(spacing: 12) {
+                                TextField("Detail Name", text: $field.key).labelsHidden().frame(width: 130)
+                                TextField("Value", text: $field.value, axis: .vertical).labelsHidden().lineLimit(1...4)
+                                Button("Remove Detail", systemImage: "minus.circle", role: .destructive) {
+                                    let id = field.id
+                                    fields.removeAll { $0.id == id }
+                                }.labelStyle(.iconOnly).buttonStyle(.borderless)
+                            }
+                        }
+                        Button("Add Detail", systemImage: "plus") { fields.append(CourseField(key: "", value: "")) }
+                    } label: {
+                        LabeledContent("Other Details") { Text("\(fields.count)").foregroundStyle(.secondary) }
+                    }
                 }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
+                if position != nil {
+                    Button(course.isExam ? "Delete Exams…" : "Delete Course…", systemImage: "trash", role: .destructive) {
+                        deleteCourse = true
+                    }
+                }
             }
-        }
-        .safeAreaBar(edge: .bottom, spacing: 0) {
+            .formStyle(.grouped)
             EditorFooter(issue: issue, actionTitle: "Save") {
-                dismiss()
+                if dirty { askDiscard = true } else { dismiss() }
             } commit: {
                 do {
-                    try save(course, position)
+                    var saved = course
+                    saved.name = saved.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    var extra: [String: String] = [:]
+                    for field in fields {
+                        let name = field.key.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !name.isEmpty, extra[name] == nil else {
+                            editDetails = true
+                            issue = String(crid: "Give each detail a unique name.")
+                            return
+                        }
+                        extra[name] = field.value
+                    }
+                    saved.extra = extra
+                    try save(saved, position)
                     dismiss()
                 } catch { issue = error.localizedDescription }
             }
         }
-        .frame(width: 558, height: 540)
+        .frame(minWidth: 510, idealWidth: 546, minHeight: 450, idealHeight: 568)
+        .interactiveDismissDisabled(dirty)
+        .confirmationDialog("Discard unsaved changes?", isPresented: $askDiscard, titleVisibility: .visible) {
+            Button("Discard Changes", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+        }
         .sheet(item: $lessonToEdit) { edit in
             let lesson = edit.index.flatMap { course.lessons.indices.contains($0) ? course.lessons[$0] : nil }
             LessonEditor(lesson: lesson, term: term, isExam: course.isExam) { updated in
@@ -227,7 +179,7 @@ struct CourseEditor: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
                     meetingTitle(lesson).font(.body.weight(ongoing ? .bold : .medium))
-                    if ongoing { InProgressBadge(exam: course.isExam) }
+                    if ongoing { InProgressLabel(exam: course.isExam) }
                 }
                 Text(meetingDetails(lesson))
                     .font(.callout)
@@ -255,12 +207,12 @@ struct CourseEditor: View {
         if let start = lesson.startTime, let end = lesson.endTime {
             time = "\(start)–\(end)"
         } else if let start = lesson.startPeriod, let end = lesson.endPeriod {
-            time = start == end ? String(localized: "Period \(start)") : String(localized: "Periods \(start)–\(end)")
+            time = start == end ? String(crid: "Period \(start)") : String(crid: "Periods \(start)–\(end)")
         } else {
             time = ""
         }
         let weeks = WeekNumbers.format(lesson.weeks)
-        let recurrence = weeks.isEmpty || lesson.date != nil ? "" : String(localized: "Weeks \(weeks)")
+        let recurrence = weeks.isEmpty || lesson.date != nil ? "" : String(crid: "Weeks \(weeks)")
         return [time, recurrence, lesson.location, lesson.teacher, course.isExam ? lesson.note : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -268,5 +220,7 @@ struct CourseEditor: View {
 
 func weekdayName(_ weekday: Int) -> String {
     guard (1...7).contains(weekday) else { return "" }
-    return Calendar.current.weekdaySymbols[weekday % 7]
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.locale = AppLanguage.selected.locale
+    return calendar.weekdaySymbols[weekday % 7]
 }

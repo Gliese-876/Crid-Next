@@ -56,4 +56,4 @@ git show 1102ab9:docs/迭代验证-1.16.0.md
 | 摘句 | 1.9.0 离线收录中英文原作，1.10.0 改为显示当天上课进度。 | [作者、作品和原文](摘句出处.md) |
 | 运行时间 | [10 月 2 日的排课实验](https://github.com/Gliese-876/Crid-Next/blob/1102ab9f7df3f27fcb66a9a2127b8e2e6b3162e4/docs/性能优化验证-2026-10-02.md)用 500 门课、3,000 条安排计算 112 天，记录的耗时从 82.45 毫秒降至 3.34 毫秒。旧对照提交未公开，数值仅反映当时的计算任务。 | [重新测量](../../tools/performance/README.md) |
 | 安装包 | [10 月 3 日的签名包对照](https://github.com/Gliese-876/Crid-Next/blob/1102ab9f7df3f27fcb66a9a2127b8e2e6b3162e4/docs/安装包瘦身验证-2026-10-03.md)中，安装包减小了 289,432 字节。该差值仅适用于当时对照的两份构建。 | [发行清单与附件](../发布流程.md) |
-| 材质 | [iOS 26 素材目录](https://github.com/Gliese-876/Crid-Next/blob/1102ab9f7df3f27fcb66a9a2127b8e2e6b3162e4/docs/iOS26液态玻璃实机素材.md)列出了工具栏、菜单和触摸过程的原始出处。 | [视觉检查](../液态玻璃验证.md) |
+| 材质 | [iOS 26 素材目录](https://github.com/Gliese-876/Crid-Next/blob/1102ab9f7df3f27fcb66a9a2127b8e2e6b3162e4/docs/iOS26液态玻璃实机素材.md)列出了工具栏、菜单和触摸过程的原始出处。 | [当前视觉规范](../视觉规范.md) |

@@ -1,6 +1,11 @@
 package cn.crid.next.ui
 
 import cn.crid.next.core.Course
+import cn.crid.next.core.Plan
+import cn.crid.next.core.ScheduleEngine
+import cn.crid.next.core.Semester
+import cn.crid.next.core.Settings
+import cn.crid.next.core.HolidayCalendar
 import cn.crid.next.core.Lesson
 import cn.crid.next.core.Occurrence
 import cn.crid.next.core.OccurrenceStatus
@@ -22,6 +27,33 @@ class TimetableLayoutTest {
         Period(11, "20:50", "21:35"), Period(12, "21:45", "22:30"),
     )
 
+    @Test fun preparedWeeksRemainDateSpecificAndEvictDistantWeeks() {
+        val semester = Semester("term", "Test", "2026-09-07", "2026-11-29", 12, periods)
+        val first = LocalDate.parse(semester.startDate)
+        val source = Lesson(weeks = listOf(1), weekday = 1, startPeriod = 1, endPeriod = 2)
+        val plan = Plan(semesterId = semester.id, name = "Fall", courses = listOf(Course(name = "Math", lessons = listOf(source))))
+        val schedule = ScheduleEngine.prepare(semester, plan,
+            Settings(holidaysEnabled = false, showOutOfWeek = true), HolidayCalendar())
+        val cache = WeekLayoutCache(schedule, WeekAxisCache(periods, TimetableBreakDisplay.NONE, 1f, 2f))
+        val firstWeek = cache.resolve(first)
+        val nextWeek = cache.resolve(first.plusWeeks(1))
+        assertTrue(firstWeek.layouts[0].single().representative.isActual)
+        assertFalse(nextWeek.layouts[0].single().representative.isActual)
+        assertSame(firstWeek, cache.resolve(first))
+        assertSame(nextWeek, cache.resolve(first.plusWeeks(1)))
+        for (n in 2L..6L) cache.resolve(first.plusWeeks(n))
+        assertNotSame(firstWeek, cache.resolve(first))
+    }
+
+    @Test fun progressStartsAtZeroAndStopsAtTheScheduledEnd() {
+        val from = LocalTime.of(8, 0)
+        val to = LocalTime.of(9, 0)
+        assertEquals(0f, courseFraction(from, to, from.minusMinutes(1)), 0f)
+        assertEquals(0f, courseFraction(from, to, from), 0f)
+        assertEquals(.5f, courseFraction(from, to, from.plusMinutes(30)), 0f)
+        assertEquals(1f, courseFraction(from, to, to.plusMinutes(15)), 0f)
+    }
+
     @Test fun weekAxisReuseDependsOnOccupiedTimesAndLayoutPreferences() {
         val first = MinuteSpan(480, 580)
         val second = MinuteSpan(840, 885)
@@ -35,6 +67,20 @@ class TimetableLayoutTest {
         val enlarged = WeekAxisCache(periods, TimetableBreakDisplay.BOTH, 2f, 3f)
         assertEquals(2, enlarged.breaks.size)
         assertTrue(enlarged.resolve(setOf(first, second)).height > axis.height)
+    }
+
+    @Test fun largeFontWeekdayLabelsKeepAllSevenDaysAndFullSpokenDates() {
+        val monday = java.time.LocalDate.of(2026, 12, 14)
+        val days = (0..6).map { monday.plusDays(it.toLong()) }
+        for (language in listOf(cn.crid.next.core.Language.ZH_CN, cn.crid.next.core.Language.ZH_TW)) {
+            val text = UiText(language)
+            assertEquals("一二三四五六日", days.joinToString("") { text.weekdayInColumn(it, 1.5f) })
+            assertTrue(days.all { text.date(it).length > text.weekdayInColumn(it, 1.5f).length })
+            assertTrue(days.all { text.weekdayInColumn(it, 3f) == text.weekday(it) })
+        }
+        val english = UiText(cn.crid.next.core.Language.EN)
+        assertEquals(listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"), days.map { english.weekdayInColumn(it, 2f) })
+        assertEquals("W", english.weekdayInColumn(days[2], 1.2f))
     }
 
     @Test fun allSevenColumnsStayInsideNormalViewportAtEveryFontScale() {
@@ -233,7 +279,7 @@ class TimetableLayoutTest {
             val pixels = todayAgendaHeights(meetings, List(meetings.size) { 0 }, density, 1f)
             assertTrue(pixels.zipWithNext().all { (shorter, longer) -> longer > shorter })
             assertEquals((84f * density).roundToInt(), pixels[4])
-            assertEquals((151.2f * density).roundToInt(), pixels.last())
+            assertEquals(((84f + 12f * kotlin.math.ln1p(67.2f / 12f)) * density).roundToInt(), pixels.last())
         }
     }
 

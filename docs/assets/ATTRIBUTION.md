@@ -4,13 +4,13 @@
 
 ## Project artwork and interface captures
 
-The [Android download button](download-android.svg) and [Mac download button](download-macos.svg) are original vector controls for the release page and project overviews. Architecture and version variants use the same device outlines and system fonts. The [app bundle control](download-aab-2.2.0.svg) uses a package icon to distinguish store uploads from directly installable files.
+The [Android download button](download-android.svg) and [Mac download button](download-macos.svg) are original vector controls for the release page and project overviews. Architecture and version variants use the same device outlines and system fonts. The [app bundle control](download-aab-2.3.0.svg) uses a package icon to distinguish store uploads from directly installable files.
 
-The Android theme chooser uses original illustrations of a calendar rendered as [glass](../../app/src/main/res/drawable-nodpi/theme_liquid_glass.webp) and [cut paper](../../app/src/main/res/drawable-nodpi/theme_material_expressive.webp).
+The [Mac icon](../../macos/Configuration/AppIcon.icon) and [Android adaptive icon](../../app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml) share a timetable face and an orange dot. The [Mac drawing script](../../macos/scripts/draw-app-icon.swift) prepares the masks for Icon Composer. The new calendar artwork continues the earlier [Mac adaptation by Fangyuanz06](https://github.com/Fangyuanz06/Crid-Next/commit/7cec8aa5c94d255addba94732441d0a9a586c62f). The [Android control icons](../../app/src/main/java/cn/crid/next/ui/AppGlyph.kt) use [Material Symbols Rounded](https://github.com/google/material-design-icons/tree/master/symbols/android) with tint supplied by the app. The bundled notices credit Google and link to the [Apache License 2.0](../../third_party/licenses/Apache-2.0.txt).
 
-The Mac app and its widget use [matching icons](../../macos/scripts/draw-app-icon.swift) adapted by [Fangyuanz06](https://github.com/Fangyuanz06/Crid-Next/commit/7cec8aa5c94d255addba94732441d0a9a586c62f) from the Android calendar artwork. The [application icon](../../macos/Configuration/AppIcon.icns) includes seven pixel sizes, while the [widget icon](../../macos/Widgets/CridNextWidget.icns) includes the four smaller sizes.
+The [Android timetable](week-material.png), [Android agenda](today-android-dark.png) and [Mac window](week-macos.png) show version 2.3.0 with fictional classes and exams.
 
-The [Material](week-material.png) and [Liquid Glass](week-glass.png) screenshots show the Android development build with fictional classes and exams. The [Mac screenshot](week-macos.png) shows an isolated timetable with a holiday, a fixed exam and a make-up class. All three screenshots contain synthetic schedules. Before replacing an image, inspect the status bar, account labels and course details for identifying information.
+The [illustration sources](../../tools/draw-illustrations.swift) describe the paths and palettes behind the [light and dark Android drawings](illustrations/). The artwork was redrawn as editable curves from original generated studies. The [Android widget](widget-android-week.png) and [Mac widget](widget-mac-week.png) use the same fictional timetable. Each preview was rendered with its platform’s native components.
 
 ## Brand icons
 

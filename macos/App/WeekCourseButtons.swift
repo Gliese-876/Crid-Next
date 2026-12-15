@@ -8,15 +8,17 @@ struct BoardTile: Equatable {
     let isInClass: Bool
     let highContrast: Bool
 
-    var separateExamBadge: Bool { lesson.isExam && frame.height >= 39 && frame.width >= 46 }
+    let progress: CGFloat
+    let choices: [ScheduledLesson]
+    let summary: String?
 
     // Dates, frames' origins and fills can differ without changing a single glyph.
     func hasSameInk(as other: Self) -> Bool {
-        frame.size == other.frame.size && isInClass == other.isInClass && highContrast == other.highContrast
+        summary == other.summary && frame.size == other.frame.size && isInClass == other.isInClass && highContrast == other.highContrast
             && lesson.status.holiday == other.lesson.status.holiday && lesson.isExam == other.lesson.isExam
             && lesson.courseName == other.lesson.courseName
             && lesson.startMinute == other.lesson.startMinute && lesson.endMinute == other.lesson.endMinute
-            && lesson.lesson.location == other.lesson.lesson.location
+            && lesson.lesson.location == other.lesson.lesson.location && lesson.isOtherWeek == other.lesson.isOtherWeek
     }
 }
 
@@ -31,7 +33,7 @@ struct WeekCourseButtons: NSViewRepresentable {
     let tiles: [BoardTile]
     let ink: WeekGlyphCache
     @Environment(\.isEnabled) private var enabled
-    let editCourse: (Int) -> Void
+    let editCourse: (BoardTile, Bool) -> Void
 
     func makeNSView(context: Context) -> CourseButtonGrid { CourseButtonGrid() }
 
@@ -42,7 +44,7 @@ struct WeekCourseButtons: NSViewRepresentable {
 }
 
 final class CourseButtonGrid: NSView {
-    var editCourse: ((Int) -> Void)?
+    var editCourse: ((BoardTile, Bool) -> Void)?
     private var tiles: [BoardTile] = []
     private var buttons: [CourseHitButton] = []
 
@@ -67,74 +69,101 @@ final class CourseButtonGrid: NSView {
             button.tag = lesson.courseIndex
             button.install(tile, borrowing: source)
             sources[lesson.position] = WeekGlyphCache.Source(button: button)
+            if let summary = tile.summary {
+                let names = tile.choices.prefix(8).map(\.courseName).joined(separator: ", ")
+                button.toolTip = summary + "\n" + names
+                button.setAccessibilityLabel(summary)
+                button.setAccessibilityValue(names)
+                continue
+            }
             button.toolTip = details
-            button.setAccessibilityLabel(lesson.isExam ? String(localized: "Exam · \(lesson.courseName)") : lesson.courseName)
+            button.setAccessibilityLabel(lesson.isExam ? String(crid: "Exam · \(lesson.courseName)") : lesson.courseName)
             button.setAccessibilityValue(details)
         }
         ink.sources = sources
         tiles = newTiles
     }
 
-    @objc private func openCourse(_ sender: NSButton) { editCourse?(sender.tag) }
+    @objc private func openCourse(_ sender: CourseHitButton) {
+        guard let tile = sender.tile else { return }
+        let event = NSApp.currentEvent
+        let edit = event?.type == .leftMouseUp && (event?.clickCount ?? 0) > 1
+        editCourse?(tile, edit)
+    }
 }
 
 @MainActor private enum CourseTileInk {
-    private static let activeFont = NSFont.systemFont(ofSize: 12, weight: .bold)
-    private static let titleFont = NSFont.systemFont(ofSize: 12, weight: .semibold)
-    private static let compactFont = NSFont.systemFont(ofSize: 10, weight: .semibold)
-    private static let statusFont = NSFont.systemFont(ofSize: 10, weight: .bold)
+    private static let titleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
+    private static let compactFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
     private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-    private static let locationFont = NSFont.systemFont(ofSize: 10)
-    private static let paragraph: NSParagraphStyle = {
+    private static let locationFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    private static let smallLocationFont = NSFont.systemFont(ofSize: 10, weight: .medium)
+    private static let examSymbol = TimetablePage.examSymbol()
+    private static let titleStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
-        style.lineBreakMode = .byTruncatingTail
+        style.lineBreakMode = .byWordWrapping
+        style.lineBreakStrategy = .pushOut
+        return style
+    }()
+    private static let captionStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingMiddle
         return style
     }()
 
     static func draw(_ tile: BoardTile, in rect: CGRect) {
         let lesson = tile.lesson
-        let leading: CGFloat = tile.isInClass ? 12 : 9
-        let textWidth = max(1, rect.width - leading - 4)
+        let leading: CGFloat = rect.width < 82 ? 5 : 8
+        let textWidth = max(1, rect.width - leading * 2)
         let textX = rect.minX + leading
-        let titleFont = rect.height < 32 || rect.width < 76
-            ? (tile.isInClass ? Self.statusFont : Self.compactFont)
-            : (tile.isInClass ? Self.activeFont : Self.titleFont)
-        let lineHeight = ceil(titleFont.ascender - titleFont.descender + titleFont.leading)
-        let titleY = rect.minY + (tile.separateExamBadge ? 21 : 4)
-        let titleLimit = rect.maxY - titleY >= 61 ? 2 * lineHeight : lineHeight
-        let titleText = lesson.isExam && !tile.separateExamBadge ? String(localized: "Exam · \(lesson.courseName)") : lesson.courseName
+        let symbolWidth: CGFloat = lesson.isExam && textWidth > 24 ? 16 : 0
+        let titleFont = rect.height < 32 || rect.width < 82 ? Self.compactFont : Self.titleFont
+        let lineHeight = ceil(titleFont.pointSize * 1.50)
+        let titleY = rect.minY + (rect.height < 34 ? 3 : 6)
+        let bottom = rect.maxY - (tile.isInClass ? 11 : 4)
+        let titleLimit = bottom - titleY >= 2 * lineHeight + 16 ? 2 * lineHeight : lineHeight
+        let titleText = tile.summary ?? lesson.courseName
+        if symbolWidth > 0, let symbol = examSymbol, let cg = NSGraphicsContext.current?.cgContext {
+            let h: CGFloat = 13
+            let mask = CGRect(x: 0, y: 0, width: h * CGFloat(symbol.width) / CGFloat(symbol.height), height: h)
+            cg.saveGState()
+            cg.translateBy(x: textX, y: titleY + h + 0.5)
+            cg.scaleBy(x: 1, y: -1)
+            cg.clip(to: mask, mask: symbol)
+            cg.setFillColor(gray: 0, alpha: 1)
+            cg.fill(mask)
+            cg.restoreGState()
+        }
         let title = NSAttributedString(string: titleText, attributes: [
             .font: titleFont, .foregroundColor: NSColor.black,
-            .paragraphStyle: Self.paragraph,
+            .paragraphStyle: Self.titleStyle,
             .strikethroughStyle: lesson.status.holiday == nil ? 0 : NSUnderlineStyle.single.rawValue
         ])
         let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
         let titleHeight = min(titleLimit, ceil(title.boundingRect(
-            with: NSSize(width: textWidth, height: titleLimit), options: options
+            with: NSSize(width: textWidth - symbolWidth, height: titleLimit + lineHeight),
+            options: [.usesLineFragmentOrigin]
         ).height))
-        let titleRect = NSRect(x: textX, y: titleY, width: textWidth, height: titleHeight)
+        let titleRect = NSRect(x: textX + symbolWidth, y: titleY, width: textWidth - symbolWidth, height: titleHeight)
         title.draw(with: titleRect, options: options)
-        var nextLine = titleRect.maxY + 3
-        if tile.isInClass && rect.maxY - nextLine >= 47 && textWidth >= 62 {
-            drawCaption(lesson.isExam ? String(localized: "Exam in Progress") : String(localized: "In Class"), at: NSPoint(x: textX, y: nextLine),
-                        width: textWidth, font: Self.statusFont, emphasized: true)
+        var nextLine = titleRect.maxY + 2
+        let secondary = tile.summary == nil ? lesson.lesson.location : lesson.courseName
+        if bottom - nextLine >= 13, !secondary.isEmpty {
+            drawCaption(secondary, at: NSPoint(x: textX, y: nextLine),
+                        width: textWidth, font: rect.width < 82 ? Self.smallLocationFont : Self.locationFont, emphasized: tile.isInClass || tile.highContrast)
             nextLine += 15
         }
-        if rect.maxY - nextLine >= 13 {
-            drawCaption(textWidth < 68 ? ScheduleTime.format(lesson.startMinute) : lesson.timeRange, at: NSPoint(x: textX, y: nextLine),
-                        width: textWidth, font: Self.timeFont, emphasized: tile.isInClass || tile.highContrast)
-            nextLine += 15
-        }
-        if rect.maxY - nextLine >= 13, !lesson.lesson.location.isEmpty {
-            drawCaption(lesson.lesson.location, at: NSPoint(x: textX, y: nextLine),
-                        width: textWidth, font: Self.locationFont, emphasized: tile.isInClass || tile.highContrast)
+        if bottom - nextLine >= 12 {
+            drawCaption(textWidth < 68 ? ScheduleTime.format(lesson.startMinute) : lesson.timeRange,
+                        at: NSPoint(x: textX, y: nextLine), width: textWidth, font: Self.timeFont,
+                        emphasized: tile.isInClass || tile.highContrast)
         }
     }
 
     private static func drawCaption(_ value: String, at origin: NSPoint, width: CGFloat, font: NSFont, emphasized: Bool) {
         let text = NSAttributedString(string: value, attributes: [
-            .font: font, .foregroundColor: emphasized ? NSColor.black : NSColor(white: 0.30, alpha: 1),
-            .paragraphStyle: Self.paragraph
+            .font: font, .foregroundColor: emphasized ? NSColor.black : NSColor(white: 0.18, alpha: 1),
+            .paragraphStyle: Self.captionStyle
         ])
         let height = ceil(font.ascender - font.descender + font.leading)
         text.draw(with: NSRect(origin: origin, size: NSSize(width: width, height: height)),
@@ -142,24 +171,23 @@ final class CourseButtonGrid: NSView {
     }
 }
 
-fileprivate final class CourseHitButton: NSButton {
-    private var dots: CAShapeLayer?
-    private var examBadge: CATextLayer?
-    private let stripe = CALayer()
+final class CourseHitButton: NSButton {
+    private var referenceOutline: CAShapeLayer?
+    private var liveTrack: CAShapeLayer?
+    private var liveFill: CAShapeLayer?
     private let ink = CALayer()
     private let stencil = CALayer()
     private(set) var tile: BoardTile?
-    // Two title lines plus status, time and room. Taller cards only extend the fill.
-    private static let maxInkHeight: CGFloat = 88
+    // Two title lines plus time and room. Taller cards only extend the fill.
+    private static let maxInkHeight: CGFloat = 76
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         title = ""
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = 7
+        layer?.cornerRadius = MacMetrics.cellCorner
         layer?.cornerCurve = .continuous
-        layer?.addSublayer(stripe)
         layer?.addSublayer(ink)
         ink.mask = stencil
     }
@@ -210,58 +238,55 @@ fileprivate final class CourseHitButton: NSButton {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let tint = NSColor(CourseColor.tint(tile.lesson.color, position: tile.lesson.courseIndex, isExam: tile.lesson.isExam))
-        let active = tile.isInClass
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let label = NSColor.labelColor.cgColor
-            let highContrast = tile.highContrast
-            let amount = active ? 0.30 : (highContrast ? 0.20 : 0.14)
-            layer.backgroundColor = NSColor.controlBackgroundColor.blended(withFraction: amount, of: tint)?.cgColor
-            layer.borderColor = label
-            layer.borderWidth = active ? (highContrast ? 2.5 : 1.5) : (highContrast ? 0.75 : 0)
-            if tile.lesson.isExam {
-                let pattern = dots ?? CAShapeLayer()
-                if dots == nil {
-                    layer.insertSublayer(pattern, at: 0)
-                    dots = pattern
+            let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let tone = CourseTone(color: tile.lesson.color, index: tile.lesson.courseIndex,
+                                  exam: tile.lesson.isExam, dark: dark, active: tile.isInClass,
+                                  reference: tile.lesson.isOtherWeek, contrast: tile.highContrast)
+            let label = NSColor(crid: tone.ink).cgColor
+            layer.backgroundColor = NSColor(crid: tone.fill).cgColor
+            if tile.lesson.isOtherWeek || tile.highContrast {
+                let outline = referenceOutline ?? CAShapeLayer()
+                if referenceOutline == nil {
+                    layer.addSublayer(outline)
+                    referenceOutline = outline
+                    outline.fillColor = nil
+                    outline.lineWidth = 1
                 }
-                if pattern.bounds.size != bounds.size {
-                    pattern.frame = bounds
-                    let points = CGMutablePath()
-                    for y in stride(from: CGFloat(5), to: bounds.height - 2, by: 8) {
-                        for x in stride(from: CGFloat(6), to: bounds.width - 2, by: 8) {
-                            points.addEllipse(in: CGRect(x: x, y: y, width: 1.6, height: 1.6))
-                        }
+                outline.frame = bounds
+                outline.path = CGPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), cornerWidth: MacMetrics.cellCorner,
+                                      cornerHeight: MacMetrics.cellCorner, transform: nil)
+                outline.lineDashPattern = tile.lesson.isOtherWeek ? [4, 3] : nil
+                outline.strokeColor = label.copy(alpha: tile.highContrast ? 0.9 : 0.48)
+            } else if let referenceOutline {
+                referenceOutline.removeFromSuperlayer()
+                self.referenceOutline = nil
+            }
+            if tile.isInClass && bounds.width >= 24 && bounds.height >= 32 {
+                let track = liveTrack ?? CAShapeLayer()
+                let fill = liveFill ?? CAShapeLayer()
+                if liveTrack == nil {
+                    liveTrack = track
+                    liveFill = fill
+                    for line in [track, fill] {
+                        line.lineWidth = 2
+                        line.lineCap = .round
+                        layer.addSublayer(line)
                     }
-                    pattern.path = points
                 }
-                pattern.fillColor = NSColor.systemOrange.withAlphaComponent(0.35).cgColor
-            } else if let dots {
-                dots.removeFromSuperlayer()
-                self.dots = nil
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: 8, y: bounds.height - 6))
+                path.addLine(to: CGPoint(x: bounds.width - 8, y: bounds.height - 6))
+                for line in [track, fill] { line.frame = bounds; line.path = path }
+                track.strokeColor = label.copy(alpha: 0.23)
+                fill.strokeColor = label
+                fill.strokeEnd = tile.progress
+            } else if let liveTrack {
+                liveTrack.removeFromSuperlayer()
+                liveFill?.removeFromSuperlayer()
+                self.liveTrack = nil
+                liveFill = nil
             }
-            if tile.separateExamBadge {
-                let badge = examBadge ?? CATextLayer()
-                if examBadge == nil {
-                    layer.addSublayer(badge)
-                    examBadge = badge
-                    badge.alignmentMode = .center
-                    badge.font = NSFont.systemFont(ofSize: 10, weight: .bold)
-                    badge.fontSize = 10
-                    badge.cornerRadius = 7
-                    badge.foregroundColor = NSColor.black.cgColor
-                    badge.backgroundColor = NSColor(srgbRed: 1, green: 0.76, blue: 0.29, alpha: 1).cgColor
-                }
-                badge.contentsScale = scale
-                badge.string = String(localized: "Exam")
-                badge.frame = CGRect(x: active ? 12 : 9, y: 4, width: min(38, bounds.width - 15), height: 14)
-            } else if let examBadge {
-                examBadge.removeFromSuperlayer()
-                self.examBadge = nil
-            }
-            stripe.backgroundColor = tint.cgColor
-            stripe.frame = CGRect(x: 3, y: 4, width: active ? 4 : 3, height: max(0, bounds.height - 8))
-            stripe.cornerRadius = 1.5
             ink.frame = CGRect(x: 0, y: 0, width: bounds.width, height: min(Self.maxInkHeight, bounds.height))
             ink.backgroundColor = label
             stencil.frame = ink.bounds
@@ -326,6 +351,6 @@ fileprivate final class CourseHitButton: NSButton {
     override var focusRingMaskBounds: NSRect { bounds }
 
     override func drawFocusRingMask() {
-        NSBezierPath(roundedRect: bounds, xRadius: 7, yRadius: 7).fill()
+        NSBezierPath(roundedRect: bounds, xRadius: MacMetrics.cellCorner, yRadius: MacMetrics.cellCorner).fill()
     }
 }

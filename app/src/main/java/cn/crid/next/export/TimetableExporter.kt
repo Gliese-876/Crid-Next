@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import cn.crid.next.R
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
@@ -12,6 +14,7 @@ import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.provider.DocumentsContract
 import cn.crid.next.core.*
+import cn.crid.next.ui.OpticalAlignment
 import cn.crid.next.ui.MinuteSpan
 import cn.crid.next.ui.TodayAgendaScale
 import cn.crid.next.ui.TodayPeriod
@@ -52,7 +55,8 @@ data class ExportRequest(
 
 /** One day/week/month/semester per page; PDF and PNG share every measured coordinate. */
 class TimetableExporter(context: Context) {
-    private val resolver = context.applicationContext.contentResolver
+    private val app = context.applicationContext
+    private val resolver = app.contentResolver
     private val systemLocale = context.resources.configuration.locales[0]
     private val systemDark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     private var forceStreamPng = false
@@ -60,6 +64,29 @@ class TimetableExporter(context: Context) {
 
     fun estimate(request: ExportRequest): Int = estimate(listOf(request))
     fun estimate(requests: List<ExportRequest>, checkpoint: () -> Unit = {}): Int = documents(requests, checkpoint).sumOf { it.pages.size }
+
+    /** Preview reuses the already measured pages. Only the visible page needs pixels. */
+    internal class Preview(val count: Int, private val render: (Int, Int) -> Bitmap) {
+        fun page(index: Int, longestSide: Int): Bitmap {
+            require(index in 0 until count && longestSide in 1..2560)
+            return render(index, longestSide)
+        }
+    }
+
+    internal fun preview(requests: List<ExportRequest>, checkpoint: () -> Unit = {}): Preview {
+        val pages = documents(requests, checkpoint).flatMap { document -> document.pages.map { document to it } }
+        return Preview(pages.size) { index, bound ->
+            val (document, page) = pages[index]
+            val scale = bound.toFloat() / maxOf(page.width, page.height)
+            val width = (page.width * scale).roundToInt().coerceAtLeast(1)
+            val height = (page.height * scale).roundToInt().coerceAtLeast(1)
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+                val canvas = Canvas(bitmap)
+                canvas.scale(scale, scale)
+                draw(canvas, document, page, index, pages.size)
+            }
+        }
+    }
 
     suspend fun export(request: ExportRequest, treeUri: Uri): List<Uri> = export(listOf(request), treeUri)
     suspend fun export(requests: List<ExportRequest>, treeUri: Uri): List<Uri> = withContext(Dispatchers.IO) {
@@ -154,8 +181,8 @@ class TimetableExporter(context: Context) {
     }
 
     private data class Line(val text: String, val size: Float, val bold: Boolean = false, val secondary: Boolean = false,
-        val gapBefore: Float = 0f, val examBadge: Boolean = false) {
-        val height get() = size * 1.42f
+        val gapBefore: Float = 0f, val examSymbol: Boolean = false) {
+        val height get() = size * 1.38f
     }
     private data class Card(val occurrence: Occurrence, val records: List<Occurrence>, val span: MinuteSpan,
         val lines: List<Line>, val height: Float, val padding: Float, val outOfWeek: Boolean, val holiday: Boolean, val swatch: CourseSwatch)
@@ -167,18 +194,19 @@ class TimetableExporter(context: Context) {
         val cards: List<CardPosition>, val headings: List<AgendaHeading>, val width: Float, val height: Float)
     private data class TilePosition(val tile: Tile, val x: Float, val y: Float)
     private data class Page(val unit: ExportUnit, val width: Int, val height: Int, val header: List<Line>, val headerHeight: Float,
-        val tiles: List<TilePosition>, val pendingCount: Int)
+        val tiles: List<TilePosition>, val pendingCount: Int, val range: Line, val view: Line) {
+        val exams = tiles.sumOf { row -> row.tile.cards.sumOf { it.card.lines.count(Line::examSymbol) } }
+    }
     private data class Palette(val dark: Boolean) {
         private val scheme = cridColorScheme(dark)
         val background = scheme.surface.toArgb()
         val ink = scheme.onSurface.toArgb()
         val secondary = scheme.onSurfaceVariant.toArgb()
         val border = scheme.outlineVariant.copy(alpha = .35f).toArgb()
-        val axis = scheme.outlineVariant.toArgb()
+        val heading = scheme.surfaceContainer.toArgb()
         val primary = scheme.primary.toArgb()
         val onPrimary = scheme.onPrimary.toArgb()
-        val holidayShade = scheme.onSurface.copy(alpha = .03f).toArgb()
-        val holidayHatch = scheme.onSurface.copy(alpha = .075f).toArgb()
+        val holidayShade = scheme.onSurface.copy(alpha = .04f).toArgb()
     }
     private data class Document(val request: ExportRequest, val words: Words, val palette: Palette, val pages: List<Page>, val today: LocalDate = LocalDate.now())
 
@@ -186,7 +214,7 @@ class TimetableExporter(context: Context) {
     internal data class CardBounds(val left: Float, val top: Float, val right: Float, val bottom: Float, val contentHeight: Float, val durationMinutes: Long)
     internal data class PageInspection(val unit: ExportUnit, val width: Int, val height: Int,
         val courseRecords: List<Pair<LocalDate, Lesson>>, val pendingCount: Int, val weekStarts: List<LocalDate>, val minimumFont: Float,
-        val cardBounds: List<CardBounds>, val cardTexts: List<String>, val headerTexts: List<String>)
+        val cardBounds: List<CardBounds>, val cardTexts: List<String>, val headerTexts: List<String>, val examSymbols: Int)
     internal fun inspect(request: ExportRequest): List<PageInspection> = layout(request).pages.map { page ->
         val cards = page.tiles.flatMap { it.tile.cards }
         PageInspection(page.unit, page.width, page.height,
@@ -197,7 +225,7 @@ class TimetableExporter(context: Context) {
                 CardBounds(tile.x + position.x, tile.y + position.y, tile.x + position.x + position.width,
                     tile.y + position.y + position.height, position.card.height,
                     (position.card.span.end - position.card.span.start).toLong())
-            } }, cards.map { it.card.lines.joinToString("\n") { line -> line.text } }, page.header.map { it.text })
+            } }, cards.map { it.card.lines.joinToString("\n") { line -> line.text } }, page.header.map { it.text }, page.exams)
     }
 
     private fun layout(request: ExportRequest, checkpoint: () -> Unit = {}): Document {
@@ -207,7 +235,7 @@ class TimetableExporter(context: Context) {
         val palette = Palette(when (request.settings.theme) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM, ThemeMode.LIQUID_GLASS -> systemDark
+            ThemeMode.SYSTEM -> systemDark
         })
         require(request.to >= request.from) { words.badDates }
         require(ChronoUnit.DAYS.between(request.from, request.to) < 732) { words.rangeTooLong }
@@ -231,11 +259,15 @@ class TimetableExporter(context: Context) {
             val tileWidth = tiles.first().width
             val width = ceil(MARGIN * 2 + columns * tileWidth + (columns - 1) * TILE_GAP).toInt()
             val pending = pendingCount(request, unit)
-            val header = text.wrap(request.plan.name, width - MARGIN * 2, 34f, true) +
-                text.wrap("${request.semester.name} · ${words.view(request.view)}", width - MARGIN * 2, 20f, secondary = true) +
-                text.wrap(if (request.view == ExportView.DAY) words.date(unit.from) else "${unit.from} — ${unit.to}", width - MARGIN * 2, 19f, secondary = true) +
-                if (pending > 0) text.wrap(words.pendingCount(pending), width - MARGIN * 2, 19f, secondary = true) else emptyList()
-            val headerHeight = MARGIN + header.sumOf { it.height.toDouble() }.toFloat() + 30f
+            val scale = if (columns >= 2) 1.5f else 1f
+            val view = Line(words.view(request.view), 20f * scale, bold = true)
+            val dateRange = if (request.view == ExportView.DAY) words.date(unit.from) else "${unit.from}  –  ${unit.to}"
+            val range = Line(dateRange, 20f * scale, secondary = true)
+            val textWidth = width - MARGIN * 2
+            val header = text.wrap(request.plan.name, textWidth, (if (request.view == ExportView.DAY) 40f else 52f) * scale, true) +
+                text.wrap(request.semester.name, textWidth, 22f * scale, secondary = true) +
+                if (pending > 0) text.wrap(words.pendingCount(pending), textWidth, 19f * scale, secondary = true) else emptyList()
+            val headerHeight = MARGIN + view.height + 14f + header.sumOf { it.height.toDouble() }.toFloat() + 44f
             val positions = mutableListOf<TilePosition>()
             var y = headerHeight
             tiles.chunked(columns).forEach { row ->
@@ -248,7 +280,7 @@ class TimetableExporter(context: Context) {
                 width.toLong() * height * request.pngScale * request.pngScale <= MAX_PIXELS &&
                     width.toLong() * request.pngScale <= MAX_PNG_WIDTH && height.toLong() * request.pngScale <= MAX_PNG_HEIGHT
             ) { words.tooManyPixels }
-            Page(unit, width, height, header, headerHeight, positions, pending)
+            Page(unit, width, height, header, headerHeight, positions, pending, range, view)
         }
         return Document(request, words, palette, pages)
     }
@@ -266,15 +298,16 @@ class TimetableExporter(context: Context) {
             out: Boolean, holiday: Boolean, status: String): Card {
             checkpoint()
             val lines = mutableListOf<Line>()
-            fun title(value: String, gap: Float = 0f) {
-                val wrapped = text.wrap(value, textWidth, if (agenda) 28f else 24f, true)
-                if (gap == 0f) lines += wrapped else wrapped.forEachIndexed { index, line ->
-                    lines += if (index == 0) line.copy(gapBefore = gap) else line
+            fun title(value: String, gap: Float = 0f, exam: Boolean = false) {
+                val size = if (agenda) 30f else 24f
+                val wrapped = text.wrap(value, textWidth - if (exam) size * 1.3f else 0f, size, true)
+                wrapped.forEachIndexed { index, line ->
+                    lines += if (index == 0) line.copy(gapBefore = gap, examSymbol = exam) else line
                 }
             }
             fun field(value: String) {
                 if (value.isBlank()) return
-                val wrapped = text.wrap(value, textWidth, if (agenda) 24f else 20f, secondary = true)
+                val wrapped = text.wrap(value, textWidth, if (agenda) 23f else 19f, secondary = true)
                 lines += wrapped.mapIndexed { index, line -> if (index == 0) line.copy(gapBefore = if (agenda) 8f else 5f) else line }
             }
             fun time(entry: Occurrence) = "${entry.start.format(TIME)}–${entry.end.format(TIME)}"
@@ -287,10 +320,7 @@ class TimetableExporter(context: Context) {
                 // with its own title, leaving private lesson notes out of shared documents.
                 items.forEachIndexed { index, entry ->
                     val gap = if (index == 0) 0f else 12f
-                    if (entry.course.isExam) {
-                        lines += Line(words.exam, if (agenda) 22f else 19f, bold = true, gapBefore = gap, examBadge = true)
-                    }
-                    title(courseNameSpacing(entry.course.name), if (entry.course.isExam) 5f else gap)
+                    title(courseNameSpacing(entry.course.name), gap, exam = entry.course.isExam)
                     if (!agenda) field(time(entry))
                     details(entry)
                 }
@@ -306,11 +336,11 @@ class TimetableExporter(context: Context) {
                 field(items.map { courseLocationSpacing(it.lesson.location) }.filter { it.isNotBlank() }.distinct().joinToString(" / "))
                 field(items.map { courseTextSpacing(it.lesson.teacher) }.filter { it.isNotBlank() }.distinct().joinToString(" / "))
             }
-            // The printed view retains status information that is also conveyed by color and hatching.
+            // Keep cancellations legible in monochrome print.
             if (!agenda) field(status)
             val height = lines.sumOf { (it.height + it.gapBefore).toDouble() }.toFloat() + padding * 2
             val swatch = CourseColors.swatch(courseColor(item.course), dark = palette.dark, outOfWeek = out,
-                holiday = holiday, surface = palette.background)
+                holiday = holiday, surface = palette.background, exam = item.course.isExam)
             return Card(item, records, span, lines, height, padding, out, holiday, swatch)
         }
         val cards = if (agenda) displayCourses(occurrences).map { display ->
@@ -392,31 +422,54 @@ class TimetableExporter(context: Context) {
         val agenda = document.request.view == ExportView.DAY
         canvas.drawColor(palette.background)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val examMark = if (page.exams > 0) app.getDrawable(R.drawable.ms_edit_document)?.mutate() else null
         fun line(value: Line, x: Float, top: Float) = drawLine(canvas, paint, value, x, top, if (value.secondary) palette.secondary else palette.ink)
         fun centered(value: Line, center: Float, top: Float, foreground: Int? = null) {
             paint.textSize = value.size
             paint.typeface = if (value.bold) BOLD_TYPEFACE else REGULAR_TYPEFACE
-            drawLine(canvas, paint, value, center - paint.measureText(value.text) / 2, top,
+            val shift = OpticalAlignment.shift(value.text, paint.typeface, paint.textSize)
+            drawLine(canvas, paint, value, center - paint.measureText(value.text) / 2 + shift, top,
                 foreground ?: if (value.secondary) palette.secondary else palette.ink)
         }
-        var y = MARGIN
+        fun right(label: Line, x: Float, y: Float) {
+            paint.typeface = if (label.bold) BOLD_TYPEFACE else REGULAR_TYPEFACE
+            paint.textSize = label.size
+            line(label, x - paint.measureText(label.text), y)
+        }
+        val rightEdge = page.width - MARGIN
+        var y = drawLine(canvas, paint, page.view, MARGIN, MARGIN, palette.primary) + 14f
+        right(page.range, rightEdge, MARGIN)
         page.header.forEach { y = line(it, MARGIN, y) }
-        canvas.drawLine(MARGIN, page.headerHeight - 16f, page.width - MARGIN, page.headerHeight - 16f, paint.apply { color = palette.border; strokeWidth = 1f })
+        paint.color = palette.border
+        paint.strokeWidth = 1.5f
+        canvas.drawLine(MARGIN, page.headerHeight - 22f, rightEdge, page.headerHeight - 22f, paint)
         page.tiles.forEach { position ->
             val tile = position.tile
             if (canvas.quickReject(position.x, position.y, position.x + tile.width, position.y + tile.height + 16f)) return@forEach
             if (agenda) {
-                tile.headings.forEach { line(Line(document.words.period(it.period), 26f, true), position.x + DAY_AXIS_WIDTH + DAY_GAP, position.y + it.y) }
+                tile.headings.forEach {
+                    drawLine(canvas, paint, Line(document.words.period(it.period), 23f, true),
+                        position.x, position.y + it.y, palette.primary)
+                }
                 if (tile.cards.isEmpty()) line(Line(document.words.noClasses, 24f, secondary = true), position.x + DAY_AXIS_WIDTH + DAY_GAP, position.y + 24f)
             } else {
                 val visibleDate = tile.days.firstNotNullOfOrNull { it.date }
                 val week = visibleDate?.let { ScheduleEngine.weekNumber(document.request.semester, it, document.request.settings.weekStartsSunday) }
-                line(Line("${week?.let(document.words::week) ?: document.words.outsideSemester} · ${tile.week.start} — ${tile.week.start.plusDays(6)}", 20f, true), position.x, position.y)
+                val weekName = week?.let(document.words::week) ?: document.words.outsideSemester
+                drawLine(canvas, paint, Line(weekName, 28f, true), position.x, position.y, palette.primary)
+                if (page.tiles.size > 1) {
+                    right(Line("${tile.week.start}  –  ${tile.week.start.plusDays(6)}", 20f, secondary = true),
+                        position.x + tile.width, position.y + 5f)
+                }
                 val bodyY = position.y + TILE_HEADER
-                centered(Line(document.words.periodLabel, 18f, secondary = true), position.x + AXIS_WIDTH / 2, position.y + SECTION_TITLE)
+                val bandY = position.y + SECTION_TITLE
+                paint.style = Paint.Style.FILL
+                paint.color = palette.heading
+                canvas.drawRoundRect(position.x, bandY, position.x + tile.width, bodyY - 14f, 18f, 18f, paint)
+                centered(Line(document.words.periodLabel, 18f, secondary = true), position.x + AXIS_WIDTH / 2, bandY + 23f)
                 tile.periods.forEach { period ->
                     val lineY = bodyY + period.top
-                    paint.color = palette.border; paint.strokeWidth = 1f
+                    paint.color = palette.border; paint.strokeWidth = 1.3f
                     canvas.drawLine(position.x + AXIS_WIDTH + GAP, lineY, position.x + tile.width, lineY, paint)
                     val labels = listOf(Line(period.period.number.toString(), 21f, true),
                         Line(period.period.start, 16f, secondary = true), Line(period.period.end, 16f, secondary = true))
@@ -431,18 +484,20 @@ class TimetableExporter(context: Context) {
                     if (day.rest) {
                         val rect = RectF(x, bodyY, x + CARD_WIDTH, position.y + tile.height)
                         paint.color = palette.holidayShade
-                        canvas.drawRect(rect, paint)
-                        shade(canvas, rect, paint, palette.holidayHatch)
+                        canvas.drawRoundRect(rect, 16f, 16f, paint)
                     }
                     day.date?.let { date ->
-                        centered(Line(document.words.weekday(date), 19f, secondary = true), x + CARD_WIDTH / 2, position.y + SECTION_TITLE)
                         val today = date == document.today
+                        val center = x + CARD_WIDTH / 2
+                        val numberX = center - 36f
                         if (today) {
-                            paint.style = Paint.Style.FILL; paint.color = palette.primary
-                            canvas.drawCircle(x + CARD_WIDTH / 2, position.y + SECTION_TITLE + 56f, 28f, paint)
+                            paint.style = Paint.Style.FILL
+                            paint.color = palette.primary
+                            canvas.drawCircle(numberX, bandY + 35f, 26f, paint)
                         }
-                        centered(Line(date.dayOfMonth.toString(), 25f, true), x + CARD_WIDTH / 2, position.y + SECTION_TITLE + 38f,
+                        centered(Line(date.dayOfMonth.toString(), 26f, true), numberX, bandY + 17f,
                             if (today) palette.onPrimary else palette.ink)
+                        centered(Line(document.words.weekday(date), 21f, secondary = true), center + 34f, bandY + 21f)
                     }
                 }
                 if (tile.cards.isEmpty()) centered(Line(document.words.noClasses, 24f, secondary = true),
@@ -454,35 +509,40 @@ class TimetableExporter(context: Context) {
                 if (canvas.quickReject(position.x - 1f, top - 1f, x + cardPosition.width + 1f, top + cardPosition.height + 1f)) return@cardLoop
                 if (agenda) {
                     val center = position.x + DAY_AXIS_WIDTH / 2
-                    val bottom = top + cardPosition.height
-                    paint.color = palette.axis; paint.strokeWidth = 2f
-                    canvas.drawLine(center, top + 38f, center, bottom - 38f, paint)
-                    centered(Line(cardPosition.card.occurrence.start.format(TIME), 24f, secondary = true), center, top)
-                    centered(Line(cardPosition.card.occurrence.end.format(TIME), 24f, secondary = true), center, bottom - 34f)
+                    val startY = top + cardPosition.card.padding
+                    centered(Line(cardPosition.card.occurrence.start.format(TIME), 26f, true), center, startY)
+                    centered(Line(cardPosition.card.occurrence.end.format(TIME), 21f, secondary = true), center, startY + 38f)
                 }
-                drawCard(canvas, paint, cardPosition.card, x, top, cardPosition.width, cardPosition.height, agenda)
+                drawCard(canvas, paint, cardPosition.card, x, top, cardPosition.width, cardPosition.height, agenda, examMark)
             }
         }
-        line(Line("Crid Next", 17f, true, true), MARGIN, page.height - 42f)
-        val footer = "${pageIndex + 1} / $totalPages"
-        paint.textSize = 17f; paint.typeface = REGULAR_TYPEFACE
-        line(Line(footer, 17f, secondary = true), page.width - MARGIN - paint.measureText(footer), page.height - 42f)
+        paint.color = palette.border
+        paint.strokeWidth = 1.5f
+        canvas.drawLine(MARGIN, page.height - 78f, rightEdge, page.height - 78f, paint)
+        val baseline = page.height - 56f
+        drawLine(canvas, paint, Line("Crid Next", 19f, true), MARGIN, baseline, palette.primary)
+        if (examMark != null) {
+            val left = MARGIN + 144f
+            drawSymbol(canvas, examMark, left, baseline, 24f, palette.secondary)
+            line(Line(document.words.examLegend(page.exams), 18f, secondary = true), left + 32f, baseline)
+        }
+        right(Line("${pageIndex + 1}  /  $totalPages", 18f, secondary = true), rightEdge, baseline)
     }
 
-    private fun drawCard(canvas: Canvas, paint: Paint, card: Card, x: Float, top: Float, width: Float, height: Float, agenda: Boolean) {
+    private fun drawSymbol(canvas: Canvas, symbol: Drawable, left: Float, top: Float, size: Float, tint: Int) {
+        symbol.setTint(tint)
+        symbol.setBounds(left.roundToInt(), top.roundToInt(), (left + size).roundToInt(), (top + size).roundToInt())
+        symbol.draw(canvas)
+    }
+
+    private fun drawCard(canvas: Canvas, paint: Paint, card: Card, x: Float, top: Float, width: Float, height: Float,
+        agenda: Boolean, examMark: Drawable?) {
         if (canvas.quickReject(x - 1f, top - 1f, x + width + 1f, top + height + 1f)) return
         val swatch = card.swatch
         val rect = RectF(x, top, x + width, top + height)
-        val radius = if (agenda) 28f else 14f
+        val radius = if (agenda) 22f else 16f
         paint.style = Paint.Style.FILL; paint.pathEffect = null; paint.color = swatch.fill
         canvas.drawRoundRect(rect, radius, radius, paint)
-        if (card.holiday) {
-            canvas.save()
-            canvas.clipPath(android.graphics.Path().apply { addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW) })
-            val hatch = (swatch.hatch and 0x00ffffff) or (((swatch.hatch ushr 24) * .6f).roundToInt() shl 24)
-            shade(canvas, rect, paint, hatch)
-            canvas.restore()
-        }
         if (card.outOfWeek) {
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2.1f; paint.color = swatch.outline; paint.pathEffect = OUT_OF_WEEK_DASH
             canvas.drawRoundRect(RectF(x + 1.1f, top + 1.1f, x + width - 1.1f, top + height - 1.1f), radius, radius, paint)
@@ -493,32 +553,13 @@ class TimetableExporter(context: Context) {
         card.lines.forEach { line ->
             y += line.gapBefore
             val left = x + horizontalPadding
-            if (line.examBadge) {
-                paint.textSize = line.size
-                paint.typeface = BOLD_TYPEFACE
-                paint.color = 0xFFFFE1A3.toInt()
-                val badgeWidth = paint.measureText(line.text) + 20f
-                val corner = line.height / 2
-                canvas.drawRoundRect(left, y, left + badgeWidth, y + line.height, corner, corner, paint)
-                paint.color = 0x80B56900.toInt()
-                repeat(2) { row ->
-                    repeat(5) { column ->
-                        val cx = rect.right - horizontalPadding - 5f - column * 22f - row * 11f
-                        canvas.drawCircle(cx, y + corner + (row * 2 - 1) * 9f, 2.2f, paint)
-                    }
-                }
-                y = drawLine(canvas, paint, line, left + 10f, y, 0xFF472600.toInt())
-            } else y = drawLine(canvas, paint, line, left, y, swatch.content)
+            val mark = if (line.examSymbol) examMark else null
+            if (mark != null) drawSymbol(canvas, mark, left, y + line.size * .12f, line.size, swatch.content)
+            val inset = if (mark == null) 0f else line.size * 1.3f
+            val color = if (line.secondary) androidx.core.graphics.ColorUtils.blendARGB(swatch.content, swatch.fill, .12f)
+                else swatch.content
+            y = drawLine(canvas, paint, line, left + inset, y, color)
         }
-    }
-
-    private fun shade(canvas: Canvas, rect: RectF, paint: Paint, hatch: Int) {
-        canvas.save()
-        canvas.clipRect(rect)
-        paint.color = hatch; paint.style = Paint.Style.FILL; paint.pathEffect = null; paint.strokeWidth = 5.25f
-        var x = rect.left - rect.height()
-        while (x < rect.right) { canvas.drawLine(x, rect.bottom, x + rect.height(), rect.top, paint); x += 22.75f }
-        canvas.restore()
     }
 
     private fun drawLine(canvas: Canvas, paint: Paint, line: Line, x: Float, top: Float, foreground: Int): Float {
@@ -580,7 +621,7 @@ class TimetableExporter(context: Context) {
         val noClasses = t("无课程", "No classes", "無課程")
         val outsideSemester = t("学期外", "Outside semester", "學期外")
         val overlap = t("时间重叠", "Overlapping time", "時間重疊")
-        val exam = t("考试", "Exam", "考試")
+        fun examLegend(count: Int) = t("$count 场考试", if (count == 1) "1 Exam" else "$count Exams", "$count 場考試")
         val periodLabel = t("节次", "Period", "節次")
         fun pendingCount(count: Int) = t("另有 $count 项待排课", "$count unscheduled class ${if (count == 1) "entry" else "entries"}", "另有 $count 項待排課")
         val location = t("地点： ", "Location: ", "地點： ")
@@ -629,19 +670,19 @@ class TimetableExporter(context: Context) {
     private companion object {
         const val MARGIN = 48f
         const val GAP = 12f
-        const val CARD_PAD = 9f
+        const val CARD_PAD = 14f
         const val DAY_CARD_PAD = 24f
         const val DAY_AXIS_WIDTH = 108f
         const val DAY_GAP = 16f
-        const val SECTION_TITLE = 42f
-        const val TILE_HEADER = 140f
-        const val TILE_GAP = 36f
+        const val SECTION_TITLE = 52f
+        const val TILE_HEADER = 136f
+        const val TILE_GAP = 40f
         const val AXIS_WIDTH = 84f
-        // Three complete lines: ceil((21 + 16 + 16) * 1.42), without extra vertical padding.
+        // Reserve three complete lines for the period number and its start and end.
         const val PERIOD_HEIGHT = 76f
-        const val CARD_WIDTH = 240f
-        const val DAY_CARD_WIDTH = 600f
-        const val FOOTER = 76f
+        const val CARD_WIDTH = 252f
+        const val DAY_CARD_WIDTH = 640f
+        const val FOOTER = 88f
         const val BITMAP_PIXELS = 24_000_000L
         const val BAND_PIXELS = 1_048_576
         const val BAND_GUARD_ROWS = 4

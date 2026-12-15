@@ -7,6 +7,9 @@ import SwiftUI
 struct WeekSheetContentRevision: Equatable {
     let engine: ObjectIdentifier
     let asOf: Date
+    let otherWeeks: Bool
+    let breaks: BreakDisplay
+    let locale: String
 }
 
 @MainActor @Observable

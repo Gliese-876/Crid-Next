@@ -21,8 +21,7 @@ class AppStateTransactionsTest {
     private val initial = AppState(listOf(semester), listOf(plan), semester.id, plan.id)
 
     @Test fun localAppearanceCannotMaskWidgetOrAlarmUpdates() {
-        val local = initial.copy(settings = initial.settings.copy(liquidGlassEnabled = true,
-            liquidGlassTinted = true, liquidGlassTintPercent = 74, hapticFeedbackEnabled = true))
+        val local = initial.copy(settings = initial.settings.copy(theme = ThemeMode.LIGHT, hapticFeedbackEnabled = true))
         assertEquals(Refresh.NONE, refreshForChange(initial, initial.copy(settings = initial.settings.copy(hapticFeedbackEnabled = true))))
         assertEquals(Refresh.WIDGETS, refreshForChange(initial, local))
         assertEquals(Refresh.WIDGETS, refreshForChange(initial, local.copy(settings = local.settings.copy(theme = ThemeMode.DARK))))

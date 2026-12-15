@@ -35,18 +35,18 @@ class SoftplusWeekInstrumentedTest {
 
     @After fun restore() { runBlocking { repository.update { previous } } }
 
-    @Test fun isolatedTwoPeriodWeekCardKeepsThePreviousScaleAndBothTickEndpoints() {
+    @Test fun isolatedTwoPeriodWeekCardKeepsTheCompactScaleAndBothTickEndpoints() {
         seed(listOf(course("Pair", 0, 1, 2)))
         val pair = bounds("course_tile_0_0")
         val density = compose.activity.resources.displayMetrics.density
-        assertTrue("An isolated 100-minute week card remains within 1 dp of 160 dp",
-            abs(pair.height / density - 160f) <= 1f)
+        assertTrue("An isolated 100-minute week card remains within 1 dp of 112 dp",
+            abs(pair.height / density - 112f) <= 1f)
         assertEquals(bounds("time_period_1").top, pair.top, 1f)
         assertEquals(bounds("time_period_2").bottom, pair.bottom, 1f)
         capture("week-isolated-100-light")
     }
 
-    @Test fun shorterClassesAcrossDaysKeepTheSharedAxisAlignedWithoutForcingTheLongCardBackTo160() {
+    @Test fun shorterClassesAcrossDaysKeepTheSharedAxisAlignedWithReadableShortSlots() {
         seed(listOf(course("Pair", 0, 1, 2), course("First", 1, 1, 1), course("Second", 2, 2, 2)))
         val density = compose.activity.resources.displayMetrics.density
         for (theme in listOf(ThemeMode.LIGHT, ThemeMode.DARK)) {
@@ -63,7 +63,7 @@ class SoftplusWeekInstrumentedTest {
             assertEquals(bounds("time_period_2").top, second.top, 1f)
             assertEquals(bounds("time_period_2").bottom, second.bottom, 1f)
             assertTrue("Short-course constraints may expand the shared 100-minute span slightly",
-                pair.height / density in 160f..168f)
+                pair.height / density in 112f..124f)
             assertEquals(first.height, second.height, 1f)
             capture("week-shared-45-100-${if (theme == ThemeMode.DARK) "dark" else "light"}")
         }

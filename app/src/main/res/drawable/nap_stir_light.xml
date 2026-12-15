@@ -1,0 +1,6 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/widget_scene_rest_light">
+    <target android:name="body" android:animation="@animator/nap_stretch" />
+    <target android:name="head" android:animation="@animator/nap_lift" />
+    <target android:name="tail" android:animation="@animator/nap_swish" />
+</animated-vector>

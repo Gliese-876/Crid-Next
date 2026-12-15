@@ -37,4 +37,10 @@
     <string name="platform_widget_scheduled_total">實際 %1$d 項 · 共 %2$d 項</string>
     <string name="platform_widget_total_count">%1$s · 開啟課表</string>
     <string name="platform_widget_week_count">%1$s · 查看本週</string>
+    <string name="preview_math">高等數學</string>
+    <string name="preview_studio">互動設計</string>
+    <string name="preview_seminar">文學研討</string>
+    <string name="preview_location">主樓 216</string>
+    <string name="preview_monday">週一</string>
+    <string name="preview_tuesday">週二</string>
 </resources>

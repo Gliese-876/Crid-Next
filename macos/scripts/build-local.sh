@@ -45,7 +45,7 @@ swift_options=(
 compile_target() {
     local source_directory="$1" executable="$2" source arch
     shift 2
-    local sources=()
+    local sources=() metadata_options=() model_options=()
     local directories=("$source_directory" "$project_dir/Shared")
     if [[ "$source_directory" == "$project_dir/App" ]]; then
         directories+=("$project_dir/Import" "$project_dir/Paging")
@@ -68,10 +68,41 @@ compile_target() {
     done < <(find "${directories[@]}" -type f -name '*.swift' -print0)
 
     for arch in "${architectures[@]}"; do
+        if [[ "$executable" == CridNext ]]; then
+            xcrun --sdk macosx clang++ -std=c++20 -O3 -fno-exceptions -target "$arch-apple-macos$minimum_os" \
+                -c "$project_dir/App/NapModel/NapGeometry.cpp" -o "$staging/NapGeometry-$arch.o"
+            model_options=(-import-objc-header "$project_dir/App/NapModel/NapGeometry.h" "$staging/NapGeometry-$arch.o" -lc++)
+        fi
+        if [[ "$executable" == CridNextWidgets ]]; then
+            printf '%s\n' '["AppIntent","AppEnum","WidgetConfigurationIntent","AppEntity","AppIntentsPackage"]' > "$staging/protocols.json"
+            printf '%s\n' "${sources[@]}" > "$staging/widget-sources"
+            printf '%s\n' "$staging/$arch.swiftconstvalues" > "$staging/values-$arch"
+            metadata_options=(-emit-const-values -emit-const-values-path "$staging/$arch.swiftconstvalues"
+                              -const-gather-protocols-list "$staging/protocols.json")
+        fi
         xcrun --sdk macosx swiftc "${swift_options[@]}" -target "$arch-apple-macos$minimum_os" \
-            -module-name "$executable" "$@" "${sources[@]}" -o "$staging/$executable-$arch"
+            -module-name "$executable" ${model_options[@]+"${model_options[@]}"} ${metadata_options[@]+"${metadata_options[@]}"} "$@" "${sources[@]}" -o "$staging/$executable-$arch"
         xcrun --sdk macosx strip -x "$staging/$executable-$arch"
     done
+}
+
+compile_widget_configuration() {
+    local arch="$1" contents="$2" version toolchain platform
+    version="$(xcodebuild -version | awk '/Build version/ { print $3 }')"
+    toolchain="$(dirname "$(dirname "$(dirname "$(xcrun --find swiftc)")")")"
+    local targets=("$arch")
+    if [[ "$arch" == universal ]]; then targets=(arm64 x86_64); fi
+    local inputs=()
+    for platform in "${targets[@]}"; do
+        inputs+=(--target-triple "$platform-apple-macos$minimum_os" --swift-const-vals-list "$staging/values-$platform")
+    done
+    xcrun appintentsmetadataprocessor \
+        --output "$contents/Resources" --toolchain-dir "$toolchain" --module-name CridNextWidgets \
+        --sdk-root "$sdk" --xcode-version "$version" --platform-family macOS --deployment-target "$minimum_os" \
+        --bundle-identifier cn.crid.next.macos.widgets --binary-file "$contents/MacOS/CridNextWidgets" \
+        --source-file-list "$staging/widget-sources" "${inputs[@]}" --compile-time-extraction \
+        --deployment-aware-processing --no-app-shortcuts-localization
+    test -d "$contents/Resources/Metadata.appintents"
 }
 
 copy_localizations() {
@@ -123,12 +154,16 @@ assemble_bundle() {
     place_executable "$arch" "$app/MacOS/CridNext"
     place_executable "$arch" "$widgets/MacOS/CridNextWidgets"
     cp "$project_dir/../LICENSE" "$app/Resources/LICENSE"
-    cp "$configuration/AppIcon.icns" "$app/Resources/AppIcon.icns"
+    cp "$staging/icon/AppIcon.icns" "$app/Resources/AppIcon.icns"
+    if [[ -f "$staging/icon/Assets.car" ]]; then
+        cp "$staging/icon/Assets.car" "$app/Resources/Assets.car"
+    fi
     copy_localizations "$project_dir/App" "$app/Resources"
     copy_localizations "$project_dir/Widgets" "$widgets/Resources"
     cp "$project_dir/Widgets/CridNextWidget.icns" "$widgets/Resources/CridNextWidget.icns"
     write_standalone_info "$configuration/AppInfo.plist" "$app/Info.plist" CridNext cn.crid.next.macos
     write_standalone_info "$configuration/WidgetsInfo.plist" "$widgets/Info.plist" CridNextWidgets cn.crid.next.macos.widgets
+    compile_widget_configuration "$arch" "$widgets"
     # A release checkout may have a restrictive umask. Normalize only staged bundle resources.
     find "$app/Resources" "$widgets/Resources" -type d -exec chmod 755 {} +
     find "$app/Resources" "$widgets/Resources" -type f -exec chmod 644 {} +
@@ -140,6 +175,20 @@ assemble_bundle() {
     mv "${app%/Contents}" "$destination/$bundle_name"
     printf '%s\n' "$destination/$bundle_name"
 }
+
+# Compile once per build. Icon Composer supplies the system appearance variants.
+mkdir -p "$staging/icon"
+if xcrun --find actool >/dev/null 2>&1 && [[ -n "$(xcode-select -p)" && -d "$(xcode-select -p)/../Applications/Icon Composer.app" ]]; then
+    xcrun actool --compile "$staging/icon" --platform macosx --target-device mac \
+        --minimum-deployment-target "$minimum_os" --app-icon AppIcon --output-format human-readable-text \
+        --output-partial-info-plist "$staging/icon/Info.plist" "$configuration/AppIcon.icon" "$project_dir/App/Artwork.xcassets"
+else
+    cp "$configuration/AppIcon.icns" "$staging/icon/AppIcon.icns"
+    if xcrun --find actool >/dev/null 2>&1; then
+        xcrun actool --compile "$staging/icon" --platform macosx --target-device mac \
+            --minimum-deployment-target "$minimum_os" --output-format human-readable-text "$project_dir/App/Artwork.xcassets"
+    fi
+fi
 
 compile_target "$project_dir/App" CridNext
 compile_target "$project_dir/Widgets" CridNextWidgets \

@@ -4,65 +4,69 @@
 
 Crid Next stores timetables locally on Android and macOS. It imports class and exam schedules from Beijing Normal University’s Beijing and Zhuhai campuses. The weekly timetable reflects alternating weeks, consecutive periods and make-up classes. The Today view lists times and locations for current and upcoming events.
 
-## Version 2.2.0 downloads and requirements
+## Version 2.3.0 downloads and requirements
 
-[![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg)
+[![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
+
+The Mac disk images use ad hoc signatures and have not been notarized by Apple.
 
 <details>
 <summary>Other architectures and universal builds</summary>
 
 **Android 13 or later**
 
-[![Download Android Universal APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![Download Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-armeabi-v7a.apk) [![Download Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-x86_64.apk) [![Download Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-x86.apk)
+[![Download Android Universal APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk) [![Download Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-armeabi-v7a.apk) [![Download Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-x86_64.apk) [![Download Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-x86.apk)
 
 **macOS 26 or later**
 
-[![Download macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg) [![Download macOS Universal DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg)
+[![Download macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-x86_64.dmg) [![Download macOS Universal DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-universal.dmg)
 
 </details>
 
 <details>
 <summary>Previous versions and store distribution</summary>
 
-**Android 12**
+**Earlier Android packages**
 
-Version 2.1.0 is recommended for Android 12. Earlier versions do not support exam imports.
+Use 2.1.0 on Android 12. That version predates exam imports.
 
-[![Download Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![Download Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
+[![Download Android 2.2.0 APK](docs/assets/download-apk-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![Download Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![Download Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
 
 **Store distribution (AAB)**
 
 App bundles are intended for store distribution. For direct installation, use an APK.
 
-[![Download Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![Download Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![Download Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
+[![Download Android 2.3.0 AAB](docs/assets/download-aab-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.aab) [![Download Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![Download Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![Download Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
 
 </details>
 
-[Release notes](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.2.0) · [Documentation](docs/README.md)
+[Release notes](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.3.0) · [Documentation](docs/README.md)
 
 ### Android 13 or later
 
-The [ARM64 APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-arm64-v8a.apk) is suitable for most phones and tablets. If the device architecture is unknown, use the [universal APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk). The update installs over the official 2.1.0 release. See the [package guide](docs/releases/v2.2.0.md) for other architectures.
+The [ARM64 APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) is suitable for most phones and tablets. If the device architecture is unknown, use the [universal APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk). The update installs over the official 2.2.0 release. See the [package guide](docs/releases/v2.3.0.md) for other architectures.
 
 Android 12 devices can use [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) or its [Gitee mirror](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0). This version predates exam imports.
 
 ### macOS 26 or later
 
-Use the [arm64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-arm64.dmg) for Apple silicon or the [x86_64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-x86_64.dmg) for Intel. The [universal disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0-macOS-universal.dmg) contains both architectures for deployment on different Mac models.
+Use the [arm64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg) for Apple silicon or the [x86_64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-x86_64.dmg) for Intel. The [universal disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-universal.dmg) contains both architectures for deployment on different Mac models.
 
 See the [Mac guide](macos/README.md) for installation and first launch.
 
 ## Features
 
-[Imported exams](docs/考试导入与提醒.md) retain their published dates when a holiday moves a class. Both platforms highlight current classes and exams on the timetable and in widgets. [Release notes for 2.2.0](docs/releases/v2.2.0.md)
+[Imported exams](docs/考试导入与提醒.md) retain their published dates when a holiday moves a class. Both platforms highlight current classes and exams on the timetable and in widgets. [Release notes for 2.3.0](docs/releases/v2.3.0.md)
+
+On the Android timetable, swipe a short distance horizontally to change weeks. To switch pages, swipe across more than half the timetable or swipe with two fingers together. The left and right edges remain available for the system back gesture. The screenshots show the same week using fictional classes.
 
 <p>
-  <img src="docs/assets/week-material.png" width="165" alt="Light Material timetable on Android with dotted exam cards">
-  <img src="docs/assets/week-glass.png" width="165" alt="Dark Liquid Glass timetable on Android with floating navigation">
-  <img src="docs/assets/week-macos.png" width="435" alt="Mac timetable with an exam on Tuesday and a make-up class on Saturday">
+  <img src="docs/assets/week-material.png" width="137" alt="Light Android timetable with a paper and pencil icon for an exam">
+  <img src="docs/assets/today-android-dark.png" width="137" alt="Dark Android agenda with class progress">
+  <img src="docs/assets/week-macos.png" width="465" alt="Mac timetable with a semester sidebar">
 </p>
 
-The screenshots use fictional schedules, with amber dots marking exams. In the Mac example, Tuesday’s class moves to Saturday while the exam stays on Tuesday.
+A paper-and-pencil icon identifies an exam, while a progress indicator marks a class in session. On Mac, the sidebar switches between terms and timetables, and the inspector opens alongside the selected class. Both apps can preview and export a day, week, month or semester. [Platform comparison](docs/功能对照.md) · [Interface and icon guide](docs/视觉规范.md)
 
 ## Importing a timetable
 
@@ -77,7 +81,7 @@ The screenshots use fictional schedules, with amber dots marking exams. In the M
 | --- | --- |
 | [Exam imports](docs/考试导入与提醒.md) | Merge the [sample exam table](examples/exams.html) into an existing plan. A class and an exam with the same name remain separate. |
 | [Holiday updates](docs/官方数据来源.md) | Both apps prioritize official notices. If a notice is unavailable, the optional calendar fallback checks all-day events on the device after authorization. The school determines which classes move to a make-up day. |
-| [Backup and restore](docs/导出设计.md) | Export each plan as JSON and record the term dates and period times separately. Images and PDF files support viewing and printing. Review seat numbers and notes before sharing exam schedules. |
+| [Backup and restore](docs/导出设计.md) | Export each plan as JSON and record the term dates and period times separately. Images and PDF files support viewing and printing. Check seat numbers and notes before sharing the JSON file. |
 
 ## Authors
 

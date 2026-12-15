@@ -48,10 +48,10 @@ class TodayStatusTest {
 
     @Test fun cancelledAndOtherWeekSubstitutionsNeverAdvertiseAMakeup() {
         val makeup = item("08:00", "09:00").copy(statuses = setOf(OccurrenceStatus.MAKEUP))
-        assertEquals(EventBadgeKind.MAKEUP, makeup.badge)
+        assertEquals(EventMark.MAKEUP, makeup.mark)
         for (reason in listOf(OccurrenceStatus.OUT_OF_WEEK, OccurrenceStatus.HOLIDAY)) {
             val skipped = makeup.copy(statuses = makeup.statuses + reason)
-            assertNull(skipped.badge)
+            assertNull(skipped.mark)
             assertTrue(DayAgenda(date, listOf(skipped)).items.isEmpty())
         }
     }

@@ -37,10 +37,10 @@ fun courseKey(name: String): String = courseIdentitySpacing(Normalizer.normalize
     fun identityKey(): String = if (isExam) "EXAM:$normalizedName" else normalizedName
 }
 @Serializable data class Plan(val id: String = newId(), val semesterId: String, val name: String, val courses: List<Course>)
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable enum class ThemeMode {
-    SYSTEM, LIGHT, DARK,
-    // Retained to read the combined appearance preference saved by version 2.1.0.
-    LIQUID_GLASS,
+    // Version 2.1 stored the renderer as a theme. Read that value as system appearance.
+    @kotlinx.serialization.json.JsonNames("LIQUID_GLASS") SYSTEM, LIGHT, DARK,
 }
 @Serializable enum class Language { SYSTEM, ZH_CN, ZH_TW, EN }
 @Serializable enum class MakeupMode { OFF, HOLIDAYS_ONLY, ON }
@@ -59,9 +59,6 @@ fun courseKey(name: String): String = courseIdentitySpacing(Normalizer.normalize
     val reminderAlarmClock: Boolean = false,
     val timetableBreakDisplay: TimetableBreakDisplay = TimetableBreakDisplay.NONE,
     val hapticFeedbackEnabled: Boolean = false,
-    val liquidGlassEnabled: Boolean = false,
-    val liquidGlassTinted: Boolean = false,
-    val liquidGlassTintPercent: Int = 50,
     val holidayAutoUpdate: Boolean = true,
     val holidayCalendarFallback: Boolean = false,
 )

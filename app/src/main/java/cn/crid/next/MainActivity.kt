@@ -1,6 +1,5 @@
 package cn.crid.next
 
-import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
@@ -10,14 +9,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.IntentCompat
 import androidx.core.view.doOnPreDraw
@@ -25,13 +22,10 @@ import cn.crid.next.data.AppRepository
 import cn.crid.next.platform.PlatformCoordinator
 import cn.crid.next.ui.AppMotionHost
 import cn.crid.next.ui.CridApp
-import cn.crid.next.ui.LocalWindowGlassOrientation
-import cn.crid.next.ui.WindowGlassOrientation
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var repository by mutableStateOf<AppRepository?>(null)
-    private lateinit var orientation: WindowGlassOrientation
     private var hasShownContent = false
     private var incoming by mutableStateOf<Uri?>(null)
     private var route by mutableStateOf("today")
@@ -39,13 +33,11 @@ class MainActivity : ComponentActivity() {
     private var navigationToken by mutableIntStateOf(0)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        orientation = WindowGlassOrientation(this)
         lifecycleScope.launch {
             val loaded = AppRepository.load(applicationContext)
             repository = loaded
             // A cancelled first traversal may be waiting for an explicit draw request.
             window.decorView.postInvalidateOnAnimation()
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) warmGlass(loaded)
         }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -78,14 +70,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalWindowGlassOrientation provides orientation) {
-                    AppMotionHost {
-                        CridApp(loaded, incoming, {
-                            incoming = null
-                            // A handled share must not reopen its preview after configuration recreation.
-                            setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).putExtra("route", route))
-                        }, route, navigationToken, incomingDate)
-                    }
+                AppMotionHost {
+                    CridApp(loaded, incoming, {
+                        incoming = null
+                        // A handled share must not reopen its preview after configuration recreation.
+                        setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN).putExtra("route", route))
+                    }, route, navigationToken, incomingDate)
                 }
                 DisposableEffect(view, loaded) {
                     val firstDraw = view.doOnPreDraw {
@@ -94,6 +84,7 @@ class MainActivity : ComponentActivity() {
                                 hasShownContent = true
                                 lifecycleScope.launch { runCatching { loaded.refreshHolidays() } }
                                 PlatformCoordinator.refresh(this@MainActivity)
+                                PlatformCoordinator.publishWidgetPreviews(this@MainActivity)
                             }
                         }
                     }
@@ -112,20 +103,10 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() {
         super.onResume()
-        repository?.let(::warmGlass)
         if (hasShownContent) {
             PlatformCoordinator.refresh(this)
             lifecycleScope.launch { runCatching { repository?.refreshHolidays() } }
         }
-    }
-    private fun warmGlass(loaded: AppRepository) {
-        if (loaded.state.value.settings.liquidGlassEnabled && ValueAnimator.areAnimatorsEnabled()) {
-            orientation.start(lifecycleScope, display)
-        }
-    }
-    override fun onPause() {
-        orientation.stop()
-        super.onPause()
     }
     private fun receive(intent: Intent) {
         route = intent.getStringExtra("route") ?: "today"

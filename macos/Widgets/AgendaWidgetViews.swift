@@ -2,58 +2,40 @@ import SwiftUI
 import WidgetKit
 
 struct TodayWidgetView: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.colorScheme) private var scheme
     let day: WidgetDay
     let now: Date
 
     var body: some View {
         if let holiday = day.holiday, day.classes.isEmpty {
-            WidgetMessage(title: "Day Off", detail: LocalizedStringKey(holiday.name), symbol: "moon.zzz")
+            WidgetMessage(title: "Day Off", detail: LocalizedStringKey(holiday.name), symbol: "moon.zzz.fill")
         } else if day.classCount == 0 {
-            WidgetMessage(title: "Today's Classes", detail: "No classes scheduled today.", symbol: "calendar")
+            WidgetMessage(title: "Today's Classes", detail: "No classes scheduled today.", symbol: "sun.horizon.fill")
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
-                    Label("Today's Classes", systemImage: "list.bullet")
-                        .font(.headline)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
+                    Text(day.date, format: .dateTime.month(.abbreviated).day().weekday(.abbreviated))
+                        .font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 5)
-                    if let active = day.activeClass(at: now) {
-                        WidgetBadge(title: active.isExam ? "In Progress" : "In Class")
-                            .fixedSize()
+                    if let active = day.activeClass(at: now) { WidgetLiveState(lesson: active) }
+                    else if let week = day.weekNumber {
+                        Text("Week \(week)").font(.callout.weight(.medium)).foregroundStyle(.secondary).widgetAccentable()
                     }
-                    Text(day.date, format: .dateTime.month(.abbreviated).day())
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                 }
-                GeometryReader { proxy in
+                GeometryReader { geometry in
+                    let height = geometry.size.height
+                    let capacity = max(1, Int((height + 4) / 34))
+                    let more = max(0, day.classCount - capacity)
+                    let rows = day.visibleClasses(maximum: capacity, at: now)
                     let spacing: CGFloat = 4
-                    let rows = max(1, Int((proxy.size.height + spacing) / (26 + spacing)))
-                    let cells = min(2 * rows, day.classCount)
-                    let visible = day.visibleClasses(maximum: day.classCount > cells ? cells - 1 : cells, at: now)
-                    let remaining = day.classCount - visible.count
-                    let rowsPerColumn = (cells + 1) / 2
-                    let columns = min(cells, 2)
-                    let maximumHeight: CGFloat = cells == 1 ? 96 : 54
-                    let cellHeight = max(0, min(maximumHeight, (proxy.size.height + spacing) / CGFloat(rowsPerColumn) - spacing))
-                    HStack(alignment: .top, spacing: 6) {
-                        ForEach(0..<columns, id: \.self) { column in
-                            VStack(spacing: spacing) {
-                                ForEach(0..<rowsPerColumn, id: \.self) { row in
-                                    let index = column * rowsPerColumn + row
-                                    if visible.indices.contains(index) {
-                                        classCard(visible[index], expanded: cells == 1 && cellHeight >= 72)
-                                            .frame(height: cellHeight)
-                                    } else if index == visible.count, remaining > 0 {
-                                        Text("\(remaining) more")
-                                            .font(.caption.weight(.medium))
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .padding(.leading, 5)
-                                            .frame(height: cellHeight)
-                                    }
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    let rowHeight = min(68, max(20, (height - (more == 0 ? 0 : 16) + spacing) / CGFloat(rows.count) - spacing))
+                    VStack(alignment: .leading, spacing: spacing) {
+                        ForEach(rows) { lesson in
+                            row(lesson, large: rowHeight >= 42).frame(height: rowHeight)
+                        }
+                        if more > 0 {
+                            Text("\(more) more").font(.caption).foregroundStyle(.secondary).padding(.leading, 8)
                         }
                     }
                 }
@@ -62,105 +44,99 @@ struct TodayWidgetView: View {
         }
     }
 
-    private func classCard(_ lesson: WidgetClass, expanded: Bool) -> some View {
-        let ongoing = lesson.isInClass(at: now)
-        return WidgetCourseCard(lesson: lesson, isInClass: ongoing, inset: expanded ? 10 : 5) {
-            VStack(alignment: .leading, spacing: expanded ? 4 : 1) {
-                Text(verbatim: lesson.name)
-                    .font(.system(size: expanded ? 18 : 11, weight: ongoing ? .bold : .semibold))
-                    .lineLimit(expanded ? 2 : 1)
-                HStack(spacing: 4) {
-                    Text(verbatim: lesson.timeRange)
-                        .monospacedDigit()
-                        .fixedSize()
-                    if !lesson.location.isEmpty {
-                        Text(verbatim: lesson.location)
-                            .lineLimit(1)
-                    }
-                }
-                .font(.system(size: expanded ? 13 : 9))
-                .foregroundStyle(ongoing ? Color.primary : .secondary)
+    private func row(_ lesson: WidgetClass, large: Bool) -> some View {
+        let active = lesson.isInClass(at: now)
+        let tone = lesson.tone(dark: scheme == .dark, active: active)
+        return HStack(spacing: 9) {
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(ScheduleTime.format(lesson.startMinute)).font(.callout.weight(.semibold))
+                if large { Text(ScheduleTime.format(lesson.endMinute)).font(.caption).opacity(0.82) }
+            }
+            .monospacedDigit().frame(width: 44, alignment: .trailing)
+            if lesson.isExam || lesson.isMakeup { WidgetEventSymbol(lesson: lesson).frame(width: 14) }
+            else {
+                Circle().fill(mode != .fullColor ? Color.primary : Color(widgetRGB: active ? tone.ink : tone.base))
+                    .frame(width: 7, height: 7).frame(width: 14).accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: lesson.name).font(.body.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                if large && !lesson.location.isEmpty { Text(lesson.location).font(.caption).lineLimit(1).opacity(0.82) }
+            }
+            Spacer(minLength: 2)
+            if !large && !lesson.location.isEmpty { Text(lesson.location).font(.caption).lineLimit(1).opacity(0.8) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 8)
+        .foregroundStyle(active && mode == .fullColor ? Color(widgetRGB: tone.ink) : Color.primary)
+        .background {
+            if active {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(mode == .fullColor ? Color(widgetRGB: tone.fill) : Color.primary.opacity(0.20))
             }
         }
+        .widgetAccentable(active)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(lesson.spoken(at: now))
+        .privacySensitive()
     }
 }
 
 struct NextClassWidgetView: View {
-    @Environment(\.widgetFamily) private var family
-
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.showsWidgetContainerBackground) private var backed
+    @Environment(\.colorScheme) private var scheme
     let state: NextClassState
 
     var body: some View {
         if let lesson = state.lesson {
-            VStack(alignment: .leading, spacing: 4) {
-                Label {
-                    if lesson.isExam {
-                        Text(state.isInClass ? LocalizedStringKey("In Progress") : "Up Next")
-                    } else {
-                        Text(state.isInClass ? LocalizedStringKey("In Class") : "Next Class")
+            let tone = lesson.tone(dark: scheme == .dark, active: state.isInClass)
+            let ink = mode == .fullColor && backed ? Color(widgetRGB: tone.ink) : Color.primary
+            GeometryReader { geometry in
+                let wide = geometry.size.width > 235
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
+                        if state.isInClass { WidgetLiveState(lesson: lesson) }
+                        else { Text("Up Next").font(.caption.weight(.semibold)).widgetAccentable() }
+                        Spacer(minLength: 0)
+                        if wide {
+                            Text(lesson.start, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
+                                .font(.caption).lineLimit(1).opacity(0.8)
+                        } else if state.isInClass && !lesson.isExam && !lesson.isMakeup {
+                            HStack(spacing: 2) {
+                                Image(systemName: "timer").imageScale(.small)
+                                Text(timerInterval: lesson.start...lesson.end, countsDown: true)
+                                    .monospacedDigit().multilineTextAlignment(.trailing)
+                            }
+                            .font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        WidgetEventSymbol(lesson: lesson)
                     }
-                } icon: {
-                    if lesson.isExam || lesson.isMakeup {
-                        WidgetEventBadge(exam: lesson.isExam)
-                    } else {
-                        Image(systemName: state.isInClass ? "book.fill" : "arrow.right.circle.fill")
-                            .widgetAccentable()
+                    .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    Text(verbatim: lesson.name)
+                        .font(.system(size: wide ? 23 : 19, weight: .semibold))
+                        .lineLimit(2).minimumScaleFactor(0.8).privacySensitive()
+                    if !lesson.location.isEmpty {
+                        Text(verbatim: lesson.location).font(.callout).lineLimit(1).privacySensitive()
                     }
+                    Spacer(minLength: 0)
+                    HStack(spacing: 5) {
+                        if !wide {
+                            Text(lesson.start, format: .dateTime.weekday(.abbreviated))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                        }
+                        WidgetTime(lesson: lesson).layoutPriority(1)
+                    }
+                    .font(.system(size: wide ? 14 : 11, weight: .medium))
+                    .opacity(0.88).privacySensitive()
                 }
-                .font(.caption.weight(.semibold))
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-
-                Spacer(minLength: 1)
-
-                Text(verbatim: lesson.name)
-                    .font(.system(size: family == .systemSmall ? 18 : 23, weight: .semibold))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.8)
-                    .privacySensitive()
-
-                Spacer(minLength: 1)
-
-                details(for: lesson)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .privacySensitive()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(alignment: .topTrailing) {
-                if lesson.isExam { WidgetExamDots().frame(width: 55, height: 36) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .foregroundStyle(ink)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(lesson.spoken(active: state.isInClass))
             }
         } else {
-            WidgetMessage(title: "Next Class", detail: "No upcoming classes.", symbol: "calendar")
+            WidgetMessage(title: "Next Class", detail: "No upcoming classes.", symbol: "checkmark.circle")
         }
-    }
-
-    private func details(for lesson: WidgetClass) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 5) {
-                date(lesson)
-                times(lesson)
-                if !lesson.location.isEmpty {
-                    Text(verbatim: lesson.location).lineLimit(1)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                date(lesson)
-                times(lesson)
-                if !lesson.location.isEmpty {
-                    Text(verbatim: lesson.location).lineLimit(1)
-                }
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func date(_ lesson: WidgetClass) -> some View {
-        Text(lesson.start, format: .dateTime.weekday(.abbreviated).month(.abbreviated).day())
-            .lineLimit(1)
-    }
-
-    private func times(_ lesson: WidgetClass) -> some View {
-        Text(verbatim: lesson.timeRange).monospacedDigit()
     }
 }

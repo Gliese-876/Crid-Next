@@ -61,11 +61,11 @@ class CourseDetailsSheetInstrumentedTest {
         var selected: Course? = null
         installManager(listOf(courses.first(), exam), dark = true, onSelect = { selected = it })
         compose.onNodeWithTag("managed_course_0").assertTextContains("${courses.first().lessons.size} teaching arrangements")
-        compose.onNodeWithTag("managed_course_1").assertTextContains("Exam").assertTextContains("1 exam")
+        compose.onNodeWithTag("managed_course_1").assertContentDescriptionContains("Exam").assertTextContains("1 exam")
         clickInSheet("managed_course_1")
         compose.runOnIdle { assertEquals(exam, selected) }
         install(listOf(exam))
-        compose.onNodeWithTag("exam_badge").assertIsDisplayed()
+        compose.onNodeWithTag("exam_symbol").assertIsDisplayed()
         compose.onNodeWithTag("exam_seat").performScrollTo().assertTextContains("007")
         compose.onNodeWithText("Bring ID", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Course code", useUnmergedTree = true).performScrollTo().assertIsDisplayed()

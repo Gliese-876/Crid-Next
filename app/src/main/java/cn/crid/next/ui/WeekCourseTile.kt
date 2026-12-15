@@ -23,6 +23,7 @@ import androidx.compose.runtime.Stable
 import androidx.collection.LruCache
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -39,9 +40,8 @@ import cn.crid.next.core.courseTextSpacing
 @Stable
 internal class WeekTileMetrics(private val measurer: TextMeasurer, title: TextStyle, detail: TextStyle) {
     class Styles(title: TextStyle, detail: TextStyle, compact: Boolean) {
-        val name = title.copy(fontSize = if (compact) 11.sp else 14.sp,
-            lineHeight = if (compact) 14.sp else 18.sp, fontWeight = FontWeight.Bold)
-        val active = name.copy(fontWeight = FontWeight.ExtraBold)
+        val name = title.copy(fontSize = if (compact) 12.sp else 14.sp,
+            lineHeight = if (compact) 15.sp else 18.sp, lineBreak = LineBreak.Heading, fontWeight = FontWeight.SemiBold)
         val secondary = detail.copy(fontSize = if (compact) 10.sp else 12.sp,
             lineHeight = if (compact) 13.sp else 16.sp)
     }
@@ -84,7 +84,9 @@ private fun TimetableGroup.tileText(text: UiText, out: Boolean, rest: Boolean): 
         val name = courseNameSpacing(first.course.name)
         val makeup = if (OccurrenceStatus.MAKEUP in first.statuses) text.t("，调休补课", ", make-up class") else ""
         val exam = first.course.isExam
-        val seat = if (exam) first.lesson.examSeat()?.let(text::seatLabel) else null
+        val seat = if (exam) first.lesson.examSeat()?.let { value ->
+            if (text.isEnglish) text.seatLabel(value) else text.t("$value 号", text.seatLabel(value), "$value 號")
+        } else null
         val description = if (exam) "${text.examLabel()} · $name" else name
         return TileText(name, courseLocationSpacing(first.lesson.location), seat ?: courseTextSpacing(first.lesson.teacher),
             "$description ${first.start}–${first.end}$status$makeup")
@@ -159,16 +161,15 @@ internal fun WeekCourseTile(
     val clock = LocalScheduleClock.current
     val ongoing = if (clock == null || group.representative.date != clock.today) null
         else group.previewOrder.firstOrNull { it.occurrences.any(clock.current::includes) }
-    val palette = courseTilePalette(group.representative.course, out, rest)
-    val badge = group.representative.badge?.takeIf { it == EventBadgeKind.EXAM || has(OccurrenceStatus.MAKEUP) }
+    val palette = courseTilePalette(ongoing?.representative?.course ?: group.representative.course, out, rest, ongoing != null)
+    val mark = group.representative.mark?.takeIf { it == EventMark.EXAM || has(OccurrenceStatus.MAKEUP) }
     val labels = remember(group, text, showTime) {
         val fields = group.tileText(text, out, rest)
         if (showTime) fields.copy(room = group.start.toString(), teacher = fields.room) else fields
     }
-    val radius = if (width < 64.dp) 8.dp else 12.dp
+    val radius = if (width < 64.dp) CridDimensions.compactCorner else CridDimensions.courseCorner
     val frame = modifier.fillMaxWidth().height(height).modalOrigin(origin).clip(RoundedCornerShape(radius))
-        .courseTileBackground(palette, highlight, radius, out, rest, ongoing != null)
-        .examPattern(badge == EventBadgeKind.EXAM)
+        .courseTileBackground(palette, highlight, radius, out, rest, ongoing?.representative)
         .clickable(onClick = hapticClick { origin.capture(); onClick(origin) })
         .semantics {
             contentDescription = labels.description
@@ -177,37 +178,41 @@ internal fun WeekCourseTile(
                 stateDescription = text.inProgressLabel(active.isExam) + if (grouped) " · ${active.name}" else ""
             }
         }
-    TileContent(labels, palette.content, width, height, measurer, frame, group.takeIf { grouped }, text, badge, ongoing != null)
+    TileContent(labels, palette.content, width, height, measurer, frame, group.takeIf { grouped }, text, mark, ongoing != null)
 }
 
 @Composable
 private fun TileContent(
     labels: TileText, color: Color, width: Dp, height: Dp, measurer: WeekTileMetrics, modifier: Modifier, group: TimetableGroup?,
-    text: UiText, badge: EventBadgeKind?, ongoing: Boolean,
+    text: UiText, mark: EventMark?, ongoing: Boolean,
 ) {
     val density = LocalDensity.current
     val narrow = width < 88.dp
-    val inset = if (narrow) 3.dp else 8.dp
+    val inset = when {
+        !narrow -> 8.dp
+        width < 40.dp || width < 36.dp * density.fontScale -> 2.dp
+        else -> 4.dp
+    }
     val styles = if (narrow) measurer.compact else measurer.regular
-    val title = if (ongoing) styles.active else styles.name
+    val title = styles.name
     val detail = styles.secondary
     val textWidth = with(density) { (width.roundToPx() - 2 * inset.roundToPx()).coerceAtLeast(1) }
     fun lineCount(value: String, style: TextStyle) = measurer.lines(value, style, textWidth)
     val titleHeight = with(density) { title.lineHeight.toDp().value }
     val detailHeight = with(density) { detail.lineHeight.toDp().value }
     val footer = if (group == null) 0f else with(density) { 12.sp.toDp().value.coerceAtLeast(11f) + 3f }
-    val compactBadge = width < 72.dp * density.fontScale
-    val badgeHeight = if (badge != null) eventBadgeHeight(compactBadge).value + 3f else 0f
-    val available = height.value - 10f - footer - badgeHeight
+    val compactMark = width < 72.dp * density.fontScale
+    val markHeight = if (mark == null) 0f else if (compactMark) 17f else 21f
+    val available = height.value - (if (ongoing) 16f else 10f) - footer - markHeight
     val titleLines = lineCount(labels.title, title)
-    val roomLines = if (badge != null && available < titleHeight + detailHeight + 3f) 0 else lineCount(labels.room, detail)
+    val roomLines = if (available < titleHeight + detailHeight + 3f) 0 else lineCount(labels.room, detail)
     // Only lay out a teacher's name when the full name and room leave space for it.
     val roomHeight = if (roomLines == 0) 0f else roomLines * detailHeight + 3f
     val teacherLines = if (available >= titleLines * titleHeight + roomHeight + detailHeight + 3f)
         lineCount(labels.teacher, detail) else 0
     val lines = courseTileLines(titleLines, roomLines, teacherLines, titleHeight, detailHeight, available)
     Column(modifier.padding(horizontal = inset, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (badge != null) EventBadge(badge, text, compactBadge)
+        if (mark != null) EventSymbol(mark, text, color, compactMark)
         BasicText(labels.title, Modifier.testTag("course_name"), style = title, maxLines = lines.title, overflow = TextOverflow.Ellipsis, color = { color })
         if (lines.location > 0) BasicText(labels.room, Modifier.testTag("course_location"), style = detail,
             maxLines = lines.location, overflow = TextOverflow.Ellipsis, color = { color })

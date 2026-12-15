@@ -127,7 +127,7 @@ class AdaptiveWidgetsInstrumentedTest {
                     capture(root, "today-${size.width.toInt()}x${size.height.toInt()}-${language.name.lowercase()}-${theme(dark)}-dense")
                     val title = root.findViewById<TextView>(R.id.widget_title)
                     assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
-                        20f, normal.resources.displayMetrics), title.textSize, .01f)
+                        16f, normal.resources.displayMetrics), title.textSize, .01f)
                     assertTrue((0 until title.layout.lineCount).all { title.layout.getEllipsisCount(it) == 0 })
                     val list = widgetViewport(root)
                     val pair = requireNotNull(list.getChildAt(0))
@@ -382,7 +382,8 @@ class AdaptiveWidgetsInstrumentedTest {
             val indicators = cards.flatMap(::widgetDescendants).filter { it.id == R.id.widget_course_active }
             assertEquals(2, indicators.count { it.visibility == View.VISIBLE })
             if (size == wideToday) {
-                assertTrue(labels.first().contains("Exam"))
+                assertEquals("Algebra", labels.first())
+                assertEquals("Exam", cards.first().findViewById<View>(R.id.widget_event_symbol).contentDescription)
             } else {
                 assertTrue(labels.contains("Networks"))
                 assertTrue(root.findViewById<TextView>(R.id.widget_current).text.toString().contains("C208"))

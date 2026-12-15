@@ -1,15 +1,17 @@
 package cn.crid.next.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.inset
+import java.time.LocalTime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,15 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageShader
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -42,10 +37,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.sp
 import cn.crid.next.core.Course
 import cn.crid.next.core.CourseColors
 import cn.crid.next.core.Lesson
@@ -60,12 +53,29 @@ internal fun UiText.inProgressLabel(exam: Boolean) = if (exam)
 @Composable
 internal fun InProgressBadge(text: UiText, exam: Boolean) {
     val colors = MaterialTheme.colorScheme
-    Row(Modifier.background(colors.primary, RoundedCornerShape(50))
-        .padding(horizontal = 8.dp, vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).background(colors.onPrimary, RoundedCornerShape(50)))
-        Text(text.inProgressLabel(exam), modifier = Modifier.testTag("in_progress"), style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold, color = colors.onPrimary)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).background(colors.primary, androidx.compose.foundation.shape.CircleShape))
+        Text(text.inProgressLabel(exam), modifier = Modifier.testTag("in_progress"),
+            style = MaterialTheme.typography.labelMedium, color = colors.primary)
+    }
+}
+
+/** Only the drawing layer observes the minute tick. The text and its measured width stay cached. */
+internal fun courseFraction(start: LocalTime, end: LocalTime, now: LocalTime): Float {
+    val length = (end.toSecondOfDay() - start.toSecondOfDay()).coerceAtLeast(1)
+    return ((now.toSecondOfDay() - start.toSecondOfDay()).toFloat() / length).coerceIn(0f, 1f)
+}
+
+@Composable
+internal fun CourseProgress(occurrence: Occurrence, tint: Color, modifier: Modifier) {
+    val clock = LocalScheduleClock.current ?: return
+    Canvas(modifier) {
+        val stroke = (size.minDimension * .105f).coerceAtLeast(2.dp.toPx())
+        val progress = courseFraction(occurrence.start, occurrence.end, clock.value.toLocalTime())
+        inset(stroke / 2) {
+            drawCircle(tint.copy(alpha = .18f), style = Stroke(stroke))
+            drawArc(tint, -90f, 360f * progress, false, style = Stroke(stroke, cap = StrokeCap.Round))
+        }
     }
 }
 
@@ -94,51 +104,22 @@ internal fun UiText.examDetailLabel(key: String): String = when (key) {
     else -> key
 }
 
-internal enum class EventBadgeKind { EXAM, MAKEUP }
+internal enum class EventMark { EXAM, MAKEUP }
 
-internal val Occurrence.badge: EventBadgeKind?
+internal val Occurrence.mark: EventMark?
     get() = when {
-        course.isExam -> EventBadgeKind.EXAM
-        OccurrenceStatus.MAKEUP in statuses && isActual -> EventBadgeKind.MAKEUP
+        course.isExam -> EventMark.EXAM
+        OccurrenceStatus.MAKEUP in statuses && isActual -> EventMark.MAKEUP
         else -> null
     }
 
 @Composable
-internal fun eventBadgeHeight(compact: Boolean = false): Dp =
-    with(LocalDensity.current) { (if (compact) 11.sp else 16.sp).toDp() } + 4.dp
-
-@Composable
-internal fun ExamBadge(text: UiText) = EventBadge(EventBadgeKind.EXAM, text)
-
-@Composable
-internal fun EventBadge(kind: EventBadgeKind, text: UiText, compact: Boolean = false) {
-    val exam = kind == EventBadgeKind.EXAM
+internal fun EventSymbol(mark: EventMark, text: UiText, tint: Color = LocalContentColor.current, compact: Boolean = false) {
+    val exam = mark == EventMark.EXAM
     val label = if (exam) text.examLabel() else text.t("补课", "Make-up", "補課")
-    val short = if (exam) text.t("考", "EX") else text.t("补", "↪", "補")
-    val accessibility = if (compact) Modifier.semantics { contentDescription = label } else Modifier
-    val background = if (exam) Color(0xFFFFE1A3) else Color(0xFFBAEDDF)
-    val content = if (exam) Color(0xFF472600) else Color(0xFF00392E)
-    Box(Modifier.testTag(if (exam) "exam_badge" else "makeup_badge").then(accessibility).height(eventBadgeHeight(compact))
-        .background(background, RoundedCornerShape(if (compact) 4.dp else 6.dp))
-        .padding(horizontal = if (compact) 2.dp else 7.dp), contentAlignment = Alignment.Center) {
-        Text(if (compact) short else label, color = content,
-            autoSize = if (compact) TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp) else null,
-            fontSize = if (compact) 9.sp else 12.sp, lineHeight = if (compact) 11.sp else 16.sp,
-            fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-    }
-}
-
-/** Repeating a two-dot tile keeps the draw cost independent of the exam's duration. */
-internal fun Modifier.examPattern(enabled: Boolean = true): Modifier = if (!enabled) this else drawWithCache {
-    val width = 11.dp.roundToPx().coerceAtLeast(4)
-    val row = 9.dp.roundToPx().coerceAtLeast(4)
-    val tile = ImageBitmap(width, row * 2)
-    val paint = Paint().apply { color = Color(0xFFB56900).copy(alpha = .26f) }
-    val canvas = Canvas(tile)
-    canvas.drawCircle(Offset(width * .25f, row * .5f), 1.1.dp.toPx(), paint)
-    canvas.drawCircle(Offset(width * .75f, row * 1.5f), 1.1.dp.toPx(), paint)
-    val brush = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
-    onDrawBehind { drawRect(brush) }
+    AppGlyph(if (exam) "exam" else "makeup", tint,
+        Modifier.size(if (compact) 14.dp else 18.dp).testTag(if (exam) "exam_symbol" else "makeup_symbol")
+            .semantics { contentDescription = label })
 }
 
 internal data class CourseTilePalette(
@@ -149,11 +130,12 @@ internal data class CourseTilePalette(
 )
 
 @Composable
-internal fun courseTilePalette(course: Course, outOfWeek: Boolean, holiday: Boolean): CourseTilePalette {
+internal fun courseTilePalette(course: Course, outOfWeek: Boolean, holiday: Boolean, ongoing: Boolean = false): CourseTilePalette {
     val surface = MaterialTheme.colorScheme.surface
-    return remember(course.color, course.name, surface, outOfWeek, holiday) {
+    return remember(course.color, course.name, course.isExam, surface, outOfWeek, holiday, ongoing) {
         val swatch = CourseColors.swatch(course.color.takeIf { it != 0 } ?: CourseColors.colorFor(course.name),
-            dark = surface.luminance() < .4f, outOfWeek = outOfWeek, holiday = holiday, surface = surface.toArgb())
+            dark = surface.luminance() < .4f, outOfWeek = outOfWeek, holiday = holiday, surface = surface.toArgb(),
+            ongoing = ongoing, exam = course.isExam)
         val hatch = Color(swatch.hatch)
         CourseTilePalette(Color(swatch.fill), Color(swatch.content), Color(swatch.outline), hatch.copy(alpha = hatch.alpha * .6f))
     }
@@ -179,7 +161,8 @@ internal fun rememberCourseHighlight(selected: Boolean): State<Float>? {
 /** Animation invalidates drawing only; text measurement and the course composition stay untouched. */
 @Composable
 internal fun Modifier.courseTileBackground(palette: CourseTilePalette, highlight: State<Float>?,
-    radius: Dp, outOfWeek: Boolean, holiday: Boolean, ongoing: Boolean = false): Modifier {
+    radius: Dp, outOfWeek: Boolean, holiday: Boolean, live: Occurrence? = null): Modifier {
+    val clock = if (live != null) LocalScheduleClock.current else null
     val wideColor = currentWindowColorState().active
     val density = LocalDensity.current
     val outline = remember(outOfWeek, density.density) {
@@ -188,18 +171,22 @@ internal fun Modifier.courseTileBackground(palette: CourseTilePalette, highlight
     }
     return drawWithCache {
         val base = courseTileFill(palette, highlight?.value ?: 0f)
-        val fillBrush = wideColorBrushFor(if (ongoing) lerp(base, palette.outline, .08f) else base, wideColor)
+        val fillBrush = wideColorBrushFor(base, wideColor)
         val corner = CornerRadius(radius.toPx())
-        val stroke = if (ongoing) Stroke(2.dp.toPx()) else null
         onDrawBehind {
             drawRect(fillBrush)
             if (holiday) drawHolidayHatch(palette.hatch)
             if (outline != null) drawRoundRect(palette.outline, cornerRadius = corner, style = outline)
-            if (stroke != null && size.minDimension > stroke.width) {
-                val inset = stroke.width / 2
-                drawRoundRect(palette.content, Offset(inset, inset),
-                    Size(size.width - stroke.width, size.height - stroke.width),
-                    CornerRadius((corner.x - inset).coerceAtLeast(0f)), style = stroke)
+            if (clock != null && live != null && size.width > 22.dp.toPx() && size.height > 34.dp.toPx()) {
+                val elapsed = courseFraction(live.start, live.end, clock.value.toLocalTime())
+                val inset = if (size.width < 72.dp.toPx()) 6.dp.toPx() else 14.dp.toPx()
+                val from = Offset(inset, size.height - 6.dp.toPx())
+                val to = Offset(size.width - inset, from.y)
+                val position = from + (to - from) * elapsed
+                val ink = palette.content
+                drawLine(ink.copy(alpha = .24f), from, to, 2.dp.toPx(), StrokeCap.Round)
+                drawLine(ink, from, position, 2.dp.toPx(), StrokeCap.Round)
+                drawCircle(ink, 2.25.dp.toPx(), position)
             }
         }
     }

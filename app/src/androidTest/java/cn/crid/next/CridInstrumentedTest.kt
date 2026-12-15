@@ -272,20 +272,23 @@ class CridInstrumentedTest {
                 }
             }
             val lessonCells=listOf(
-                Triple(42,53,Color.parseColor("#30A895")),
-                Triple(42,68,Color.parseColor("#7054C7")),
-                Triple(54,61,Color.parseColor("#E58B76")),
-                Triple(66,56,Color.parseColor("#7054C7")),
-                Triple(66,71,Color.parseColor("#30A895")),
+                Triple(42,53,Color.parseColor("#2356CE")),
+                Triple(67,53,Color.parseColor("#FF9B25")),
+                Triple(41,66,Color.parseColor("#62ACFA")),
+                Triple(55,66,Color.parseColor("#009E88")),
             )
             lessonCells.forEachIndexed { index,(x,y,expectedColor) ->
                 assertEquals("Lesson cell $index keeps its intended solid color",expectedColor,full.getPixel(x,y))
                 assertEquals("Themed lesson cell $index remains visible as negative space",0,Color.alpha(monochrome.getPixel(x,y)))
             }
-            assertEquals("The timetable uses three distinguishable lesson fills",3,
+            assertEquals("Each calendar slot has a distinct fill",4,
                 lessonCells.map { (x,y,_) -> full.getPixel(x,y) }.toSet().size)
             assertEquals("The color header remains filled",255,Color.alpha(full.getPixel(54,44)))
-            assertEquals("Themed header separator is clear",0,Color.alpha(monochrome.getPixel(54,44)))
+            assertEquals("The ring bridge also survives the themed mask",255,Color.alpha(monochrome.getPixel(54,44)))
+            for (x in listOf(44,64)) {
+                assertEquals("A ring stays visible in the themed mask",255,Color.alpha(monochrome.getPixel(x,36)))
+                assertEquals("The ring gap separates paper from the binding",0,Color.alpha(monochrome.getPixel(x,44)))
+            }
 
             val output=File(context.getExternalFilesDir(null),"qa-v1.7.1/icon-validation").apply { mkdirs() }
             fun preview(name:String,drawable:android.graphics.drawable.Drawable) {

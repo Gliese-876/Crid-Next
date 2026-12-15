@@ -35,7 +35,7 @@ import java.time.ZonedDateTime
 
 internal val LocalScheduleClock = compositionLocalOf<ScheduleClock?> { null }
 
-/** One clock for the visible window and all open sheets. Only the countdown reads each minute. */
+/** One clock for the visible window and all open sheets. Only countdowns and visible course progress need minute ticks. */
 @Stable
 internal class ScheduleClock(private val clock: Clock?, val schedule: PreparedSchedule?) : State<LocalDateTime> {
     private fun read() = if (clock == null) ZonedDateTime.now() else ZonedDateTime.now(clock)
@@ -56,7 +56,8 @@ internal class ScheduleClock(private val clock: Clock?, val schedule: PreparedSc
         instant = stamp
         val time = stamp.toLocalTime()
         val events = occurrences
-        if (countdown && (preview == null || preview == today) && events.any { it.isActual && it.start > time }) {
+        if (current.isNotEmpty() || (countdown && (preview == null || preview == today) &&
+                events.any { it.isActual && it.start > time })) {
             return 60_000L - time.second * 1_000L - time.nano / 1_000_000L
         }
         var boundary: LocalTime? = null

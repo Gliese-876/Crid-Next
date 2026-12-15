@@ -5,17 +5,13 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -61,7 +57,7 @@ internal fun PlansScreen(state: AppState, text: UiText, onUpdate: (AppState) -> 
     val selectedPlan = state.plan
     val plans = remember(state.plans, selected?.id) { state.plans.filter { it.semesterId == selected?.id } }
 
-    LazyColumn(Modifier.fillMaxSize(), state = pageListState(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(CridDimensions.sectionGap)) {
         item {
             val minWidth = 144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -328,26 +324,10 @@ internal fun SettingsScreen(
     val reminderStatusOrigin = rememberModalOrigin()
     val aboutOrigin = rememberModalOrigin()
 
-    LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), state = pageListState(), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    LazyColumn(Modifier.fillMaxSize().testTag("settings_list"), contentPadding = mainPageListPadding(), verticalArrangement = Arrangement.spacedBy(CridDimensions.sectionGap)) {
         item {
             SoftCard(Modifier.fillMaxWidth(), role = AppSurfaceRole.Raised) {
-                SettingsHeading("sun", text.t("外观", "Appearance"))
-                Text(text.t("界面主题", "Interface theme", "介面主題"), style = MaterialTheme.typography.titleSmall)
-                ThemeIllustrationChoices(settings.liquidGlassEnabled) { glass ->
-                    onAppearanceUpdate { it.copy(liquidGlassEnabled = glass) }
-                }
-                if (settings.liquidGlassEnabled) {
-                    Text(text.t("玻璃外观", "Glass appearance", "玻璃外觀"), style = MaterialTheme.typography.titleSmall)
-                    GlassSegmentedControl(listOf(GlassSegment(false, text.t("透明", "Clear", "透明")),
-                        GlassSegment(true, text.t("色调", "Tinted", "色調"))), settings.liquidGlassTinted,
-                        { tinted -> onAppearanceUpdate { it.copy(liquidGlassTinted = tinted) } }, AppSurfaceRole.Raised)
-                    if (settings.liquidGlassTinted) {
-                        GlassTintSlider(settings.liquidGlassTintPercent, text) { percent ->
-                            onAppearanceUpdate { it.copy(liquidGlassTintPercent = percent) }
-                        }
-                    }
-                }
-                HorizontalDivider()
+                SettingsHeading("palette", text.t("外观", "Appearance"))
                 Text(text.t("显示模式", "Color mode", "顯示模式"), style = MaterialTheme.typography.titleSmall)
                 ThemeChoices(settings.theme, text) { theme -> onAppearanceUpdate { it.copy(theme = theme) } }
                 HorizontalDivider()
@@ -383,7 +363,7 @@ internal fun SettingsScreen(
         }
         item {
             SoftCard(Modifier.fillMaxWidth()) {
-                SettingsHeading("calendar", text.t("节假日", "Holidays"))
+                SettingsHeading("holiday", text.t("节假日", "Holidays"))
                 SwitchRow(text.t("法定节假日", "Public holidays"), text.t("标记休假时段和停课课程", "Mark days off and affected lessons"), settings.holidaysEnabled) { update(settings.copy(holidaysEnabled = it)) }
                 if (settings.holidaysEnabled) {
                     HorizontalDivider()
@@ -441,9 +421,9 @@ private fun TimetableBreakChoices(selected: TimetableBreakDisplay, text: UiText,
             TimetableBreakDisplay.EVENING -> TimetableBreakKind.EVENING.label(text)
             TimetableBreakDisplay.BOTH -> text.t("都显示", "Both", "都顯示")
         }
-        GlassSegment(option, label, tag = "timetable_breaks_${option.name.lowercase()}")
+        Choice(option, label, tag = "timetable_breaks_${option.name.lowercase()}")
     }
-    GlassSegmentedControl(choices, selected, onSelect, AppSurfaceRole.Supporting)
+    ChoiceGroup(choices, selected, onSelect)
 }
 
 @Composable
@@ -457,55 +437,23 @@ private fun ChoiceRow(label: String, selected: Boolean, enabled: Boolean = true,
 @Composable
 private fun ThemeChoices(selected: ThemeMode, text: UiText, onSelect: (ThemeMode) -> Unit) {
     val choices = listOf(
-        GlassSegment(ThemeMode.SYSTEM, text.t("自动", "System", "自動"), "system"),
-        GlassSegment(ThemeMode.LIGHT, text.t("浅色", "Light", "淺色"), "sun"),
-        GlassSegment(ThemeMode.DARK, text.t("深色", "Dark", "深色"), "moon"),
+        Choice(ThemeMode.SYSTEM, text.t("自动", "System", "自動"), "system"),
+        Choice(ThemeMode.LIGHT, text.t("浅色", "Light", "淺色"), "sun"),
+        Choice(ThemeMode.DARK, text.t("深色", "Dark", "深色"), "moon"),
     )
-    GlassSegmentedControl(choices, selected, onSelect, AppSurfaceRole.Raised)
-}
-
-@Composable
-internal fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> Unit,
-    modifier: Modifier = Modifier, enabled: Boolean = true, icon: (@Composable () -> Unit)? = null) {
-    val scheme = MaterialTheme.colorScheme
-    val glass = LocalLiquidGlassDark.current != null
-    val click = if (!glass) hapticClick(onClick) else {
-        val tick = rememberGlassSelectionTick()
-        remember(tick, onClick, selected) { { onClick(); if (!selected) tick() } }
-    }
-    FilterChip(
-        selected = selected, onClick = click, enabled = enabled,
-        label = { VisualCenterText(label, modifier = Modifier.centerVisualText()) },
-        leadingIcon = icon, modifier = modifier.heightIn(min = 48.dp),
-        shape = if (glass || !selected) CircleShape else MaterialTheme.shapes.medium,
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = if (glass) scheme.primaryContainer else scheme.primary,
-            selectedLabelColor = if (glass) scheme.onPrimaryContainer else scheme.onPrimary,
-            selectedLeadingIconColor = if (glass) scheme.onPrimaryContainer else scheme.onPrimary,
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = enabled, selected = selected, borderColor = scheme.outlineVariant,
-            selectedBorderColor = scheme.primary.copy(alpha = .45f), selectedBorderWidth = 1.dp,
-        ),
-    )
+    ChoiceGroup(choices, selected, onSelect)
 }
 
 @Composable
 private fun mainPageListPadding() = PaddingValues(
-    start = 14.dp, end = 14.dp, top = 8.dp + LocalFloatingToolbarPadding.current, bottom = 8.dp + LocalFloatingNavigationPadding.current,
+    horizontal = CridDimensions.pageInset, vertical = 12.dp,
 )
 
 @Composable
 private fun SettingsHeading(glyph: String, label: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val colors = MaterialTheme.colorScheme
-        val glass = LocalLiquidGlassDark.current != null
-        Box(alignByVisualCenter(Modifier.size(34.dp)).background(
-            if (glass) colors.primary else colors.secondaryContainer,
-            if (glass) RoundedCornerShape(9.dp) else CircleShape,
-        ), contentAlignment = Alignment.Center) {
-            AppGlyph(glyph, if (glass) colors.onPrimary else colors.onSecondaryContainer, Modifier.size(21.dp))
-        }
+        AppGlyph(glyph, colors.primary, alignByVisualCenter(Modifier.size(24.dp)))
         VisualCenterText(label, modifier = alignByVisualCenter(Modifier.weight(1f)).semantics { heading() },
             textAlign = TextAlign.Start, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
     }
@@ -537,9 +485,8 @@ internal fun ActionLabel(glyph: String, label: String) {
 
 @Composable
 internal fun SwitchRow(title: String, body: String, checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onChecked: (Boolean) -> Unit) {
-    val dark = LocalLiquidGlassDark.current
-    val interaction = if (dark != null) remember { MutableInteractionSource() } else null
-    val toggle = if (dark == null) hapticToggle(onChecked) else glassToggle(checked, onChecked)
+    val interaction = remember { MutableInteractionSource() }
+    val toggle = hapticToggle(onChecked)
     Row(modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = checked, enabled = enabled,
         interactionSource = interaction, indication = LocalIndication.current, role = Role.Switch,
         onValueChange = toggle).padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -547,11 +494,8 @@ internal fun SwitchRow(title: String, body: String, checked: Boolean, enabled: B
             VisualCenterText(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else .38f))
             VisualCenterText(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else .6f))
         }
-        if (dark != null && interaction != null) {
-            GlassSwitch(checked, enabled, dark, interaction, toggle, alignByVisualCenter())
-        } else {
-            Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = alignByVisualCenter())
-        }
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = alignByVisualCenter(),
+            interactionSource = interaction)
     }
 }
 

@@ -43,8 +43,8 @@ class AboutSettingsEntryInstrumentedTest {
                 assertEquals("$label blue", expected.blue, actual.blue, .025f)
             }
             assertColor("Calendar header uses the theme tint", scheme.primary, sample(54, 38))
-            assertColor("Calendar frame remains visible", scheme.primary, sample(35, 60))
-            for ((x, y) in listOf(42 to 53, 42 to 68, 54 to 61, 66 to 56, 66 to 71)) {
+            assertColor("Calendar frame remains visible", scheme.primary, sample(32, 56))
+            for ((x, y) in listOf(42 to 52, 41 to 65, 54 to 65, 67 to 52)) {
                 assertColor("Lesson cutout $x/$y shows the icon background", scheme.primaryContainer, sample(x, y))
             }
         }

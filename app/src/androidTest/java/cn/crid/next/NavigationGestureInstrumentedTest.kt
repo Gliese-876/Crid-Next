@@ -61,7 +61,7 @@ class NavigationGestureInstrumentedTest {
             val startX = if (direction < 0) viewport.width * .87f else viewport.width * .13f
             val touchY = weekBounds("week_grid_body").center.y - viewport.top
             compose.onNodeWithTag("main_pager").performTouchInput { down(Offset(startX, touchY)) }
-            listOf(.18f, .38f, .58f, .24f, .04f).forEach { fraction ->
+            listOf(.65f, .74f, .67f, .61f).forEach { fraction ->
                 compose.onNodeWithTag("main_pager").performTouchInput {
                     moveTo(Offset(startX + direction * viewport.width * fraction, touchY), delayMillis = 120)
                 }
@@ -73,14 +73,14 @@ class NavigationGestureInstrumentedTest {
                 assertEquals(dates.top, weekBounds("week_grid_header").top, .75f)
                 compose.onNodeWithTag("route_header").assertTextEquals("Timetable")
                 val movement = position("page_week").x - sourcePositions.getValue("page_week").x
-                if (fraction >= .18f) assertTrue("The drag must actually move the page", abs(movement) > 8f)
+                assertTrue("The drag must actually move the page", abs(movement) > 8f)
                 sourcePositions.forEach { (tag, initial) ->
                     val moved = sourcePosition(tag)
                     assertEquals("$tag moves horizontally with its page", movement, moved.x - initial.x, .75f)
                     assertEquals("$tag keeps its vertical position", initial.y, moved.y, .75f)
                 }
                 assertEquals("Global navigation stays fixed", navigation, bounds("nav_week"))
-                if (fraction >= .38f) {
+                if (fraction >= .65f) {
                     assertEquals("The incoming page shares the same viewport", viewport.top, bounds("page_$neighbor").top, .75f)
                     val incomingPage = position("page_$neighbor")
                     val incomingHeader = position("route_header_$neighbor")
@@ -93,7 +93,11 @@ class NavigationGestureInstrumentedTest {
                     compose.onAllNodesWithTag("route_header").assertCountEquals(1)
                 }
             }
-            compose.onNodeWithTag("main_pager").performTouchInput { advanceEventTime(200); up() }
+            compose.onNodeWithTag("main_pager").performTouchInput {
+                moveTo(Offset(startX + direction * viewport.width * .04f, touchY), delayMillis = 180)
+                advanceEventTime(200)
+                up()
+            }
             compose.mainClock.advanceTimeBy(2_000)
             compose.mainClock.autoAdvance = true
             compose.waitForIdle()
@@ -103,7 +107,7 @@ class NavigationGestureInstrumentedTest {
 
     @Test fun toolbarSwipesNavigateAndDestinationActionsRemainUsable() {
         val before = weekLabel()
-        compose.onNodeWithTag("route_toolbar").performTouchInput { swipeLeft(durationMillis = 500) }
+        node("route_toolbar").performTouchInput { longSlide(-1) }
         compose.waitForIdle()
         compose.onNodeWithTag("route_header").assertTextEquals("Plans")
         compose.onNodeWithTag("action_add_course").assertDoesNotExist()
@@ -170,7 +174,7 @@ class NavigationGestureInstrumentedTest {
         assertEquals(viewport.top, bounds("main_pager").top, .75f)
     }
 
-    @Test fun bothFixedWeekRowsChangeExactlyOneWeekWithoutPagingAndIgnoreCancelledDrags() {
+    @Test fun shortDragsAnywhereChangeOneWeekAndCancelledDragsDoNothing() {
         // Holding a partial swipe exposes a neighbouring week before release.
         val initial = weekLabel()
         node("week_switcher").performTouchInput {
@@ -184,14 +188,14 @@ class NavigationGestureInstrumentedTest {
         node("week_switcher").performTouchInput { cancel() }
         compose.waitForIdle()
         assertEquals(initial, weekLabel())
-        listOf("week_switcher", "week_grid_header").forEach { tag ->
+        listOf("route_toolbar", "week_switcher", "week_grid_header", "week_grid_body").forEach { tag ->
             val before = weekLabel()
-            node(tag).performTouchInput { swipeLeft(durationMillis = 500) }
+            node(tag).performTouchInput { shortSlide(-1) }
             compose.waitForIdle()
             val after = weekLabel()
             assertNotEquals("A horizontal swipe on $tag changes week", before, after)
             compose.onNodeWithTag("route_header").assertTextEquals("Timetable")
-            // One arrow click exactly reverses even a long swipe: no repeated week changes.
+            // One arrow click reverses a short swipe, irrespective of its speed.
             compose.onNodeWithTag("week_previous").performClick()
             compose.waitForIdle()
             assertEquals(before, weekLabel())
@@ -201,8 +205,8 @@ class NavigationGestureInstrumentedTest {
                 cancel()
             }
             compose.waitForIdle()
-            assertEquals("Cancelling a header drag keeps the current week", before, weekLabel())
-            node(tag).performTouchInput { swipeRight(durationMillis = 500) }
+            assertEquals("Cancelling a horizontal drag keeps the current week", before, weekLabel())
+            node(tag).performTouchInput { shortSlide(1) }
             compose.waitForIdle()
             assertNotEquals(before, weekLabel())
             compose.onNodeWithTag("week_next").performClick()
@@ -214,17 +218,17 @@ class NavigationGestureInstrumentedTest {
         assertEquals("A date tap is not a week swipe", before, weekLabel())
     }
 
-    @Test fun tappingTheSelectedTimetableReturnsToThisWeekInBothThemes() {
+    @Test fun tappingTheSelectedTimetableReturnsToThisWeekInBothWeekStartModes() {
         val tab = compose.onNodeWithTag("nav_week")
-        for (glass in listOf(false, true)) {
+        for (sunday in listOf(false, true)) {
             runBlocking {
                 repository.update { it.copy(settings = it.settings.copy(
-                    liquidGlassEnabled = glass, weekStartsSunday = glass)) }
+                    weekStartsSunday = sunday)) }
             }
             compose.waitForIdle()
             val current = weekLabel()
             node("current_day").assertExists()
-            node("week_switcher").performTouchInput { swipeLeft() }
+            node("week_switcher").performTouchInput { shortSlide(-1) }
             compose.waitForIdle()
             val next = weekLabel()
             assertNotEquals(current, next)
@@ -235,24 +239,13 @@ class NavigationGestureInstrumentedTest {
             tab.performTouchInput { click() }
             compose.waitForIdle()
             assertEquals("Entering Timetable keeps the browsed week", next, weekLabel())
-            if (glass) {
-                val vertical = compose.onAllNodesWithTag("side_navigation").fetchSemanticsNodes().isNotEmpty()
-                tab.performTouchInput {
-                    down(center)
-                    moveBy(if (vertical) Offset(0f, height * .35f) else Offset(width * .35f, 0f))
-                    moveTo(center)
-                    up()
-                }
-                compose.waitForIdle()
-                assertEquals("Returning a drag to its source preserves the week", next, weekLabel())
-            }
             tab.performTouchInput { click() }
             compose.waitForIdle()
             tab.assertIsSelected()
             assertEquals(current, weekLabel())
             node("current_day").assertExists()
 
-            node("week_grid_header").performTouchInput { swipeRight() }
+            node("week_grid_header").performTouchInput { shortSlide(1) }
             compose.waitForIdle()
             assertNotEquals(current, weekLabel())
             tab.performClick()
@@ -273,13 +266,13 @@ class NavigationGestureInstrumentedTest {
         assertEquals(header.top, weekBounds("week_grid_header").top, .75f)
         assertEquals(before, weekLabel())
         compose.onNodeWithTag("route_header").assertTextEquals("Timetable")
-        node("week_grid_body").performTouchInput { swipeLeft(durationMillis = 400) }
+        node("week_grid_body").performTouchInput { longSlide(-1) }
         compose.waitForIdle()
         compose.onNodeWithTag("route_header").assertTextEquals("Plans")
         compose.onNodeWithTag("nav_week").performClick()
         compose.waitForIdle()
         assertEquals(before, weekLabel())
-        node("week_grid_body").performTouchInput { swipeRight(durationMillis = 400) }
+        node("week_grid_body").performTouchInput { longSlide(1) }
         compose.waitForIdle()
         compose.onNodeWithTag("route_header").assertTextEquals("Today")
         compose.onNodeWithTag("nav_week").performClick()
@@ -310,6 +303,71 @@ class NavigationGestureInstrumentedTest {
         // Tapping Today is a fresh request for the actual current day.
         compose.onNodeWithTag("nav_today").performClick()
         assertNotEquals(selectedDate, compose.onNodeWithTag("today_date").fetchSemanticsNode().config[SemanticsProperties.Text].single().text)
+    }
+
+    private fun TouchInjectionScope.shortSlide(sign: Int) {
+        swipe(Offset(width * (.5f - sign * .14f), centerY),
+            Offset(width * (.5f + sign * .14f), centerY), durationMillis = 110)
+    }
+
+    private fun TouchInjectionScope.longSlide(sign: Int) {
+        swipe(Offset(width * (.5f - sign * .37f), centerY),
+            Offset(width * (.5f + sign * .37f), centerY), durationMillis = 460)
+    }
+
+    @Test fun longSlidesFromTheWeekAndDateRowsNavigateWithoutChangingWeek() {
+        val before = weekLabel()
+        for (tag in listOf("week_switcher", "week_grid_header")) {
+            node(tag).performTouchInput { longSlide(-1) }
+            compose.waitForIdle()
+            compose.onNodeWithTag("route_header").assertTextEquals("Plans")
+            compose.onNodeWithTag("nav_week").performClick()
+            compose.waitForIdle()
+            assertEquals(before, weekLabel())
+        }
+    }
+
+    @Test fun systemEdgesAndSmallAccidentalMovementsAreIgnored() {
+        val before = weekLabel()
+        compose.onNodeWithTag("page_week").performTouchInput {
+            swipe(Offset(1f, centerY), Offset(width * .8f, centerY), durationMillis = 250)
+            swipe(Offset(width - 2f, centerY), Offset(width * .3f, centerY), durationMillis = 250)
+            swipe(center, center + Offset(width * .025f, 0f), durationMillis = 70)
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("route_header").assertTextEquals("Timetable")
+        assertEquals(before, weekLabel())
+    }
+
+    @Test fun twoFingersCanPageWithALittleTravelButAPinchCannot() {
+        val before = weekLabel()
+        fun pair(tag: String, a: Float, b: Float) {
+            node(tag).performTouchInput {
+                down(0, Offset(width * .38f, centerY))
+                down(1, Offset(width * .62f, centerY))
+                repeat(8) {
+                    updatePointerTo(0, Offset(width * (.38f + a * (it + 1) / 8), centerY))
+                    updatePointerTo(1, Offset(width * (.62f + b * (it + 1) / 8), centerY))
+                    move(delayMillis = 24)
+                }
+                up(0)
+                up(1)
+            }
+            compose.waitForIdle()
+        }
+        pair("week_grid_body", -.16f, .16f)
+        compose.onNodeWithTag("route_header").assertTextEquals("Timetable")
+        assertEquals(before, weekLabel())
+        pair("week_grid_body", -.18f, -.18f)
+        compose.onNodeWithTag("route_header").assertTextEquals("Plans")
+        compose.onNodeWithTag("nav_week").performClick()
+        compose.waitForIdle()
+        assertEquals(before, weekLabel())
+        pair("week_switcher", .18f, .18f)
+        compose.onNodeWithTag("route_header").assertTextEquals("Today")
+        compose.onNodeWithTag("nav_week").performClick()
+        compose.waitForIdle()
+        assertEquals(before, weekLabel())
     }
 
     private fun launchWidget(route: String, date: LocalDate) {

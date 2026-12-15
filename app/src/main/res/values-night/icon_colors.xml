@@ -1,4 +1,4 @@
 <resources>
-    <color name="launcher_background">#19192D</color>
+    <color name="launcher_background">#132D74</color>
     <color name="shortcut_ink">@android:color/system_accent1_200</color>
 </resources>

@@ -2,11 +2,12 @@
 
 [安装入口](../README.md) · [构建环境](REBUILDING.md) · [验证步骤](验证.md)
 
-最低系统版本决定设备能否安装应用。编译接口级别决定构建时可用的接口，目标接口级别决定系统应用哪些兼容性规则。Crid Next 的三个公开发行版均以 Android 17 为目标，2.2.0 将最低系统版本提高至 Android 13。
+最低系统版本决定设备能否安装应用。编译接口级别决定构建时可用的接口，目标接口级别决定系统应用哪些兼容性规则。Crid Next 的公开发行版均以 Android 17 为目标，2.2.0 将最低系统版本提高至 Android 13。
 
 | 来源 | 最低 Android 版本 | 最低接口级别 | 目标接口级别 |
 | --- | --- | ---: | ---: |
 | [当前构建配置](../app/build.gradle.kts) | 13 | 33 | 37 |
+| [2.3.0 发行包](releases/v2.3.0.md) | 13 | 33 | 37 |
 | [2.2.0 发行包](releases/v2.2.0.md) | 13 | 33 | 37 |
 | [2.1.0 发行包](releases/v2.1.0.md) | 12 | 31 | 37 |
 | [2.0.0 发行包](releases/v2.0.0.md) | 12 | 31 | 37 |
@@ -15,7 +16,7 @@ Android 12 用户请使用 2.1.0 安装包。遇到安装错误时先核对下�
 
 ## 处理器架构
 
-发行页优先提供 `arm64-v8a`。32 位 ARM 设备可选 `armeabi-v7a`，x86 系列设备及模拟器按系统支持的位数选择 `x86_64` 或 `x86`。无法确认架构时，请使用包含全部四种原生库的通用安装包。具体下载入口见[发行说明](releases/v2.2.0.md)。
+发行页优先提供 `arm64-v8a`。32 位 ARM 设备可选 `armeabi-v7a`，x86 系列设备及模拟器按系统支持的位数选择 `x86_64` 或 `x86`。无法确认架构时，请使用包含全部四种原生库的通用安装包。具体下载入口见[发行说明](releases/v2.3.0.md)。
 
 已安装 Android 平台工具时，可用 `adb shell getprop ro.product.cpu.abilist` 查询连接设备支持的应用二进制接口（ABI）。安装包与设备必须至少有一种兼容的 ABI。[Android 架构说明](https://developer.android.com/ndk/guides/abis)
 
@@ -23,14 +24,14 @@ Android 12 用户请使用 2.1.0 安装包。遇到安装错误时先核对下�
 
 | 系统 | 测试场景 | 预期结果 |
 | --- | --- | --- |
-| Android 13 | 首次启动、导入、切换玻璃主题，分别允许和拒绝通知。 | 应用可以正常启动并显示课表。拒绝通知权限后，课表查询仍可使用。 |
+| Android 13 | 首次启动、导入、切换深浅色模式，分别允许和拒绝通知。 | 应用可以正常启动并显示课表。拒绝通知权限后，课表查询仍可使用。 |
 | Android 14、15 | 调整系统对比度并撤销准时提醒授权，随后重启。 | 工具栏和桌面文字保持清晰，提醒可改用系统允许的方式。 |
 | Android 16 及以上 | 切换高对比度文字，使用大字和窄窗口。 | 文字轮廓与背景可辨，选中状态和考试标记无需只靠颜色判断。 |
 | Android 17 | 同时放置多个尺寸的今日和本周小组件，载入密集课表并反复调整大小。 | 更新成功，旧课表能被替换，点击后进入正确日期。 |
 
 主线使用 Android 17 开发工具包编译。Google 对[目标为 Android 17 的行为变化](https://developer.android.com/about/versions/17/behavior-changes-17)说明了桌面远程视图的更新内存限制。[小组件代码](../app/src/main/java/cn/crid/next/platform/CourseWidgets.kt)会复用信息相同的布局，限制尺寸变体和列表长度。新增图片、行模板或尺寸时，应重新测试密集课表，检查系统是否拒绝更新。
 
-[玻璃对比度](../app/src/main/java/cn/crid/next/ui/LiquidGlass.kt)与[后台任务](../app/src/main/java/cn/crid/next/platform/PlatformJobs.kt)包含按版本执行的逻辑。修改相关逻辑时，应分别在最低支持版本和目标版本上运行测试，并检查系统日志中是否出现缺失接口错误。[官方开发环境说明](https://developer.android.com/about/versions/17/setup-sdk)
+[小组件预览](../app/src/main/java/cn/crid/next/platform/CourseWidgets.kt)与[后台任务](../app/src/main/java/cn/crid/next/platform/PlatformJobs.kt)包含按版本执行的逻辑。修改相关逻辑时，应分别在最低支持版本和目标版本上运行测试，并检查系统日志中是否出现缺失接口错误。[官方开发环境说明](https://developer.android.com/about/versions/17/setup-sdk)
 
 ## 权限与设备差异
 

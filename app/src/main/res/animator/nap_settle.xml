@@ -1,0 +1,4 @@
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="rotation" android:valueFrom="0" android:valueTo="-1.6" android:valueType="floatType"
+    android:duration="1910" android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+    android:repeatMode="reverse" android:repeatCount="infinite" />

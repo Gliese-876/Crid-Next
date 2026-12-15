@@ -62,8 +62,19 @@ object CourseColors {
 
     /** Soft course fills shared by Compose, widgets and export, with readable text over hatching. */
     fun swatch(argb: Int, dark: Boolean = false, outOfWeek: Boolean = false, holiday: Boolean = false,
-        surface: Int = if (dark) 0xff181b24.toInt() else 0xfff8fafc.toInt()): CourseSwatch {
-        val identity = argb or 0xff000000.toInt()
+        surface: Int = if (dark) 0xff181b24.toInt() else 0xfff8fafc.toInt(),
+        ongoing: Boolean = false, exam: Boolean = false): CourseSwatch {
+        val base = argb or 0xff000000.toInt()
+        val identity = if (exam) mix(base, 0xffd77e12.toInt(), .82) else base
+        if (ongoing && !holiday && !outOfWeek) {
+            // The same identity moves to a contrasting tone. Custom near-white or
+            // near-black swatches still need a readable foreground in both modes.
+            val ink = if (dark) 0xff111820.toInt() else WHITE
+            val pole = if (dark) WHITE else 0xff121b32.toInt()
+            var live = mix(identity, pole, if (dark) .46 else .23)
+            while (contrast(ink, live) < 5.5) live = mix(live, pole, .12)
+            return CourseSwatch(live, ink, pole, 0)
+        }
         var fill = when {
             outOfWeek -> mix(surface, identity, if (dark) .09 else .06)
             dark -> mix(surface, mix(identity, WHITE, .20), .24)
@@ -79,8 +90,8 @@ object CourseColors {
             if (leastContrast(content, fill) >= 4.5) break
             fill = mix(fill, if (content == BLACK) WHITE else BLACK, .04)
         }
-        val ink = 0xff111820.toInt()
-        if (content == BLACK && leastContrast(ink, fill) >= 4.5) content = ink
+        val ink = if (dark) mix(WHITE, identity, .13) else mix(0xff0c1424.toInt(), identity, .28)
+        if (leastContrast(ink, fill) >= 5.0) content = ink
         val outline = if (dark) mix(identity, WHITE, .38) else mix(identity, BLACK, .12)
         return CourseSwatch(fill, content, outline, hatch)
     }

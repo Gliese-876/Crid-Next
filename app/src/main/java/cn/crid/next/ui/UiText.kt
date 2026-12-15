@@ -25,6 +25,27 @@ class UiText(language: Language, system: Locale = Locale.getDefault()) {
     }
     fun date(value: LocalDate): String = value.format(dateFormat)
     fun weekday(value: LocalDate): String = value.format(weekdayFormat)
+
+    /** Keep seven calendar columns readable at large text settings. Accessibility
+     * continues to announce the complete weekday and date for the column. */
+    fun weekdayInColumn(value: LocalDate, widthInEms: Float): String {
+        val full = weekday(value)
+        return when {
+            !isEnglish -> if (widthInEms >= 2.2f) full else "一二三四五六日"[value.dayOfWeek.value - 1].toString()
+            widthInEms >= 2.55f -> full
+            widthInEms >= 1.65f -> full.take(2)
+            else -> full.take(1)
+        }
+    }
+
+    fun weekRange(start: LocalDate, end: LocalDate): String {
+        val sameMonth = start.month == end.month
+        val first = start.format(DateTimeFormatter.ofPattern(if (isEnglish) "MMM d" else if (sameMonth) "M月d" else "M月d日", locale))
+        val last = end.format(DateTimeFormatter.ofPattern(if (isEnglish) {
+            if (sameMonth) "d" else "MMM d"
+        } else if (sameMonth) "d日" else "M月d日", locale))
+        return "$first – $last"
+    }
     companion object {
         // UI vocabulary conversion only; each phrase may supply an explicit Traditional override.
         private const val SIMPLIFIED = "课表学时长导进设当周选项创删编辑结终数节次间开关启用显隐览确实认传输网络连线载请错误败将仅从应顶默认视图范围复盖备份路径夹权访问处调休补账费钥语简体统随浅深无过期最后同步据已过载称师点场览签组个为与这页览态余钟颜色边框线计划记录冲突并释须择义旧替换保存见参详消单独多种类原始排版缩放分辨率像素全部预估张份完恢复挂起后台通知准支撑确精到返回重试修改新建计划地名功小组件权限已授予尚未受限打开通知提醒分钟前保存取消删除编辑今天空闲暂无课程添加方案开始结束日期星期导出文件本地网络费用密钥模型配置发送上传格式无法异常确定内容目标个数当前范围学期浏览教务系统识别解析成功失败来源预览冲突重复仍然保留信息备注地点教师学分"

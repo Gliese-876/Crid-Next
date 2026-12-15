@@ -1,7 +1,5 @@
 package cn.crid.next.ui
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -157,14 +156,18 @@ private fun List<Occurrence>.additionalLabel(text: UiText, shown: Int, ongoing: 
         else text.t("同时还有 $count $unit", "$count more $unit at the same time", "同時還有 $count $unit")
 }
 
-internal fun todayWaitLabel(minutes: Long, text: UiText): String {
+private fun durationLabel(minutes: Long, text: UiText): String {
     val hours = minutes / 60
     val rest = minutes % 60
-    val duration = when {
+    return when {
         hours == 0L -> text.t("$rest 分钟", "$rest min", "$rest 分鐘")
         rest == 0L -> text.t("$hours 小时", "$hours hr", "$hours 小時")
         else -> text.t("$hours 小时 $rest 分钟", "$hours hr $rest min", "$hours 小時 $rest 分鐘")
     }
+}
+
+internal fun todayWaitLabel(minutes: Long, text: UiText): String {
+    val duration = durationLabel(minutes, text)
     return text.t("还有 $duration", "In $duration", "還有 $duration")
 }
 
@@ -172,85 +175,96 @@ internal fun todayWaitLabel(minutes: Long, text: UiText): String {
 internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText,
     onSelect: (Occurrence, ModalOrigin) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val glass = LocalLiquidGlassDark.current != null
-    val (container, accent) = when {
-        glass -> colors.surfaceContainer to colors.primary
-        status.phase == TodayCoursePhase.IN_CLASS -> colors.primaryContainer to colors.onPrimaryContainer
+    val live = status.current.firstOrNull()
+    val (container, ink) = when {
+        live != null -> colors.primaryContainer to colors.onPrimaryContainer
         status.minutesToNext != null -> colors.secondaryContainer to colors.onSecondaryContainer
-        else -> colors.surfaceContainer to colors.onSurface
+        else -> colors.surfaceContainerLow to colors.onSurface
     }
-    Surface(color = container, shape = appCardShape(featured = true),
+    val secondary = ink.copy(alpha = .83f)
+    Surface(color = container, contentColor = ink, shape = appCardShape(featured = true),
         modifier = Modifier.fillMaxWidth().testTag("today_summary")) {
-        Column(Modifier.animateContentSize(AppMotion.pageSpring()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VisualCenterText(if (week == null) text.t("学期之外", "Outside the semester", "學期之外") else text.t("第 $week 周", "Week $week", "第 $week 週"),
-                    modifier = alignByVisualCenter(Modifier.weight(1f)), style = MaterialTheme.typography.titleSmall,
-                    color = accent, fontWeight = FontWeight.SemiBold)
-                Row(alignByVisualCenter().semantics(mergeDescendants = true) {
-                    contentDescription = status.countLabel(text)
-                }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    AppGlyph("course", MaterialTheme.colorScheme.onSurfaceVariant, alignByVisualCenter(Modifier.size(18.dp)))
-                    VisualCenterText(status.total.toString(), modifier = alignByVisualCenter(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(if (week == null) text.t("学期之外", "Outside the semester", "學期之外")
+                    else text.t("第 $week 周", "Week $week", "第 $week 週"),
+                    modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = secondary)
+                Row(Modifier.semantics(mergeDescendants = true) { contentDescription = status.countLabel(text) },
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    AppGlyph("course", secondary, Modifier.size(18.dp))
+                    Text(status.total.toString(), style = MaterialTheme.typography.labelLarge, color = secondary)
                 }
             }
-            Text(status.title(text), modifier = Modifier.fillMaxWidth().testTag("today_status_title").semantics { heading() },
-                style = if (glass) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmallEmphasized,
-                fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(status.title(text), modifier = Modifier.weight(1f).testTag("today_status_title").semantics { heading() },
+                    style = if (live == null && status.minutesToNext == null) MaterialTheme.typography.titleLarge
+                        else MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                val stamp = if (live != null) LocalScheduleClock.current?.instant else null
+                if (live != null && stamp != null && LocalDensity.current.fontScale < 1.5f) {
+                    val minutes = (Duration.between(stamp, stamp.with(live.end)).seconds + 59L) / 60L
+                    val duration = durationLabel(minutes.coerceAtLeast(1), text)
+                    Text(text.t("还剩 $duration", "$duration left", "還剩 $duration"),
+                        modifier = Modifier.testTag("today_remaining"), style = MaterialTheme.typography.labelMedium,
+                        color = secondary)
+                }
+            }
             status.current.take(2).forEachIndexed { index, occurrence ->
-                StatusCourse(occurrence, "today_current_$index", text, onSelect)
+                StatusCourse(occurrence, "today_current_$index", text, primary = true, active = true, onSelect = onSelect)
             }
             if (status.current.size > 2) Text(status.current.additionalLabel(text, 2, ongoing = true),
                 modifier = Modifier.fillMaxWidth().testTag("today_current_more"), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                color = secondary)
             if (status.next.isNotEmpty()) {
-                if (status.current.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // An upcoming-exam headline already identifies the next event.
-                    if (!status.next.first().course.isExam || status.phase !in listOf(TodayCoursePhase.BEFORE_CLASS, TodayCoursePhase.BREAK)) {
-                        Text(status.nextLabel(text), modifier = Modifier.fillMaxWidth().testTag("today_next_label"),
-                            style = MaterialTheme.typography.labelLarge, color = accent)
-                    }
-                    StatusCourse(status.next.first(), "today_next_0", text, onSelect)
-                    status.minutesToNext?.let { minutes ->
-                        val showBadge = !glass && LocalDensity.current.fontScale < 1.3f
-                        val wait = if (!showBadge) Modifier.fillMaxWidth() else Modifier.background(colors.primary, MaterialTheme.shapes.large)
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                        Text(todayWaitLabel(minutes, text), modifier = wait.testTag("today_next_wait"),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (showBadge) colors.onPrimary else accent)
-                    }
-                    if (status.next.size > 1) Text(status.next.additionalLabel(text, 1, ongoing = false),
-                        modifier = Modifier.fillMaxWidth().testTag("today_next_more"), style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (live != null) HorizontalDivider(color = ink.copy(alpha = .16f))
+                if (!status.next.first().course.isExam || status.phase !in listOf(TodayCoursePhase.BEFORE_CLASS, TodayCoursePhase.BREAK)) {
+                    Text(status.nextLabel(text), modifier = Modifier.fillMaxWidth().testTag("today_next_label"),
+                        style = MaterialTheme.typography.labelLarge, color = secondary)
                 }
+                StatusCourse(status.next.first(), "today_next_0", text,
+                    primary = live == null && status.minutesToNext != null, active = false, onSelect = onSelect)
+                status.minutesToNext?.let { minutes ->
+                    Text(todayWaitLabel(minutes, text), modifier = Modifier.fillMaxWidth().testTag("today_next_wait"),
+                        style = MaterialTheme.typography.titleSmall, color = ink)
+                }
+                if (status.next.size > 1) Text(status.next.additionalLabel(text, 1, ongoing = false),
+                    modifier = Modifier.fillMaxWidth().testTag("today_next_more"), style = MaterialTheme.typography.bodySmall,
+                    color = secondary)
             } else if (status.phase in setOf(TodayCoursePhase.FINISHED, TodayCoursePhase.IN_CLASS)) {
                 Text(if (status.examCount > 0) text.t("本学期暂无后续安排", "No more events this semester", "本學期暫無後續安排")
                     else text.t("本学期暂无后续课程", "No more classes this semester", "本學期暫無後續課程"),
                     modifier = Modifier.fillMaxWidth().testTag("today_next_empty"), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = secondary)
             }
         }
     }
 }
 
 @Composable
-private fun StatusCourse(occurrence: Occurrence, tag: String, text: UiText, onSelect: (Occurrence, ModalOrigin) -> Unit) {
+private fun StatusCourse(occurrence: Occurrence, tag: String, text: UiText, primary: Boolean, active: Boolean,
+    onSelect: (Occurrence, ModalOrigin) -> Unit) {
     val origin = rememberModalOrigin()
-    val exam = occurrence.course.isExam
-    Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).modalOrigin(origin).clip(MaterialTheme.shapes.small)
-        .examPattern(exam)
+    val ink = LocalContentColor.current
+    val largeType = LocalDensity.current.fontScale > 1.3f
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).modalOrigin(origin).clip(MaterialTheme.shapes.small)
         .clickable(onClick = hapticClick { origin.capture(); onSelect(occurrence, origin) }).testTag(tag)
-        .padding(horizontal = if (exam) 8.dp else 0.dp, vertical = if (exam) 8.dp else 2.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        occurrence.badge?.let { EventBadge(it, text) }
-        Text(courseNameSpacing(occurrence.course.name), modifier = Modifier.fillMaxWidth().testTag("${tag}_name"),
-            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(listOfNotNull("${occurrence.start}–${occurrence.end}",
-            occurrence.lesson.location.takeIf { it.isNotBlank() }?.let(::courseLocationSpacing),
-            if (exam) occurrence.lesson.examSeat()?.let(text::seatLabel) else null).joinToString(" · "),
-            modifier = Modifier.fillMaxWidth().testTag("${tag}_detail"), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                occurrence.mark?.let { EventSymbol(it, text) }
+                Text(courseNameSpacing(occurrence.course.name), modifier = Modifier.weight(1f).testTag("${tag}_name"),
+                    style = if (primary && !largeType) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = if (largeType) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(listOfNotNull("${occurrence.start}–${occurrence.end}",
+                occurrence.lesson.location.takeIf { it.isNotBlank() }?.let(::courseLocationSpacing),
+                if (occurrence.course.isExam) occurrence.lesson.examSeat()?.let(text::seatLabel) else null).joinToString(" · "),
+                modifier = Modifier.fillMaxWidth().testTag("${tag}_detail"), style = MaterialTheme.typography.bodyMedium,
+                color = ink.copy(alpha = .86f), maxLines = if (largeType) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
+        }
+        if (active && !largeType) CourseProgress(occurrence, ink, Modifier.size(44.dp))
     }
 }

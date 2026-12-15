@@ -14,7 +14,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,18 +25,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -49,13 +44,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.crid.next.core.*
 import cn.crid.next.data.AppRepository
-import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -92,11 +87,10 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     val schedule by rememberPreparedSchedule(state, calendar)
     val systemLocale = LocalConfiguration.current.locales[0]
     val text = remember(state.settings.language, systemLocale) { UiText(state.settings.language, systemLocale) }
-    val liquidGlass = state.settings.liquidGlassEnabled
     val dark = when (state.settings.theme) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
-        ThemeMode.SYSTEM, ThemeMode.LIQUID_GLASS -> isSystemInDarkTheme()
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val hostView = LocalView.current
     SideEffect {
@@ -108,7 +102,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
             window.isNavigationBarContrastEnforced = false
         }
     }
-    val baseScheme = rememberAppColorScheme(dark, liquidGlass)
+    val baseScheme = rememberAppColorScheme(dark)
     val pageRoutes=remember {listOf("today","week","plans","settings")}
     val launchDate=remember(incomingDate) {incomingDate?.let {runCatching {LocalDate.parse(it)}.getOrNull()}}
     var todayDateOverride by rememberSaveable {mutableStateOf(if(initialRoute=="today")launchDate?.toString()else null)}
@@ -295,57 +289,27 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     WideColorDisplayProvider {
     MaterialExpressiveTheme(
         colorScheme = baseScheme,
-        motionScheme = remember(liquidGlass) { if (liquidGlass) MotionScheme.standard() else MotionScheme.expressive() },
+        motionScheme = MotionScheme.expressive(),
         shapes = remember { Shapes() },
         typography = remember { Typography() },
     ) {
-        if (liquidGlass) GlassPageDragHaptics(pagerState)
         val scheme = MaterialTheme.colorScheme
-        val backgroundLayer = if (liquidGlass) remember(scheme.background) { SolidColorBackdrop(scheme.background) } else null
-        val scrollLayer = if (liquidGlass) rememberGlassBackdrop() else null
-        val navigationBackdrop = if (backgroundLayer != null && scrollLayer != null) {
-            rememberCombinedBackdrop(backgroundLayer, scrollLayer)
-        } else null
-        val windows = if (navigationBackdrop != null) rememberGlassWindows(navigationBackdrop) else null
         val destinations = remember(text) {
             listOf("today" to text.t("今天", "Today"), "week" to text.t("课表", "Timetable"),
                 "plans" to text.t("方案", "Plans"), "settings" to text.t("设置", "Settings"))
         }
-        ProvideGlassMotion(enabled = liquidGlass) {
-        ProvideGlassTint(state.settings) {
-        CompositionLocalProvider(LocalLiquidGlassDark provides dark.takeIf { liquidGlass }, LocalGlassWindow provides windows?.root,
-            LocalGlassBackground provides backgroundLayer, LocalGlassPage provides navigationBackdrop,
-            LocalGlassContrast provides glassContrastPreference(liquidGlass)) {
-        BoxWithConstraints(Modifier.fillMaxSize().asWindowSource(windows?.root)
-            .then(if (liquidGlass) Modifier.background(scheme.background) else Modifier)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
         val compactHeader = maxHeight < 480.dp
         val sideNavigation = maxWidth >= 600.dp
         val expandedNavigation = maxWidth >= 840.dp
-        val floatingBottomBar = liquidGlass && !sideNavigation
-        val scrollThreshold = with(LocalDensity.current) { 32.dp.toPx() }
-        val barScroll = remember(floatingBottomBar, navigationRoute, scrollThreshold) { GlassBarScroll(scrollThreshold) }
         Row(Modifier.fillMaxSize()) {
         if(sideNavigation) {
             val railFrame = Modifier.width(if(expandedNavigation)232.dp else 104.dp).fillMaxHeight()
-            if (backgroundLayer != null && scrollLayer != null) {
-                val touch = rememberGlassTouch()
-                val sidebar = rememberSidebarLight(scrollLayer, backgroundLayer)
-                // Extend the material to the window edges, keeping the tab hit targets inside safe insets.
-                Box(sidebar.capture(railFrame.zIndex(1f))
-                    .glassTouch(touch, deform = false)
-                    .liquidGlassSurface(sidebar, GlassSidebarShape, dark, touch = touch, observeTouch = false)
-                    .testTag("side_navigation")
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))) {
-                    GlassSideNavigation(destinations, navigationRoute, { pagerState.currentPage + pagerState.currentPageOffsetFraction },
-                        expandedNavigation, dark, selectTab)
-                }
-            } else {
-                MaterialSideNavigation(destinations, navigationRoute, expandedNavigation, railFrame, selectTab)
-            }
+            MaterialSideNavigation(destinations, navigationRoute, expandedNavigation, railFrame, selectTab)
         }
         Scaffold(
             modifier=Modifier.weight(1f),
-            containerColor=if (liquidGlass) Color.Transparent else scheme.background,
+            containerColor=scheme.surface,
             contentColor=scheme.onBackground,
             snackbarHost={ SnackbarHost(snackbar) },
             // Every page owns its top inset; the shell only reserves persistent navigation.
@@ -354,25 +318,12 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 if(!sideNavigation) CridBottomNavigation(
                     destinations=destinations,selectedRoute=navigationRoute,
                     pagePosition={pagerState.currentPage+pagerState.currentPageOffsetFraction},onNavigate=selectTab,
-                    pagerGestures = pagerState.interactionSource,
-                    backdrop=navigationBackdrop,dark=dark, minimized=barScroll.minimized, onExpand=barScroll::expand,
                 )
             }
         ) { padding ->
-            val direction = LocalLayoutDirection.current
-            val systemBottom = if (floatingBottomBar) WindowInsets.navigationBars.union(WindowInsets.displayCutout)
-                .asPaddingValues().calculateBottomPadding() else 0.dp
-            val floatingClearance = if (floatingBottomBar) (padding.calculateBottomPadding() - systemBottom).coerceAtLeast(0.dp) else 0.dp
-            val pagerPadding = if (!floatingBottomBar) padding else PaddingValues(
-                start = padding.calculateStartPadding(direction),
-                top = padding.calculateTopPadding(),
-                end = padding.calculateEndPadding(direction),
-                bottom = systemBottom,
-            )
-            val pagerFrame = if (floatingBottomBar) Modifier.fillMaxSize().nestedScroll(barScroll) else Modifier.fillMaxSize()
-            val pagerBackdrop = scrollLayer?.capture(pagerFrame) ?: pagerFrame
-            HorizontalPager(state=pagerState,key={pageRoutes[it]},modifier=pagerBackdrop
-                .padding(pagerPadding).consumeWindowInsets(padding).testTag("main_pager")) {page ->
+            HorizontalPager(state=pagerState,key={pageRoutes[it]},userScrollEnabled=currentRoute != "week",
+                modifier=Modifier.fillMaxSize()
+                .padding(padding).consumeWindowInsets(padding).testTag("main_pager")) {page ->
                 val pageRoute=pageRoutes[page]
                 val pageActive=page==pagerState.settledPage
                 val pageInteractive=pageActive&&!pagerState.isScrollInProgress
@@ -389,7 +340,6 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 var moreActions by remember {mutableStateOf(false)}
                 var pendingMoreAction by remember {mutableStateOf<MoreAction?>(null)}
                 val moreOrigin=rememberModalOrigin()
-                val menuSource = if (liquidGlass && (pageRoute == "today" || pageRoute == "week")) remember { GlassMenuSource() } else null
                 val addCourseOrigin=rememberModalOrigin()
                 val importOrigin=rememberModalOrigin()
                 val exportOrigin=rememberModalOrigin()
@@ -399,28 +349,33 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                     if(moreActions&&pageInteractive) {pendingMoreAction=action;moreActions=false}
                 }
                 val agendaScroll = if (pageRoute == "today") rememberScrollState() else null
+                val weekFirst = if (pageRoute == "week") remember(weekDate.longValue, state.settings.weekStartsSunday) {
+                    ScheduleEngine.weekStart(LocalDate.ofEpochDay(weekDate.longValue), state.settings.weekStartsSunday)
+                } else null
+                val weekMotion = weekFirst?.let { rememberWeekMotion(it) }
+                val weekInput = if (weekMotion == null) Modifier else Modifier.weekSwipe(
+                    weekMotion, pagerState, page,
+                    onWeek = { weekDate.longValue += it * 7L },
+                    onPage = { direction -> navigateTo(pageRoutes[page + direction]) },
+                )
                 // Neighboring pages remain visible during a drag without duplicating TalkBack targets.
-                PageChrome(Modifier.fillMaxSize().focusRequester(pageFocus).onFocusChanged {
+                PageChrome(Modifier.fillMaxSize().then(weekInput).focusRequester(pageFocus).onFocusChanged {
                     if (it.hasFocus) focusedPage = page else if (focusedPage == page) focusedPage = null
                 }.focusProperties {
                     onEnter = { if (page != (requestedPage ?: pagerState.settledPage)) cancelFocusChange() }
                 }.focusGroup().testTag("page_$pageRoute").semantics {
                     if(!pageActive)hideFromAccessibility()
-                }, underlap = pageRoute in listOf("today", "plans", "settings"), scrollingColumn = agendaScroll, header = {
-                Column(Modifier.fillMaxWidth().testTag(if(pageActive)"route_toolbar" else "route_toolbar_$pageRoute")) {
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 10.dp,
-                    top = if (compactHeader) 6.dp else 20.dp, bottom = 6.dp),
+                }, header = {
+                Column(Modifier.fillMaxWidth().testTag(if(pageActive)"route_toolbar" else "route_toolbar_$pageRoute"), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.widthIn(max = if (pageRoute == "week") androidx.compose.ui.unit.Dp.Infinity else 760.dp).fillMaxWidth().statusBarsPadding().padding(start = CridDimensions.pageInset, end = 8.dp,
+                    top = if (compactHeader) 0.dp else 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val titleStyle = when {
-                        compactHeader -> MaterialTheme.typography.headlineSmall
-                        liquidGlass -> MaterialTheme.typography.headlineLarge
-                        else -> MaterialTheme.typography.headlineLargeEmphasized
-                    }
+                    val titleStyle = if (compactHeader) MaterialTheme.typography.headlineSmallEmphasized
+                        else MaterialTheme.typography.headlineMediumEmphasized
                     VisualCenterText(destinations[page].second,
                         modifier = alignByVisualCenter(Modifier.weight(1f)).semantics { heading() }
                             .testTag(if (pageActive) "route_header" else "route_header_$pageRoute"),
-                        style = titleStyle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    PageToolbarActions(menuSource) {
+                        style = titleStyle, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val actionColors = MaterialTheme.colorScheme
                     if (pageRoute in listOf("today", "week") && pending.isNotEmpty()) PageToolbarButton(
                         onClick = { if (pageInteractive) { pendingOrigin.capture(); pendingOpen = true } },
@@ -433,7 +388,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                                     englishCount(pending.size, "unscheduled class meeting"))
                             }
                     ) {
-                        BadgedBox(badge={Badge {VisualCenterText(pending.size.toString(),Modifier.centerVisualText())}}) {AppGlyph("time",actionColors.onSurface)}
+                        BadgedBox(badge={Badge {VisualCenterText(pending.size.toString(), Modifier.centerVisualText(), centerInk = true)}}) {AppGlyph("time",actionColors.onSurface)}
                     }
                     if(pageRoute in listOf("today","week")) {
                         PrimaryToolbarAction("add", onClick = {
@@ -441,11 +396,11 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                         }, modifier = alignByVisualCenter(Modifier.size(48.dp)).modalOrigin(addCourseOrigin)
                             .testTag(if (pageActive) "action_add_course" else "action_add_course_$pageRoute")
                             .semantics { contentDescription = text.t("新增课程", "Add course") })
-                        Box(menuSource?.trackTrigger(alignByVisualCenter()) ?: alignByVisualCenter()) {
+                        Box(alignByVisualCenter()) {
                             PageToolbarButton(onClick={if(pageInteractive){moreOrigin.capture();moreActions=true}},modifier=Modifier.size(48.dp).modalOrigin(moreOrigin).testTag(if(pageActive)"action_more" else "action_more_$pageRoute").semantics {contentDescription=text.t("更多操作","More actions")}) {
                                 AppGlyph("more", actionColors.onSurface)
                             }
-                            AnimatedOverflowMenu(expanded=moreActions&&pageInteractive,source=menuSource,onDismissRequest={moreActions=false},onClosed={
+                            AnimatedOverflowMenu(expanded=moreActions&&pageInteractive,onDismissRequest={moreActions=false},onClosed={
                                 val action=pendingMoreAction
                                 pendingMoreAction=null
                                 if(pageInteractive)when(action) {
@@ -454,7 +409,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                                     MoreAction.EXPORT -> {activeExportOrigin=moreOrigin;exporting=true}
                                     null -> Unit
                                 }
-                            },modifier=Modifier.testTag("more_menu_$pageRoute")) { canScrub ->
+                            },modifier=Modifier.testTag("more_menu_$pageRoute")) {
                                 OverflowMenuOptions(listOf(
                                     OverflowOption(MoreAction.MANAGE, text.t("管理课程", "Manage courses"), "edit",
                                         "action_manage_courses", state.plan != null),
@@ -462,7 +417,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                                         if (pageActive) "action_import" else "action_import_$pageRoute"),
                                     OverflowOption(MoreAction.EXPORT, text.t("导出课表", "Export timetable"), "export",
                                         if (pageActive) "action_export" else "action_export_$pageRoute", state.plan != null)),
-                                    canScrub, chooseMoreAction)
+                                    chooseMoreAction)
                             }
                         }
                     } else {
@@ -475,7 +430,6 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                             AppGlyph("export",if(state.plan!=null)actionColors.onSurface else actionColors.onSurface.copy(alpha=.38f))
                         }
                     }
-                    }
                 }
                 if(repository.storageNeedsRecovery)Surface(color=scheme.errorContainer) {
                     Text(text.t("已保存的课表暂时无法读取，原文件已保留。请先备份应用数据后恢复课表。","Saved timetables could not be read. The original file is preserved. Back up app data before restoring your timetable."),modifier=Modifier.fillMaxWidth().padding(16.dp),style=MaterialTheme.typography.bodySmall,color=scheme.onErrorContainer)
@@ -483,22 +437,20 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                 if (pageRoute == "today") TodayDate(todayDate, text)
                 }
                 }) {
-                val readingPage = pageRoute == "plans" || pageRoute == "settings"
+                val readingPage = pageRoute != "week"
                 Box(Modifier.fillMaxSize().testTag("page_content_$pageRoute"), contentAlignment = Alignment.TopCenter) {
                     val frame = if (readingPage) Modifier.widthIn(max = 760.dp) else Modifier
                     Box(frame.fillMaxSize()) {
-                    CompositionLocalProvider(LocalFloatingNavigationPadding provides floatingClearance) {
                         when(pageRoute) {
                             "today" -> TodayScreen(state,calendar,todayDate,today,live.value.toLocalTime(),text,
                                 {navigateTo("plans")},{openImport(null)},selectedOrigin,agendaScroll,schedule,selectCourse)
-                            "week" -> WeekScreen(state,schedule,weekDate,today,text,
+                            "week" -> WeekScreen(state,schedule,weekDate,today,text,requireNotNull(weekFirst),requireNotNull(weekMotion),
                                 {navigateTo("plans")},{openImport(null)},selectedOrigin,selectCourse)
                             "plans" -> PlansScreen(state,text,update,openImport)
                             else -> SettingsScreen(state, calendar, text, update, updateAppearance) {
                                 repository.refreshHolidays(force = true)
                             }
                         }
-                    }
                     }
                 }
                 }
@@ -578,9 +530,6 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                         else text.t("已保存课程","Course saved")) }
                 },initialDate=editorDate?.let(LocalDate::parse),origin=editorOrigin,sessionId=editorSession,initialLessonIndex=editorLessonIndex)
         }
-        }
-        }
-        }
     }
     }
     }
@@ -605,11 +554,34 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
     }
 }
 
-@Composable private fun missingSchedule(state:AppState,text:UiText,onPlans:()->Unit,onImport:()->Unit):Boolean {
-    return when {
-        state.semester==null -> { EmptyPanel(text.t("从一个学期开始","Start with a semester"),text.t("安排好学期，再把课程放进日常","Set up your semester, then bring in your classes"),text.t("创建学期","Create semester"),onPlans,illustration=IllustrationScene.PLANNING);true }
-        state.plan==null -> { EmptyPanel(text.t("还没有课表方案","Your timetable starts here"),text.t("导入一份课表，或在方案中创建空白课表","Import a timetable or create a blank plan"),text.t("导入课表","Import timetable"),onImport,illustration=IllustrationScene.PLANNING);true }
-        else -> false
+@Composable
+private fun MissingSchedule(
+    state: AppState,
+    text: UiText,
+    onPlans: () -> Unit,
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier,
+    scroll: ScrollState = rememberScrollState(),
+) {
+    Column(
+        modifier.verticalScroll(scroll),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        if (state.semester == null) {
+            EmptyPanel(
+                text.t("从一个学期开始", "Start with a semester"),
+                text.t("设置学期日期和作息后，就可以导入或添加课程",
+                    "Set the dates and class times, then add or import courses.", "設定學期日期和作息後，就可以匯入或新增課程"),
+                text.t("创建学期", "Create semester"), onPlans, illustration = IllustrationScene.PLANNING,
+            )
+        } else {
+            EmptyPanel(
+                text.t("还没有课表方案", "Your timetable starts here"),
+                text.t("导入一份课表，或在方案中创建空白课表", "Import a timetable or create a blank plan"),
+                text.t("导入课表", "Import timetable"), onImport, illustration = IllustrationScene.PLANNING,
+            )
+        }
     }
 }
 
@@ -629,12 +601,8 @@ internal fun rememberPreparedSchedule(state: AppState, calendar: HolidayCalendar
 
 @Composable
 private fun TodayDate(date: LocalDate, text: UiText) {
-    val ink = when {
-        LocalPageChromeAppearance.current == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        LocalGlassContrast.current >= .5f -> LocalContentColor.current
-        else -> LocalContentColor.current.copy(alpha = .82f)
-    }
-    Text(text.date(date), modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).testTag("today_date"),
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    Text(text.date(date), modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(start = CridDimensions.pageInset, end = CridDimensions.pageInset, bottom = 12.dp).testTag("today_date"),
         style = MaterialTheme.typography.bodyMedium, color = ink)
 }
 
@@ -656,31 +624,34 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     Column(Modifier.fillMaxSize()) {
         // Standalone Today screens keep the date here; the app shell pins it beside the toolbar.
         if (headerScroll == null) TodayDate(date, text)
-        Column(Modifier.weight(1f).fillMaxWidth().testTag("today_scroll").verticalScroll(headerScroll ?: rememberScrollState())
-            .padding(start = 14.dp, end = 14.dp, top = LocalFloatingToolbarPadding.current),
-            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            if(!missingSchedule(state,text,onPlans,onImport)) {
-                val localClock = live?.instant
-                val status = remember(agenda, today, now, localClock) { agenda.status(today, now, localClock) }
-                val term = requireNotNull(semester)
-                val week = remember(term, date, state.settings.weekStartsSunday) {
-                    ScheduleEngine.weekNumber(term, date, state.settings.weekStartsSunday)
-                }
-                Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {TodayStatusCard(status,week,text,onSelect)}
-                if (agenda.items.isEmpty()) {
-                    Box(Modifier.widthIn(max=480.dp).fillMaxWidth().padding(vertical=16.dp).testTag("today_rest_illustration")) {
-                        AppIllustration(IllustrationScene.REST,Modifier.height(180.dp))
-                    }
-                } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {
-                    TodayAgenda(agenda, term.periods, text, selectedOrigin, remember(agenda, status.current) { status.current }, onSelect)
-                }
+        val viewport = Modifier.weight(1f).fillMaxWidth().testTag("today_scroll")
+        val scroll = headerScroll ?: rememberScrollState()
+        if (semester == null || state.plan == null) {
+            MissingSchedule(state, text, onPlans, onImport, viewport, scroll)
+            return@Column
+        }
+        Column(viewport.verticalScroll(scroll).padding(horizontal = CridDimensions.pageInset),
+            horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(CridDimensions.sectionGap)) {
+            val localClock = live?.instant
+            val status = remember(agenda, today, now, localClock) { agenda.status(today, now, localClock) }
+            val term = requireNotNull(semester)
+            val week = remember(term, date, state.settings.weekStartsSunday) {
+                ScheduleEngine.weekNumber(term, date, state.settings.weekStartsSunday)
             }
-            Spacer(Modifier.height(12.dp + LocalFloatingNavigationPadding.current))
+            Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {TodayStatusCard(status,week,text,onSelect)}
+            if (agenda.items.isEmpty()) {
+                Box(Modifier.widthIn(max=480.dp).fillMaxWidth().padding(vertical=16.dp).testTag("today_rest_illustration")) {
+                    AppIllustration(IllustrationScene.REST,Modifier.height(180.dp))
+                }
+            } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {
+                TodayAgenda(agenda, term.periods, text, selectedOrigin, remember(agenda, status.current) { status.current }, onSelect)
+            }
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
 
-@Composable private fun WeekSwitcher(state:AppState,first:LocalDate,text:UiText,motion:WeekMotion,onWeek:(Int)->Unit,onCurrent:()->Unit) {
+@Composable private fun WeekSwitcher(state:AppState,first:LocalDate,text:UiText,onWeek:(Int)->Unit,onCurrent:()->Unit) {
     val last = first.plusDays(6)
     val week = remember(state.semester, first, state.settings.weekStartsSunday) {
         state.semester?.let { semester ->
@@ -689,53 +660,45 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             ScheduleEngine.weekNumber(semester, date, state.settings.weekStartsSunday)
         }
     }
-    val glass = LocalLiquidGlassDark.current != null && LocalGlassBackground.current != null
-    val background = if (glass) Color.Transparent else MaterialTheme.colorScheme.surface
-    Box(Modifier.fillMaxWidth().background(background).weekSwipe(motion, onWeek)
-        .padding(horizontal=14.dp).padding(bottom=4.dp).testTag("week_switcher"), contentAlignment = Alignment.Center) {
-        val maxWidth = 220.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
-        val width = if (glass) Modifier.widthIn(max = maxWidth).fillMaxWidth().testTag("week_glass_controls")
-            else Modifier.widthIn(max = 420.dp).fillMaxWidth().height(IntrinsicSize.Min)
+    val background = MaterialTheme.colorScheme.surface
+    Box(Modifier.fillMaxWidth().background(background)
+        .padding(horizontal=CridDimensions.pageInset).padding(bottom=8.dp).testTag("week_switcher"), contentAlignment = Alignment.Center) {
+        val width = Modifier.widthIn(max = 420.dp).fillMaxWidth().height(IntrinsicSize.Min)
         Row(width, horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-            PageToolbarActions(shadowProfile = GlassShadowProfile.TabBar) {
-                WeekArrow(false, text, glass) { onWeek(-1) }
-                val range = "${first.monthValue}.${first.dayOfMonth} – ${last.monthValue}.${last.dayOfMonth}"
+                WeekArrow(false, text) { onWeek(-1) }
+                val range = remember(first, text) { text.weekRange(first, last) }
                 val label: @Composable RowScope.() -> Unit = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         VisualCenterText(if (week != null) text.t("第 $week 周", "Week $week") else text.t("回到本周", "This week"),
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         VisualCenterText(range, style = MaterialTheme.typography.labelSmall,
-                            color = if (glass) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+                            color = LocalContentColor.current,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 val frame = Modifier.weight(1f).heightIn(min = 48.dp).testTag("week_current")
-                if (glass) TextButton(onClick = hapticClick(onCurrent), modifier = frame, content = label)
-                else FilledTonalButton(onClick = hapticClick(onCurrent), modifier = frame,
+                FilledTonalButton(onClick = hapticClick(onCurrent), modifier = frame,
                     shapes = ButtonDefaults.shapes(shape = MaterialTheme.shapes.extraSmall, pressedShape = MaterialTheme.shapes.large),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp), content = label)
-                WeekArrow(true, text, glass) { onWeek(1) }
-            }
+                WeekArrow(true, text) { onWeek(1) }
         }
     }
 }
 
 @Composable private fun WeekScreen(
     state: AppState, schedule: PreparedSchedule?, date: MutableLongState, today: LocalDate, text: UiText,
+    first: LocalDate, motion: WeekMotion,
     onPlans: () -> Unit, onImport: () -> Unit, selectedOrigin: ModalOrigin?, onSelect: (Occurrence, ModalOrigin) -> Unit,
 ) {
-    // Keep the selected week in saved state without making the entire app observe every page turn.
-    val first = remember(date.longValue, state.settings.weekStartsSunday) {
-        ScheduleEngine.weekStart(LocalDate.ofEpochDay(date.longValue), state.settings.weekStartsSunday)
-    }
-    val motion = rememberWeekMotion(first)
     val changeWeek: (Int) -> Unit = { date.longValue += it * 7L }
     val scrollState = rememberScrollState()
     Column(Modifier.fillMaxSize()) {
-        WeekSwitcher(state, first, text, motion, changeWeek) { date.longValue = today.toEpochDay() }
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp)
-            .padding(bottom = if (schedule == null) LocalFloatingNavigationPadding.current else 0.dp)) {
-            if (missingSchedule(state, text, onPlans, onImport)) return@BoxWithConstraints
+        WeekSwitcher(state, first, text, changeWeek) { date.longValue = today.toEpochDay() }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp)) {
+            if (state.semester == null || state.plan == null) {
+                MissingSchedule(state, text, onPlans, onImport, Modifier.fillMaxSize())
+                return@BoxWithConstraints
+            }
             val density = LocalDensity.current
             val fontScale = density.fontScale.coerceAtLeast(1f)
             val columns = remember(maxWidth, fontScale) { timetableColumns(maxWidth.value, 7, fontScale) }
@@ -746,25 +709,30 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             val axes = remember(periods, breaks, fontScale, density.density) {
                 WeekAxisCache(periods, breaks, fontScale, density.density)
             }
+            val weeks = remember(prepared, axes) { WeekLayoutCache(prepared, axes) }
+            LaunchedEffect(weeks, first) {
+                withContext(Dispatchers.Default) {
+                    weeks.resolve(first.plusWeeks(1))
+                    weeks.resolve(first.minusWeeks(1))
+                }
+            }
             WithTimetableDigits {
                 WeekPages(first, motion) { displayFirst ->
-                    val dates = remember(displayFirst) { List(7) { displayFirst.plusDays(it.toLong()) } }
-                    WeekGrid(dates, today, prepared, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
-                        bodyScrollState = scrollState, motion = motion, onWeekSwipe = changeWeek)
+                    val layout = remember(displayFirst, weeks) { weeks.resolve(displayFirst) }
+                    WeekGrid(layout, today, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
+                        bodyScrollState = scrollState)
                 }
             }
         }
     }
 }
 
-@Composable private fun WeekArrow(next: Boolean, text: UiText, glass: Boolean, onClick: () -> Unit) {
+@Composable private fun WeekArrow(next: Boolean, text: UiText, onClick: () -> Unit) {
     val frame = Modifier.testTag(if(next)"week_next" else "week_previous").semantics {
         contentDescription=if(next)text.t("下一周","Next week")else text.t("上一周","Previous week")
     }
     val glyph = if (next) "next" else "previous"
-    if (glass) PageToolbarButton(onClick, frame.size(48.dp)) {
-        AppGlyph(glyph, MaterialTheme.colorScheme.primary)
-    } else FilledTonalIconButton(
+    FilledTonalIconButton(
         onClick = hapticClick(onClick),
         modifier = frame.width(52.dp).fillMaxHeight(),
         shapes = if (next) IconButtonDefaults.shapes(ButtonGroupDefaults.connectedTrailingButtonShape,
@@ -776,29 +744,25 @@ private fun TodayDate(date: LocalDate, text: UiText) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun WeekGrid(
-    dates: List<LocalDate>, today: LocalDate, schedule: PreparedSchedule, tileMeasurer: WeekTileMetrics,
+    week: WeekLayoutCache.Week, today: LocalDate, tileMeasurer: WeekTileMetrics,
     columns: TimetableColumns, axes: WeekAxisCache, text: UiText,
     selectedOrigin: ModalOrigin?, onSelect: (Occurrence, ModalOrigin) -> Unit,
-    bodyScrollState: ScrollState, motion: WeekMotion, onWeekSwipe: (Int) -> Unit,
+    bodyScrollState: ScrollState,
 ) {
     val live = LocalScheduleClock.current
-    val days = remember(schedule, dates, today, live) {
-        dates.map { date -> if (date == today && live != null && live.schedule === schedule) live.occurrences else schedule.occurrences(date) }
-    }
-    val isEmpty=days.all {it.isEmpty()}
+    val dates = week.dates
+    val isEmpty = week.empty
     val fontScale = axes.fontScale
     val periods = axes.periods
     val breaks = axes.breaks
     val breakInset = axes.breakInset
-    val layouts = remember(days) { days.map(::timetableGroups) }
-    val axis = remember(layouts, axes) {
-        axes.resolve(buildSet { layouts.forEach { day -> day.mapTo(this) { it.span } } })
-    }
+    val layouts = week.layouts
+    val axis = week.axis
     val periodPositions = axis.periodPositions
     val breakPositions = remember(breaks, axis) {
         breaks.associateWith { (axis.y(it.span.start) + breakInset) to (axis.y(it.span.end) - breakInset) }
     }
-    val restDays = remember(schedule, dates) { dates.map(schedule::isHoliday) }
+    val restDays = week.holidays
     val lineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .48f)
     val todayShade = MaterialTheme.colorScheme.primary.copy(alpha = .065f)
     val holidayShade=MaterialTheme.colorScheme.onSurface.copy(alpha=.03f)
@@ -814,42 +778,43 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     }
     var selectedGroup by remember(dates) {mutableStateOf<TimetableGroup?>(null)}
     var groupOrigin by remember(dates) {mutableStateOf<ModalOrigin?>(null)}
-    val headerHeight=(56*fontScale).dp
-    val headerColor = if (LocalLiquidGlassDark.current == null) MaterialTheme.colorScheme.surface else Color.Transparent
+    val density = LocalDensity.current
+    val dateDiameter = minOf(columns.dayWidth, 32f * fontScale.coerceAtMost(1.2f))
+    val labelWidth = columns.dayWidth / with(density) { 11.sp.toDp().value }
+    val headerHeight = maxOf(56.dp, with(density) { 14.sp.toDp() } + dateDiameter.dp + 10.dp)
+    val headerColor = MaterialTheme.colorScheme.surface
     Box(Modifier.fillMaxSize().testTag("week_grid")) {
-        val dateDiameter=minOf(columns.dayWidth,32f*fontScale.coerceAtMost(1.2f))
         val dateFontSize=minOf(14f,dateDiameter/(1.5f*fontScale))
         val scrollState=rememberScrollState()
         val gridModifier=if(columns.scrolls)Modifier.horizontalScroll(scrollState).testTag("narrow_grid_scroll") else Modifier
         Column(gridModifier.width(columns.contentWidth.dp).fillMaxHeight()) {
-            Row(Modifier.width(columns.contentWidth.dp).height(headerHeight).background(headerColor).weekSwipe(motion, onWeekSwipe).testTag("week_grid_header"),horizontalArrangement=Arrangement.spacedBy(columns.gap.dp)) {
+            Row(Modifier.width(columns.contentWidth.dp).height(headerHeight).background(headerColor).testTag("week_grid_header"),horizontalArrangement=Arrangement.spacedBy(columns.gap.dp)) {
                 Column(Modifier.width(columns.timeWidth.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(text.t("节次","Period"),fontSize=10.sp,lineHeight=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
                     if (today in dates && live != null && live.current.isNotEmpty()) {
                         val exam = live.current.any { it.course.isExam }
                         Spacer(Modifier.height(6.dp))
-                        Text(if (exam) text.t("考试中", "Exam", "考試中") else text.t("上课中", "Now", "上課中"),
-                            modifier = Modifier.testTag("week_in_progress")
-                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 3.dp, vertical = 3.dp)
-                                .semantics { contentDescription = text.inProgressLabel(exam) },
-                            fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 10.sp),
-                            softWrap = false, maxLines = 1, color = MaterialTheme.colorScheme.onPrimary)
+                        val now = live.current.firstOrNull { it.course.isExam } ?: live.current.first()
+                        CourseProgress(now, MaterialTheme.colorScheme.primary,
+                            Modifier.size(22.dp).testTag("week_in_progress")
+                                .semantics { contentDescription = text.inProgressLabel(exam) })
                     }
                 }
                 dates.forEachIndexed {index,date ->
                     val rests=restDays[index]
-                    Column(Modifier.width(columns.dayWidth.dp).fillMaxHeight().testTag("header_day_$index").semantics {if(rests)contentDescription=text.date(date)+text.t("，休假","; holiday")},horizontalAlignment=Alignment.CenterHorizontally) {
+                    Column(Modifier.width(columns.dayWidth.dp).fillMaxHeight().testTag("header_day_$index")
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = text.date(date) + if (rests) text.t("，休假", ", holiday") else ""
+                        }, horizontalAlignment = Alignment.CenterHorizontally) {
                         val isToday = date == today
-                        Text(text.weekday(date), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
+                        VisualCenterText(text.weekdayInColumn(date, labelWidth), centerInk = true, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1,
                             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                             overflow = TextOverflow.Ellipsis,
                             color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(2.dp))
                         Box(Modifier.size(dateDiameter.dp).background(if(isToday)MaterialTheme.colorScheme.primary else Color.Transparent,CircleShape)
                             .then(if(isToday)Modifier.testTag("current_day") else Modifier),contentAlignment=Alignment.Center) {
-                            VisualCenterText(date.dayOfMonth.toString(),modifier=Modifier.centerVisualText(),fontSize=dateFontSize.sp,lineHeight=(dateFontSize*1.2f).sp,fontWeight=FontWeight.Bold,
+                            VisualCenterText(date.dayOfMonth.toString(), centerInk = true, modifier = Modifier.centerVisualText(), fontSize=dateFontSize.sp,lineHeight=(dateFontSize*1.2f).sp,fontWeight=FontWeight.Bold,
                                 color=if(isToday)MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,maxLines=1)
                         }
                     }
@@ -862,7 +827,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                         periods.forEachIndexed {index,period ->
                             val (start,end)=periodPositions[index]
                             Column(Modifier.offset(y=start.dp).height((end-start).dp).fillMaxWidth().testTag("time_period_${period.number}").centerVisualText(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-                                VisualCenterText(period.number.toString(),fontSize=12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface,maxLines=1)
+                                VisualCenterText(period.number.toString(), centerInk = true, fontSize = 12.sp,lineHeight=15.sp,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface,maxLines=1)
                                 VisualCenterText(period.start,fontSize=9.sp,lineHeight=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
                                 VisualCenterText(period.end,fontSize=9.sp,lineHeight=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
                             }
@@ -875,7 +840,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                     dates.indices.forEach {index ->
                         val layout=layouts[index]
                         val rests=restDays[index]
-                        Box(Modifier.width(columns.dayWidth.dp).fillMaxHeight().testTag("week_day_$index").clip(RoundedCornerShape(8.dp)).drawBehind {
+                        Box(Modifier.width(columns.dayWidth.dp).fillMaxHeight().testTag("week_day_$index").clip(RoundedCornerShape(CridDimensions.compactCorner)).drawBehind {
                             if (dates[index] == today) drawRect(todayShade)
                             if(rests) {
                                 drawRect(holidayShade)
@@ -899,7 +864,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                 }
             }
             Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(bodyScrollState).testTag("week_grid_body")
-                .padding(bottom = 12.dp + LocalFloatingNavigationPadding.current)) {
+                .padding(bottom = 12.dp)) {
                 val emptyTitle = text.t("这一周没有课程", "An open week", "這一週沒有課程")
                 when {
                     isEmpty && breaks.isEmpty() -> EmptyPanel(emptyTitle,
@@ -927,11 +892,13 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                 Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 group.previewOrder.forEach {course ->
                     val item=course.representative
-                    Surface(onClick=hapticClick { selectedGroup=null;groupOrigin?.let {onSelect(item,it)} },shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.fillMaxWidth()) {
-                        Column(Modifier.examPattern(item.course.isExam).padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
-                            item.badge?.let { EventBadge(it, text) }
+                    Surface(onClick=hapticClick { selectedGroup=null;groupOrigin?.let {onSelect(item,it)} },shape=appCardShape(),color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                             if (live != null && course.occurrences.any { live.current.includes(it) }) InProgressBadge(text, item.course.isExam)
-                            Text(courseNameSpacing(item.course.name),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item.mark?.let { EventSymbol(it, text, MaterialTheme.colorScheme.primary) }
+                                Text(courseNameSpacing(item.course.name), style = MaterialTheme.typography.titleMedium)
+                            }
                             Text("${item.start}–${item.end}",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
                             if(item.lesson.location.isNotBlank())Text(courseLocationSpacing(item.lesson.location),style=MaterialTheme.typography.bodyMedium)
                             if (item.course.isExam) item.lesson.examSeat()?.let { Text(text.seatLabel(it), style = MaterialTheme.typography.bodyMedium) }

@@ -17,8 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -82,8 +80,14 @@ internal class TodayAgendaScale(val referenceMinutes: Int, val density: Float, f
     private val smoothing = 2f * textScale
     private val referencePixels = naturalPixels(referenceMinutes)
 
-    fun naturalPixels(duration: Int): Int =
-        (readableCourseHeight(duration, minimum, pixelsPerMinute, smoothing) * density).roundToInt()
+    fun naturalPixels(duration: Int): Int {
+        val height = readableCourseHeight(duration, minimum, pixelsPerMinute, smoothing)
+        // Long practical sessions stay distinguishable without filling the day with blank space.
+        val reference = pixelsPerMinute * referenceMinutes
+        val extra = (height - reference).coerceAtLeast(0f)
+        val scale = 12f * textScale
+        return ((minOf(reference, height) + scale * kotlin.math.ln1p(extra / scale)) * density).roundToInt()
+    }
 
     /** Short lessons compress vertical whitespace only; the reference keeps its original 12 dp. */
     fun verticalPaddingPixels(duration: Int): Int =
@@ -144,27 +148,29 @@ internal fun TodayAgenda(agenda: DayAgenda, periods: List<Period>, text: UiText,
     val titleStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
     val activeStyle = titleStyle.copy(fontWeight = FontWeight.Bold)
     val detailStyle = MaterialTheme.typography.bodySmall
-    val timeStyle = MaterialTheme.typography.labelMedium
+    val timeStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     // Rounding both gaps up can push a two-line detail block past the smooth height minimum.
     val gapPixels = with(density) { 4.dp.toPx().toInt() }
     val gap = with(density) { gapPixels.toDp() }
-    val badgeHeight = eventBadgeHeight()
-    val badgePixels = with(density) { badgeHeight.roundToPx() } + gapPixels
+    val symbolSpace = with(density) { 24.dp.roundToPx() }
     val timeWidth = measurer.measure("23:59", style = timeStyle).size.width
     val axisWidth = maxOf(54.dp, with(density) { timeWidth.toDp() + 8.dp })
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("today_agenda")) {
         val contentWidth = with(density) { (maxWidth - axisWidth - 8.dp - 24.dp).roundToPx().coerceAtLeast(1) }
         // Keep measured layouts in TextMeasurer so font resolution and density invalidate them.
-        val heights = run {
+        val heights = remember(agenda, labels, contentWidth, sizing, current, titleStyle, detailStyle, measurer, gapPixels) {
             val constraints = Constraints(maxWidth = contentWidth)
             fun detailHeight(value: String?) = if (value == null) 0 else
                 gapPixels + measurer.measure(value, style = detailStyle, constraints = constraints).size.height
             val content = labels.mapIndexed { index, fields ->
+                val mark = items[index].mark != null
+                val titleWidth = (contentWidth - if (mark) symbolSpace else 0).coerceAtLeast(1)
+                val title = measurer.measure(fields.title, style = if (items[index] in current) activeStyle else titleStyle,
+                    constraints = Constraints(maxWidth = titleWidth)).size.height
                 sizing.verticalPaddingPixels(items[index].durationMinutes.toInt()) * 2 +
-                    measurer.measure(fields.title, style = if (items[index] in current) activeStyle else titleStyle,
-                        constraints = constraints).size.height +
+                    maxOf(title, if (mark) with(density) { 18.dp.roundToPx() } else 0) +
                     detailHeight(fields.room) + detailHeight(fields.teacher) +
-                    (if (items[index].badge != null) badgePixels else 0)
+                    if (items[index] in current) with(density) { 6.dp.roundToPx() } else 0
             }
             todayAgendaHeights(spans,
                 content, density.density, density.fontScale, reference)
@@ -183,16 +189,8 @@ internal fun TodayAgenda(agenda: DayAgenda, periods: List<Period>, text: UiText,
                             val ongoing = occurrence in current
                             val height = with(density) { heights[index].toDp() }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val axisColor = if (ongoing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-                                val timeInset = with(density) { timeStyle.lineHeight.toDp() + 5.dp }
-                                Column(Modifier.width(axisWidth).height(height).testTag("agenda_time_$index").drawBehind {
-                                    val x = size.width / 2f
-                                    if (size.height > timeInset.toPx() * 2) {
-                                        drawLine(axisColor, Offset(x, timeInset.toPx()), Offset(x, size.height - timeInset.toPx()),
-                                            (if (ongoing) 2.dp else 1.dp).toPx())
-                                        if (ongoing) drawCircle(axisColor, 4.dp.toPx(), Offset(x, size.height / 2))
-                                    }
-                                }, verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(Modifier.width(axisWidth).height(height).testTag("agenda_time_$index"),
+                                    verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(occurrence.start.toString(), modifier = Modifier.testTag("agenda_start_$index"), style = timeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(occurrence.end.toString(), modifier = Modifier.testTag("agenda_end_$index"), style = timeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
@@ -216,7 +214,7 @@ private fun TodayCourseRow(occurrence: Occurrence, labels: AgendaLabels, index: 
     val highlight = rememberCourseHighlight(selectedOrigin === origin)
     val out = OccurrenceStatus.OUT_OF_WEEK in occurrence.statuses
     val holiday = OccurrenceStatus.HOLIDAY in occurrence.statuses
-    val palette = courseTilePalette(occurrence.course, out, holiday)
+    val palette = courseTilePalette(occurrence.course, out, holiday, ongoing)
     val description = buildString {
         if (occurrence.course.isExam) append(text.examLabel() + " · ")
         append(labels.title)
@@ -225,17 +223,19 @@ private fun TodayCourseRow(occurrence: Occurrence, labels: AgendaLabels, index: 
         if (holiday) append(text.t("，休假不上课", "; cancelled for holiday"))
         if (OccurrenceStatus.MAKEUP in occurrence.statuses) append(text.t("，调休补课", "; make-up class"))
     }
-    val radius = if (LocalLiquidGlassDark.current == null) 18.dp else 14.dp
+    val radius = CridDimensions.courseCorner
     Column(modifier.testTag("today_course_$index").modalOrigin(origin)
-        .clip(RoundedCornerShape(radius)).courseTileBackground(palette, highlight, radius, out, holiday, ongoing)
-        .examPattern(occurrence.course.isExam)
+        .clip(RoundedCornerShape(radius)).courseTileBackground(palette, highlight, radius, out, holiday, occurrence.takeIf { ongoing })
         .clickable(onClick = hapticClick { origin.capture(); onSelect(occurrence, origin) }).semantics {
             contentDescription = description
             if (ongoing) stateDescription = text.inProgressLabel(occurrence.course.isExam)
         }
-        .padding(horizontal = 12.dp, vertical = verticalPadding), verticalArrangement = Arrangement.spacedBy(gap)) {
-        occurrence.badge?.let { EventBadge(it, text) }
-        Text(labels.title, modifier = Modifier.fillMaxWidth().testTag("agenda_name_$index"), style = titleStyle, color = palette.content)
+        .padding(horizontal = 12.dp, vertical = verticalPadding), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(labels.title, modifier = Modifier.weight(1f).testTag("agenda_name_$index"), style = titleStyle, color = palette.content)
+            occurrence.mark?.let { EventSymbol(it, text, palette.content) }
+        }
         if (labels.room != null) Text(labels.room, Modifier.fillMaxWidth().testTag("course_location"),
             style = detailStyle, color = palette.content)
         if (labels.teacher != null) Text(labels.teacher, Modifier.fillMaxWidth().testTag("course_teacher"),

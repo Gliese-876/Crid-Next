@@ -1,0 +1,6 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/widget_scene_rest_light">
+    <target android:name="body" android:animation="@animator/nap_breathe" />
+    <target android:name="head" android:animation="@animator/nap_settle" />
+    <target android:name="leaves" android:animation="@animator/nap_leaf" />
+</animated-vector>

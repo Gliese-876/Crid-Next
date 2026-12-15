@@ -20,7 +20,6 @@ import androidx.compose.ui.node.requireView
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -134,7 +133,6 @@ internal fun AnimatedAppDialog(
     // The source belongs to the launching window. A Dialog installs its own Android composition
     // locals, so inspect the caller's current environment before crossing that window boundary.
     val sourceConfiguration=LocalConfiguration.current
-    val glassWindow = rememberModalGlassWindow(opaque = fullScreen)
     val animate = LocalMotionEnabled.current
     val canAnimate by rememberUpdatedState(animate)
     val arrival = remember { Animatable(if (animate) 0f else 1f) }
@@ -179,7 +177,6 @@ internal fun AnimatedAppDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        ModalGlassEnvironment(glassWindow) {
         WindowColorProvider {
         MatchDialogSystemBars(dimmedBackground = !fullScreen)
         val view = LocalView.current
@@ -190,7 +187,6 @@ internal fun AnimatedAppDialog(
         LaunchedEffect(animate) {
             if (!animate) predictiveBack.snapTo(0f)
         }
-        val coversWindow by remember(fullScreen) { derivedStateOf { fullScreen && arrival.value >= .999f && predictiveBack.value == 0f } }
         val scaleAt = remember(validSource, fullScreen) { { extent: Size ->
             val p = arrival.value * (1f - predictiveBack.value.coerceIn(0f, 1f) * .18f)
             val rest = if (validSource != null && destinationBounds != null && extent.minDimension > 0f)
@@ -198,12 +194,6 @@ internal fun AnimatedAppDialog(
             else if (fullScreen) .94f else .88f
             rest + (1f - rest) * p
         } }
-        val scaleOnScreen = remember(scaleAt) { { scaleAt(destinationBounds?.size ?: Size.Zero) } }
-        SideEffect {
-            glassWindow?.coversWindow = coversWindow
-            glassWindow?.presentedScale = scaleOnScreen
-            glassWindow?.dim = Color.Black.copy(alpha = if (fullScreen) 0f else window?.attributes?.dimAmount?.coerceIn(0f,1f) ?: 0f)
-        }
         val scope = rememberCoroutineScope()
         val latestContentBack by rememberUpdatedState(onContentBack)
         val latestNavigatesContent by rememberUpdatedState(backNavigatesContent)
@@ -236,7 +226,7 @@ internal fun AnimatedAppDialog(
             else window?.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             onDispose { callback.remove() }
         }
-        Box(Modifier.fillMaxSize().motionFrameRate().asWindowSource(glassWindow),contentAlignment=Alignment.Center) {
+        Box(Modifier.fillMaxSize().motionFrameRate(),contentAlignment=Alignment.Center) {
             if(!fullScreen)Spacer(Modifier.matchParentSize().pointerInput(dismissEnabled,exitAction,properties.dismissOnClickOutside) {
                 detectTapGestures {if(dismissEnabled && properties.dismissOnClickOutside)dialogScope.dismiss()}
             })
@@ -270,13 +260,12 @@ internal fun AnimatedAppDialog(
                 // the same progress reverses this blend for close and predictive-back gestures.
                 val rounding=(1f-progress.coerceIn(0f,1f)).div(.18f).coerceIn(0f,1f)
                 val roundness=if(fullScreen)1f-(1f-rounding)*(1f-rounding)else 1f
-                val visibleRadius=28.dp.toPx()*roundness
+                val visibleRadius=CridDimensions.dialogCorner.toPx()*roundness
                 shape=RoundedCornerShape((visibleRadius/scale.coerceAtLeast(.01f)).toDp())
-                clip=glassWindow == null || fullScreen || progress < .999f
+                clip = true
             },
             contentAlignment = Alignment.Center,
         ) { content(dialogScope) }
-        }
         }
         }
         }
@@ -295,7 +284,7 @@ internal fun AnimatedAppAlertDialog(
     origin: ModalOrigin? = null,
 ) {
     AnimatedAppDialog(onDismissRequest,origin=origin) { motion ->
-        AppModalSurface(
+        Surface(
             modifier = Modifier.widthIn(min = 280.dp, max = 560.dp),
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,

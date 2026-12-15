@@ -1,5 +1,6 @@
 import SwiftUI
 import WidgetKit
+import AppIntents
 
 extension ScheduleWidgetMode {
     var kind: String { "cn.crid.next.macos.\(rawValue)" }
@@ -50,9 +51,81 @@ private struct NextScheduleWidget: Widget {
     var body: some WidgetConfiguration { ScheduleWidgetMode.next.configuration }
 }
 
+enum WidgetAppearance: String, AppEnum {
+    case automatic, app, light, dark
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Appearance"
+    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+        .automatic: "Follow System", .app: "Follow App", .light: "Light", .dark: "Dark"
+    ]
+}
+
+struct ScheduleConfiguration: WidgetConfigurationIntent {
+    static let title: LocalizedStringResource = "Timetable Appearance"
+    @Parameter(title: "Appearance", default: .automatic)
+    var appearance: WidgetAppearance
+
+    func effective(_ source: WidgetInterface) -> WidgetInterface {
+        var result = source
+        switch appearance {
+        case .automatic: result.appearance = .system
+        case .app: break
+        case .light: result.appearance = .light
+        case .dark: result.appearance = .dark
+        }
+        return result
+    }
+}
+
+struct ScheduleWidgetTimeline: AppIntentTimelineProvider {
+    let mode: ScheduleWidgetMode
+
+    func placeholder(in context: Context) -> ScheduleWidgetEntry {
+        .sample(for: mode)
+    }
+
+    func snapshot(for configuration: ScheduleConfiguration, in context: Context) async -> ScheduleWidgetEntry {
+        if context.isPreview { return .sample(for: mode) }
+        let now = Date()
+        do {
+            guard let active = try TimetableStorage.loadActive() else {
+                return ScheduleWidgetEntry(date: now, content: .missingTimetable)
+            }
+            let source = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
+            var entry = source.snapshot(for: mode, at: now)
+            entry.interface = configuration.effective(active.interface)
+            return entry
+        } catch {
+            return ScheduleWidgetEntry(date: now, content: .unavailable)
+        }
+    }
+
+    func timeline(for configuration: ScheduleConfiguration, in context: Context) async -> Timeline<ScheduleWidgetEntry> {
+        let now = Date()
+        do {
+            guard let active = try TimetableStorage.loadActive() else {
+                return Timeline(entries: [ScheduleWidgetEntry(date: now, content: .missingTimetable)], policy: .never)
+            }
+            let source = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
+            let timeline = source.timeline(for: mode, at: now)
+            let settings = configuration.effective(active.interface)
+            let entries = timeline.entries.map { item -> ScheduleWidgetEntry in
+                var entry = item
+                entry.interface = settings
+                return entry
+            }
+            return Timeline(entries: entries, policy: timeline.policy)
+        } catch {
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: now))
+            return Timeline(entries: [ScheduleWidgetEntry(date: now, content: .unavailable)],
+                            policy: tomorrow.map { .after($0) } ?? .never)
+        }
+    }
+}
+
 private extension ScheduleWidgetMode {
     @MainActor var configuration: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: ScheduleWidgetTimeline(mode: self)) { entry in
+        AppIntentConfiguration(kind: kind, intent: ScheduleConfiguration.self, provider: ScheduleWidgetTimeline(mode: self)) { entry in
             ScheduleWidgetView(mode: self, entry: entry)
         }
         .configurationDisplayName(title)
@@ -63,15 +136,42 @@ private extension ScheduleWidgetMode {
 }
 
 struct ScheduleWidgetView: View {
+    @Environment(\.widgetRenderingMode) private var modeStyle
+    @Environment(\.colorScheme) private var scheme
     let mode: ScheduleWidgetMode
     let entry: ScheduleWidgetEntry
+
+    private var appearance: ColorScheme {
+        guard modeStyle == .fullColor else { return scheme }
+        switch entry.interface.appearance {
+        case .system: return scheme
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
 
     var body: some View {
         content
             .containerBackground(for: .widget) {
-                Color(nsColor: .windowBackgroundColor)
+                if modeStyle == .fullColor, case .next(let state) = entry.content, let lesson = state.lesson {
+                    Color(widgetRGB: lesson.tone(dark: appearance == .dark, active: state.isInClass).fill)
+                } else {
+                    Color(widgetRGB: appearance == .dark ? 0x1E2024 : 0xF9F9FB)
+                }
             }
-            .widgetURL(URL(string: "crid-next-mac://timetable"))
+            .widgetURL(destination)
+            .environment(\.colorScheme, appearance)
+            .environment(\.locale, entry.interface.language.locale)
+    }
+
+    private var destination: URL? {
+        switch entry.content {
+        case .next(let state):
+            if let start = state.lesson?.start { return WidgetDay.url(start) }
+            return URL(string: "crid-next-mac://today")
+        case .today: return URL(string: "crid-next-mac://today")
+        default: return URL(string: "crid-next-mac://timetable")
+        }
     }
 
     @ViewBuilder
@@ -84,7 +184,8 @@ struct ScheduleWidgetView: View {
         case .next(let state):
             NextClassWidgetView(state: state)
         case .missingTimetable:
-            WidgetMessage(title: mode.title, detail: "Add a timetable in Crid Next.", symbol: "calendar.badge.plus")
+            WidgetMessage(title: mode.title, detail: "Add a timetable in Crid Next.",
+                          symbol: "calendar.badge.plus")
         case .unavailable:
             WidgetMessage(title: "Timetable Unavailable", detail: "Open Crid Next to check your timetable.", symbol: "calendar.badge.exclamationmark")
         }
@@ -97,166 +198,110 @@ struct WidgetMessage: View {
     let symbol: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             Image(systemName: symbol)
-                .font(.title3)
+                .font(.system(size: 25, weight: .medium))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(.tint)
                 .widgetAccentable()
                 .accessibilityHidden(true)
-            Text(title)
-                .font(.headline)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .padding(.bottom, 3)
+            Text(title).font(.headline)
+            Text(detail).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 }
 
-struct WidgetBadge: View {
-    @Environment(\.widgetRenderingMode) private var mode
-    @Environment(\.accessibilityShowBorders) private var showBorders
-    @Environment(\.colorSchemeContrast) private var contrast
-    let title: LocalizedStringKey
-
-    var body: some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .lineLimit(1)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background {
-                if mode == .fullColor { Capsule().fill(Color.accentColor.opacity(0.14)) }
-            }
-            .overlay {
-                if mode != .fullColor || showBorders || contrast == .increased {
-                    Capsule().strokeBorder(.primary, lineWidth: 1)
-                }
-            }
-            .widgetAccentable()
+extension WidgetDay {
+    static func url(_ date: Date) -> URL {
+        let value = ScheduleDate.format(date, calendar: ScheduleDate.calendar(in: .current))
+        return URL(string: "crid-next-mac://today?date=\(value)")!
     }
 }
 
-struct WidgetEventBadge: View {
-    @Environment(\.widgetRenderingMode) private var mode
-    let exam: Bool
-    var compact = false
-
-    private var label: LocalizedStringKey { exam ? "Exam" : "Make-up" }
-    private var shortLabel: LocalizedStringKey { exam ? "EX" : "↪" }
-
-    var body: some View {
-        let ink = exam ? Color(red: 0.28, green: 0.15, blue: 0) : Color(red: 0, green: 0.22, blue: 0.18)
-        let fill = exam ? Color(red: 1, green: 0.88, blue: 0.64) : Color(red: 0.73, green: 0.93, blue: 0.87)
-        Text(compact ? shortLabel : label)
-            .font(.system(size: compact ? 8 : 10, weight: .bold))
-            .fixedSize()
-            .padding(.horizontal, compact ? 2 : 4)
-            .padding(.vertical, 1)
-            .foregroundStyle(mode == .fullColor ? ink : Color.primary)
-            .background {
-                if mode == .fullColor {
-                    Capsule().fill(fill)
-                } else {
-                    Capsule().strokeBorder(.primary, lineWidth: 1)
-                }
-            }
-            .accessibilityLabel(Text(label))
-            .widgetAccentable()
+extension WidgetClass {
+    private var spokenDetails: String {
+        [name, timeRange, location].filter { !$0.isEmpty }.joined(separator: ", ")
     }
-}
 
-struct WidgetExamDots: View {
-    @Environment(\.widgetRenderingMode) private var mode
+    func tone(dark: Bool, active: Bool) -> CourseTone {
+        CourseTone(color: color, index: id.courseIndex, exam: isExam, dark: dark, active: active)
+    }
 
-    var body: some View {
-        let ink = mode == .fullColor ? Color(red: 0.71, green: 0.41, blue: 0) : .primary
-        Canvas { context, size in
-            var pattern = Path()
-            for row in 0..<Int(ceil(size.height / 9)) {
-                for column in 0..<Int(ceil(size.width / 11)) {
-                    let x = CGFloat(column * 11) + (row.isMultiple(of: 2) ? 2 : 7.5)
-                    let y = CGFloat(row * 9) + 3
-                    pattern.addEllipse(in: CGRect(x: x, y: y, width: 2.2, height: 2.2))
-                }
-            }
-            context.fill(pattern, with: .color(ink.opacity(0.26)))
+    func spoken(at now: Date) -> Text { spoken(active: isInClass(at: now)) }
+
+    func spoken(active: Bool) -> Text {
+        if isExam {
+            return active ? Text("Exam in progress, \(spokenDetails)") : Text("Exam, \(spokenDetails)")
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        if active { return Text("In Class, \(spokenDetails)") }
+        if isMakeup { return Text("Make-up, \(spokenDetails)") }
+        return Text(verbatim: spokenDetails)
     }
 }
 
-struct WidgetCourseCard<Details: View>: View {
-    @Environment(\.widgetRenderingMode) private var mode
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityShowBorders) private var showBorders
+extension Color {
+    init(widgetRGB rgb: UInt32) {
+        self.init(.sRGB, red: Double(rgb >> 16 & 255) / 255, green: Double(rgb >> 8 & 255) / 255,
+                  blue: Double(rgb & 255) / 255)
+    }
+}
 
+struct WidgetEventSymbol: View {
     let lesson: WidgetClass
-    var isInClass = false
-    var inset: CGFloat = 5
-    var verticalInset: CGFloat = 2
-    var compactBadge = false
-    @ViewBuilder let details: () -> Details
 
     var body: some View {
-        let tint = mode == .fullColor ? lesson.swatch : Color.primary
-        let shape = RoundedRectangle(cornerRadius: inset + 2, style: .continuous)
-        let needsBorder = showBorders || contrast == .increased
-        HStack(spacing: 3) {
-            if lesson.isExam || lesson.isMakeup {
-                WidgetEventBadge(exam: lesson.isExam, compact: compactBadge)
-            } else if mode == .fullColor || isInClass {
-                Capsule()
-                    .fill(tint)
-                    .frame(width: isInClass ? 4 : 2)
-                    .widgetAccentable()
-                    .accessibilityHidden(true)
-            }
-            details()
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        if lesson.isExam || lesson.isMakeup {
+            Image(systemName: lesson.isExam ? "pencil.and.list.clipboard" : "arrow.triangle.2.circlepath")
+                .imageScale(.small).accessibilityHidden(true)
         }
-        .padding(.horizontal, inset)
-        .padding(.vertical, verticalInset)
-        .background {
-            // In clear and tinted appearances the system supplies the glass behind the text.
-            if mode == .fullColor {
-                shape.fill(tint.opacity(isInClass ? 0.24 : 0.12))
-            }
-            if lesson.isExam { WidgetExamDots().clipShape(shape) }
-        }
-        .overlay {
-            if isInClass || needsBorder {
-                shape
-                    .strokeBorder(Color.primary.opacity(isInClass ? 1 : 0.62), lineWidth: isInClass ? (needsBorder ? 2.5 : 1.5) : 0.75)
-                    .widgetAccentable()
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel)
-        .privacySensitive()
-    }
-
-    private var accessibilityLabel: Text {
-        if !isInClass { return Text(verbatim: lesson.accessibilityLabel) }
-        return lesson.isExam ? Text("In Progress, \(lesson.accessibilityLabel)") : Text("In Class, \(lesson.accessibilityLabel)")
     }
 }
 
-private extension WidgetClass {
-    static let defaultSwatches: [Color] = [.blue, .teal, .indigo, .orange, .purple, .mint, .pink, .cyan]
+struct WidgetEvent<Content: View>: View {
+    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.showsWidgetContainerBackground) private var backed
+    let lesson: WidgetClass
+    let now: Date
+    let inset: CGFloat
+    @ViewBuilder let content: () -> Content
 
-    var accessibilityLabel: String {
-        let status = isExam ? String(localized: "Exam") : isMakeup ? String(localized: "Make-up") : ""
-        return [status, name, timeRange, location]
-            .filter { !$0.isEmpty }.joined(separator: ", ")
+    var body: some View {
+        let active = lesson.isInClass(at: now)
+        let full = mode == .fullColor && backed
+        let tone = lesson.tone(dark: scheme == .dark, active: active)
+        let fill = full ? Color(widgetRGB: tone.fill) : Color.primary.opacity(active ? 0.22 : 0.07)
+        content()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(.horizontal, inset)
+            .foregroundStyle(full ? Color(widgetRGB: tone.ink) : .primary)
+            .background(fill, in: .rect(cornerRadius: inset + 2, style: .continuous))
+            .widgetAccentable(active)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(lesson.spoken(at: now))
+            .privacySensitive()
     }
+}
 
-    var swatch: Color {
-        guard color != 0 else { return Self.defaultSwatches[id.courseIndex % Self.defaultSwatches.count] }
-        let argb = UInt32(bitPattern: color)
-        return Color(red: Double((argb >> 16) & 255) / 255, green: Double((argb >> 8) & 255) / 255,
-                     blue: Double(argb & 255) / 255)
+struct WidgetTime: View {
+    let lesson: WidgetClass
+
+    var body: some View {
+        Text(verbatim: lesson.timeRange).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
+    }
+}
+
+struct WidgetLiveState: View {
+    let lesson: WidgetClass
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().frame(width: 5, height: 5)
+            Text(lesson.isExam ? LocalizedStringKey("In Progress") : "In Class")
+                .font(.caption.weight(.semibold)).lineLimit(1)
+        }
+        .widgetAccentable()
     }
 }

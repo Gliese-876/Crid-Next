@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:padding="16dp" android:background="@drawable/widget_background"
+    android:backgroundTint="@color/widget_preview_background">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <TextView android:id="@+id/preview_date" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/preview_week_sample" android:textStyle="bold" android:textSize="22sp"
+            android:textColor="@color/widget_preview_accent" android:maxLines="1" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/platform_week" android:textSize="12sp" android:gravity="end" android:maxLines="1"
+            android:textColor="@color/widget_preview_ink" />
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="@string/preview_monday" android:textColor="@color/widget_preview_accent"
+        android:fontFamily="sans-serif-medium" android:textSize="13sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_vertical" android:layout_marginTop="6dp" android:paddingHorizontal="12dp"
+        android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_primary">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/preview_early_class"
+            android:textSize="12sp" android:textColor="@color/widget_preview_ink" android:maxLines="1" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/preview_math"
+            android:textStyle="bold" android:textSize="16sp" android:textColor="@color/widget_preview_ink"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_vertical" android:layout_marginTop="6dp" android:paddingHorizontal="12dp"
+        android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_tertiary">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/preview_next_class"
+            android:textSize="12sp" android:textColor="@color/widget_preview_ink" android:maxLines="1" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/preview_studio"
+            android:textStyle="bold" android:textSize="16sp" android:textColor="@color/widget_preview_ink"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:text="@string/preview_tuesday" android:textColor="@color/widget_preview_accent"
+        android:fontFamily="sans-serif-medium" android:textSize="13sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_vertical" android:layout_marginTop="6dp" android:paddingHorizontal="12dp"
+        android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_secondary">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/preview_afternoon_class"
+            android:textSize="12sp" android:textColor="@color/widget_preview_ink" android:maxLines="1" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/preview_seminar"
+            android:textStyle="bold" android:textSize="16sp" android:textColor="@color/widget_preview_ink"
+            android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+</LinearLayout>

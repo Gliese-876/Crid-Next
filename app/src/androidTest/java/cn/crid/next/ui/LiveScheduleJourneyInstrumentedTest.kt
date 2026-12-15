@@ -77,7 +77,7 @@ class LiveScheduleJourneyInstrumentedTest {
             tag("today_course_1").assert(hasStateDescription("Exam in progress"))
             tag("today_course_0").assert(inClass)
 
-            runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassEnabled = true)) } }
+            runBlocking { repository.update { it.copy(settings = it.settings.copy(theme = ThemeMode.DARK)) } }
             compose.onNodeWithTag("nav_week").performClick()
             tag("week_in_progress").assertContentDescriptionEquals("Exam in progress")
             compose.onNodeWithTag("week_next").performClick()

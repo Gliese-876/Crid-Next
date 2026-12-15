@@ -14,6 +14,8 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.util.SizeF
+import android.widget.TextView
 import android.os.LocaleList
 import android.provider.DocumentsContract
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,6 +24,11 @@ import androidx.compose.ui.graphics.toArgb
 import cn.crid.next.core.*
 import cn.crid.next.core.importer.TimetableParser
 import cn.crid.next.data.Defaults
+import cn.crid.next.platform.CourseWidgets
+import cn.crid.next.platform.PlatformText
+import cn.crid.next.platform.captureWidget
+import cn.crid.next.platform.inflateWidget
+import cn.crid.next.platform.widgetTexts
 import cn.crid.next.ui.cridColorScheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -32,6 +39,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.text.Normalizer
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Locale
 import kotlin.math.abs
 
@@ -79,6 +87,61 @@ class ExportInstrumentedTest {
             context.checkUriPermission(tree, Process.myPid(), Process.myUid(), flags))
     }
 
+    @Test fun activeWeekUsesTheSameRoomsInTheWidgetAndPrintLayoutAndKeepsSeatsPrivate() = runBlocking<Unit> {
+        val term = Semester("autumn", "2026 年秋季学期", "2026-11-09", "2027-03-14", 18, Defaults.periods)
+        val day = LocalDate.of(2026, 12, 15)
+        fun meeting(weekday: Int, from: Int, to: Int, room: String) =
+            Lesson((1..18).toList(), weekday, from, to, location = room, teacher = "陈老师")
+        fun subject(name: String, rgb: Int, vararg meetings: Lesson) =
+            Course(name = name, color = rgb or 0xFF000000.toInt(), lessons = meetings.toList())
+        val plan = Plan("sample", term.id, "秋季课表", listOf(
+            subject("微积分", 0x2367DB, meeting(1, 1, 2, "理科楼 A204"), meeting(3, 1, 2, "理科楼 A205")),
+            subject("中国古代文学", 0xB44C76, meeting(1, 5, 6, "文学院 302")),
+            subject("大学英语", 0x008578, meeting(2, 3, 4, "外语楼 210"), meeting(5, 1, 2, "外语楼 210")),
+            subject("数据结构", 0x6956C0, meeting(2, 5, 7, "教九 103"), meeting(4, 5, 6, "机房 201")),
+            subject("交互设计", 0x186BA9, meeting(2, 9, 11, "主楼 216"), meeting(3, 3, 5, "艺文楼 201")),
+            subject("体育", 0xC95443, meeting(3, 7, 8, "西操场")),
+            subject("环境科学概论", 0x337846, meeting(4, 3, 4, "理科楼 B203")),
+            subject("美术鉴赏", 0x615C96, meeting(5, 7, 9, "艺术楼 202")),
+            subject("设计史", 0xDB8220, meeting(6, 5, 6, "主楼 210")),
+            Course(name = "线性代数", isExam = true, lessons = listOf(Lesson(
+                date = "2026-12-18", weekday = 5, startTime = "13:30", endTime = "15:10",
+                location = "主楼 109", note = "座位号：907"))),
+        ))
+        val exporter = TimetableExporter(context)
+        val holidays = HolidayCalendar()
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) ThemeMode.DARK else ThemeMode.LIGHT
+            val settings = Settings(language = Language.ZH_CN, holidaysEnabled = false, theme = theme)
+            val state = AppState(listOf(term), listOf(plan), term.id, plan.id, settings)
+            val request = ExportRequest(term, plan, settings, holidays, ExportView.WEEK, day, day, ExportFormat.PNG)
+            val page = exporter.inspect(request).single()
+            assertEquals(1, page.examSymbols)
+            val content = page.cardTexts.joinToString()
+            assertFalse(content.contains("907"))
+            assertTrue(content.contains("216") && content.contains("109"))
+            for (format in ExportFormat.entries) {
+                val uri = exporter.export(request.copy(format = format), tree).single()
+                val name = "preview-${theme.name.lowercase()}.${format.name.lowercase()}"
+                assertTrue(copy(uri, name).length() > 0)
+            }
+            instrumentation.runOnMainSync {
+                val local = PlatformText.context(context, Language.ZH_CN)
+                for (size in listOf(SizeF(180f, 180f), SizeF(360f, 180f), SizeF(400f, 360f), SizeF(600f, 480f))) {
+                    val weekly = size.height > 200
+                    val views = CourseWidgets.layout(context, local, 970051, weekly, size, state, holidays, dark,
+                        day, LocalTime.of(19, 30))
+                    val view = inflateWidget(views, size)
+                    val summary = view.findViewById<TextView>(cn.crid.next.R.id.widget_current).text.toString()
+                    val cells = widgetTexts(view)
+                    assertTrue("The live room stays visible at $size", (cells + summary).any { it.contains("216") })
+                    assertFalse((cells + summary).any { it.contains("907") })
+                    captureWidget(view, "${theme.name.lowercase()}-${size.width.toInt()}", "schedule-previews")
+                }
+            }
+        }
+    }
+
     @Test fun overlappingExamAndClassKeepTheirOwnLabelsAndRoomsInSharedExports() = runBlocking<Unit> {
         val exporter = TimetableExporter(context)
         val day = LocalDate.parse("2026-09-23")
@@ -97,7 +160,8 @@ class ExportInstrumentedTest {
                 val text = comparableText(page.cardTexts.joinToString(" "))
                 assertEquals(2, page.courseRecords.size)
                 assertEquals(2, Regex("Topology").findAll(text).count())
-                assertEquals(1, Regex(label).findAll(text).count())
+                assertEquals(1, page.examSymbols)
+                assertFalse(text.contains(label))
                 assertTrue(text.contains("A101") && text.contains("B202"))
                 assertFalse(text.contains("999"))
                 assertTrue(page.cardBounds.all { it.bottom - it.top + .01f >= it.contentHeight })

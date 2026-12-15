@@ -6,9 +6,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.assertRangeInfoEquals
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
@@ -31,55 +28,24 @@ import org.junit.Test
 class AppearanceSettingsInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun switchingBetweenNamedThemesPreservesColorModeAndGlassAppearanceAcrossRecreation() {
+    @Test fun systemLightAndDarkSurviveRecreationWithoutReschedulingAlerts() {
         val repository = AppRepository.get(compose.activity)
         val saved = repository.state.value.settings
         try {
             runBlocking {
-                repository.update { it.copy(settings = saved.copy(language = Language.EN, theme = ThemeMode.LIGHT,
-                    liquidGlassEnabled = false, liquidGlassTinted = false, liquidGlassTintPercent = 50,
-                    hapticFeedbackEnabled = false)) }
+                repository.update { it.copy(settings = saved.copy(language = Language.EN, theme = ThemeMode.LIGHT)) }
             }
             compose.onNodeWithTag("nav_settings").performClick()
-            fun glass() = compose.onNodeWithText("Liquid Glass")
-            fun material() = compose.onNodeWithText("Material Design Expressive")
-            material().assertIsSelected()
-            glass().assertIsNotSelected().performClick()
-            compose.waitUntil(5_000) {
-                repository.state.value.settings.let { it.liquidGlassEnabled && it.theme == ThemeMode.LIGHT }
-            }
-
-            compose.onNodeWithTag("nav_settings").assertIsSelected()
-            glass().assertIsSelected()
-            compose.onNodeWithText("Clear").assertIsSelected()
-            fun intensity() = compose.onNodeWithTag("glass_tint_intensity")
-            intensity().assertDoesNotExist()
-            compose.onNodeWithText("Tinted").performClick()
-            compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassTinted }
             val revision = repository.reminderRevision
-            intensity().performScrollTo().assertRangeInfoEquals(ProgressBarRangeInfo(50f, 1f..100f))
-                .performSemanticsAction(SemanticsActions.SetProgress) { it(78f) }
-            compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassTintPercent == 78 }
-            org.junit.Assert.assertEquals(revision, repository.reminderRevision)
-            compose.onNodeWithText("Dark").performScrollTo().performClick()
-            compose.waitUntil(5_000) {
-                repository.state.value.settings.let { it.liquidGlassEnabled && it.theme == ThemeMode.DARK }
+            compose.onNodeWithText("Light").assertIsSelected()
+            for ((label, theme) in listOf("Dark" to ThemeMode.DARK, "System" to ThemeMode.SYSTEM, "Light" to ThemeMode.LIGHT)) {
+                compose.onNodeWithText(label).assertIsNotSelected().performClick()
+                compose.waitUntil(5_000) { repository.state.value.settings.theme == theme }
+                compose.activityRule.scenario.recreate()
+                compose.onNodeWithTag("nav_settings").assertIsSelected()
+                compose.onNodeWithText(label).assertIsSelected()
+                org.junit.Assert.assertEquals(revision, repository.reminderRevision)
             }
-
-            material().performScrollTo().assertIsNotSelected().performClick()
-            compose.waitUntil(5_000) {
-                repository.state.value.settings.let { !it.liquidGlassEnabled && it.theme == ThemeMode.DARK }
-            }
-            compose.activityRule.scenario.recreate()
-            material().assertIsSelected()
-            compose.onNodeWithText("Tinted").assertDoesNotExist()
-            glass().performClick()
-            compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassEnabled }
-            compose.onNodeWithText("Tinted").assertIsSelected()
-            intensity().assertRangeInfoEquals(ProgressBarRangeInfo(78f, 1f..100f))
-            compose.onNodeWithText("Clear").performClick()
-            compose.waitUntil(5_000) { !repository.state.value.settings.liquidGlassTinted }
-            intensity().assertDoesNotExist()
         } finally {
             runBlocking { repository.update { it.copy(settings = saved) } }
         }
@@ -89,7 +55,7 @@ class AppearanceSettingsInstrumentedTest {
         val repository = AppRepository.get(compose.activity)
         val saved = repository.state.value.settings
         try {
-            runBlocking { repository.update { it.copy(settings = saved.copy(liquidGlassEnabled = false)) } }
+            runBlocking { repository.update { it.copy(settings = saved.copy(language = Language.EN, theme = ThemeMode.LIGHT)) } }
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_TAB)
             compose.onNodeWithTag("nav_today").performClick()
             compose.onNodeWithTag("action_add_course").performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
@@ -101,8 +67,8 @@ class AppearanceSettingsInstrumentedTest {
             }
             compose.onNodeWithTag("nav_settings").assertIsSelected()
             assertNoOffscreenFocus("settings")
-            compose.onNodeWithTag("theme_liquid_glass").performClick()
-            compose.waitUntil(5_000) { repository.state.value.settings.liquidGlassEnabled }
+            compose.onNodeWithText("Dark").performClick()
+            compose.waitUntil(5_000) { repository.state.value.settings.theme == ThemeMode.DARK }
             compose.onNodeWithTag("nav_settings").assertIsSelected()
             assertNoOffscreenFocus("settings")
             compose.onNodeWithTag("nav_today").performSemanticsAction(SemanticsActions.RequestFocus)

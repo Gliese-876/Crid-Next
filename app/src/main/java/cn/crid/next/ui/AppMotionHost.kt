@@ -20,7 +20,7 @@ import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.preferredFrameRate
 
-/** Compose scales its animations automatically. Direct manipulation, shaders
+/** Compose scales its animations automatically. Direct manipulation
  * and predictive back previews also need the current system preference. */
 internal val LocalMotionEnabled = staticCompositionLocalOf { true }
 

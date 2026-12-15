@@ -125,17 +125,22 @@ struct ScheduledLesson: Equatable, Sendable {
     let courseIndex: Int
     let lessonIndex: Int
     let color: Int32
-    let lesson: Lesson
+    var lesson: Lesson
     let date: Date
     let start: Date
-    let end: Date
+    var end: Date
     let startMinute: Int
-    let endMinute: Int
+    var endMinute: Int
     var status: TeachingDayStatus = .regular
     var isExam = false
+    var isOtherWeek = false
+    var teachingIntervals: [DateInterval] = []
+
+    var isActual: Bool { !isOtherWeek && status.holiday == nil }
 
     func isInProgress(at instant: Date) -> Bool {
-        status.holiday == nil && start <= instant && instant < end
+        guard isActual, start <= instant, instant < end else { return false }
+        return teachingIntervals.isEmpty || teachingIntervals.contains { $0.start <= instant && instant < $0.end }
     }
 }
 
@@ -261,7 +266,7 @@ final class ScheduleEngine: Sendable {
         schedule(on: date, includingCancelled: includingCancelled).lessons
     }
 
-    func schedule(on date: Date, includingCancelled: Bool = false) -> ScheduleDay {
+    func schedule(on date: Date, includingCancelled: Bool = false, includingOtherWeeks: Bool = false) -> ScheduleDay {
         let day = calendar.startOfDay(for: date)
         let status = status(forDay: day)
         let week = weekNumber(forDay: day)
@@ -285,14 +290,15 @@ final class ScheduleEngine: Sendable {
             return value
         }
         var lessons: [ScheduledLesson] = []
-        func append(_ record: Record, status: TeachingDayStatus) {
+        func append(_ record: Record, status: TeachingDayStatus, otherWeek: Bool = false) {
             guard let start = time(record.startMinute), let end = time(record.endMinute),
                   start < end else { return }
             let course = courses[record.courseIndex]
             lessons.append(ScheduledLesson(courseName: course.name, courseIndex: record.courseIndex,
                                            lessonIndex: record.lessonIndex, color: course.color, lesson: course.lessons[record.lessonIndex],
                                            date: day, start: start, end: end, startMinute: record.startMinute,
-                                           endMinute: record.endMinute, status: status, isExam: record.isExam))
+                                           endMinute: record.endMinute, status: status, isExam: record.isExam,
+                                           isOtherWeek: otherWeek))
         }
         // Merge the two sorted sources directly into the display list. Fixed exams
         // keep their original date and remain active during a class cancellation.
@@ -302,9 +308,11 @@ final class ScheduleEngine: Sendable {
             index += 1
             if record.isExam || includeClasses { append(record, status: record.isExam ? .regular : fixedStatus) }
         }
-        for record in weekly where courses[record.courseIndex].lessons[record.lessonIndex].weeks.contains(teachingWeek) {
+        for record in weekly {
+            let actual = courses[record.courseIndex].lessons[record.lessonIndex].weeks.contains(teachingWeek)
+            guard actual || includingOtherWeeks else { continue }
             while index < dated.count && Record.precedes(dated[index], record) { appendDated() }
-            append(record, status: status)
+            append(record, status: status, otherWeek: !actual)
         }
         while index < dated.count { appendDated() }
         return ScheduleDay(date: day, week: week, status: status, lessons: lessons)

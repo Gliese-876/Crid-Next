@@ -89,11 +89,11 @@ internal fun CourseEditorDialog(
         LaunchedEffect(confirmDiscard, model.dirty) {
             if (confirmDiscard && !model.dirty) { confirmDiscard = false; motion.finish(close) }
         }
-        AppModalSurface(Modifier.padding(horizontal = 12.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(.94f)
+        Surface(Modifier.padding(horizontal = 12.dp).widthIn(max = 680.dp).fillMaxWidth().fillMaxHeight(.94f)
             .testTag("course_editor"), shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Reading)) {
             Column {
-                Column(Modifier.fillMaxWidth().examPattern(draft.isExam).padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val title = when {
                         draft.isExam -> text.t("编辑考试", "Edit exam", "編輯考試")
                         frozenTarget.expectedCourses.isEmpty() -> text.t("添加课程", "Add course")
@@ -322,11 +322,11 @@ private fun EditorLessonCard(
                 AppGlyph(if (expanded) "collapse" else "expand", LocalContentColor.current, alignByVisualCenter(Modifier.size(24.dp)))
             }
             if (expanded) {
-                if (!exam) GlassSegmentedControl(
-                    listOf(GlassSegment("weekly", text.t("每周课", "Weekly"), tag = "editor_mode_weekly_$index"),
-                        GlassSegment("date", text.t("具体日期", "Specific date"), tag = "editor_mode_date_$index"),
-                        GlassSegment("pending", text.t("待排课", "Unscheduled"), tag = "editor_mode_pending_$index")),
-                    mode, ::setMode, AppSurfaceRole.Raised, enabled,
+                if (!exam) ChoiceGroup(
+                    listOf(Choice("weekly", text.t("每周课", "Weekly"), tag = "editor_mode_weekly_$index"),
+                        Choice("date", text.t("具体日期", "Specific date"), tag = "editor_mode_date_$index"),
+                        Choice("pending", text.t("待排课", "Unscheduled"), tag = "editor_mode_pending_$index")),
+                    mode, ::setMode, enabled,
                 )
                 if (mode == "weekly") {
                     Text(text.t("星期", "Day of week"), style = MaterialTheme.typography.labelLarge)
@@ -349,7 +349,7 @@ private fun EditorLessonCard(
                         weeks.forEach { week ->
                             FilterChip(week in lesson.weeks, hapticClick { onChange { old -> old.copy(weeks =
                                 if (week in old.weeks) old.weeks.filterNot { it == week } else (old.weeks + week).distinct().sorted()) } },
-                                label = { VisualCenterText(week.toString(), modifier = Modifier.centerVisualText()) }, enabled = enabled,
+                                label = { VisualCenterText(week.toString(), modifier = Modifier.centerVisualText(), centerInk = true) }, enabled = enabled,
                                 modifier = Modifier.testTag("editor_week_${index}_$week").semantics { contentDescription = text.t("第 $week 周", "Week $week") })
                         }
                     }

@@ -3,13 +3,12 @@ package cn.crid.next.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -17,17 +16,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +38,7 @@ internal fun AboutSettingsEntry(text: UiText, modifier: Modifier = Modifier, onC
         contentColor = MaterialTheme.colorScheme.appOnSurface(AppSurfaceRole.Raised)) {
         Row(Modifier.padding(20.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(alignByVisualCenter(Modifier.size(48.dp)).background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+            Box(alignByVisualCenter(Modifier.size(48.dp)).background(MaterialTheme.colorScheme.primaryContainer, appCardShape()), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_launcher_monochrome), contentDescription = null, tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(54.dp).testTag("about_entry_icon"))
             }
@@ -68,6 +62,8 @@ internal fun AboutDialog(text: UiText, origin: ModalOrigin? = null, onDismiss: (
 @Composable
 internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
     MatchDialogSystemBars()
+    var showCat by rememberSaveable { mutableStateOf(false) }
+    if (showCat) SleepingCatDialog(text) { showCat = false }
     val context = LocalContext.current
     val version = remember(context) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
@@ -84,15 +80,14 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
     Surface(Modifier.fillMaxSize().testTag("about_screen"), color = MaterialTheme.colorScheme.surface) {
         AboutReadingPage(text.t("关于", "About", "關於"), text, onBack, "about_back") {
             LazyColumn(
-                state = pageListState(),
                 modifier = Modifier.widthIn(max = 760.dp).fillMaxSize().testTag("about_content"),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = LocalFloatingToolbarPadding.current, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        AboutIllustration()
+                        AboutIllustration { showCat = true }
                         Text("Crid Next", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
                             letterSpacing = (-.4).sp, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
                         Text(text.t("把每一周，安排得刚刚好", "A little clarity for every week", "把每一週，安排得剛剛好"),
@@ -196,7 +191,7 @@ private fun AboutDivider() {
 
 @Composable
 private fun AboutReadingPage(title: String, text: UiText, onBack: () -> Unit, tag: String, content: @Composable () -> Unit) {
-    PageChrome(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), underlap = true,
+    PageChrome(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         header = {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AboutHeader(title, text, onBack, tag) }
         }) {
@@ -208,41 +203,24 @@ private fun AboutReadingPage(title: String, text: UiText, onBack: () -> Unit, ta
 private fun AboutHeader(title: String, text: UiText, onBack: () -> Unit, tag: String) {
     Row(Modifier.widthIn(max = 808.dp).fillMaxWidth().padding(start = 10.dp, end = 24.dp, top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PageToolbarActions {
-            Box(alignByVisualCenter()) {
+        Box(alignByVisualCenter()) {
                 GlyphAction("back", text.t("返回", "Back", "返回"), onBack, modifier = Modifier.testTag(tag), toolbar = true)
-            }
         }
         VisualCenterText(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = alignByVisualCenter(Modifier.weight(1f)).semantics { heading() })
     }
 }
 
 @Composable
-private fun AboutIllustration() {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.fillMaxWidth().height(156.dp), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.matchParentSize()) {
-            val unitScale = minOf(size.width / 320f, size.height / 180f)
-            withTransform({
-                translate((size.width - 320f * unitScale) / 2f, (size.height - 180f * unitScale) / 2f)
-                scale(unitScale, unitScale, Offset.Zero)
-            }) {
-                // Small, quiet paper shapes frame the app icon without competing with it.
-                drawRoundRect(colors.tertiaryContainer.copy(alpha = .45f), Offset(43f, 67f), Size(57f, 83f), CornerRadius(12f))
-                drawLine(colors.onTertiaryContainer.copy(alpha = .18f), Offset(60f, 85f), Offset(60f, 132f), 3f, StrokeCap.Round)
-                drawLine(colors.onTertiaryContainer.copy(alpha = .18f), Offset(71f, 85f), Offset(71f, 120f), 3f, StrokeCap.Round)
-                drawRoundRect(colors.surfaceContainerHigh, Offset(215f, 35f), Size(63f, 85f), CornerRadius(10f))
-                drawRoundRect(colors.secondaryContainer.copy(alpha = .65f), Offset(215f, 35f), Size(63f, 23f), CornerRadius(10f))
-                for (row in 0..2) for (column in 0..2) {
-                    drawRoundRect(colors.outlineVariant.copy(alpha = .35f), Offset(225f + column * 15f, 68f + row * 14f), Size(9f, 8f), CornerRadius(2f))
-                }
-            }
-        }
-        Surface(Modifier.size(128.dp), shape = RoundedCornerShape(32.dp), color = colors.surfaceContainerLow) {
-            Box(contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null,
-                    modifier = Modifier.requiredSize(156.dp).testTag("about_app_icon"))
-            }
+private fun AboutIllustration(open: () -> Unit) {
+    val taps = remember { CatTaps() }
+    Box(Modifier.fillMaxWidth().padding(vertical = 22.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(112.dp).clip(CircleShape)
+            .background(androidx.compose.ui.res.colorResource(R.color.launcher_background))
+            .testTag("about_cat_trigger").semantics { contentDescription = "Crid Next" }
+            .clickable { if (taps.tap()) open() },
+            contentAlignment = Alignment.Center) {
+            Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null,
+                modifier = Modifier.requiredSize(168.dp).testTag("about_app_icon"))
         }
     }
 }
@@ -281,35 +259,7 @@ private fun AboutGlyph(glyph: String, tint: Color, modifier: Modifier) {
         Icon(painterResource(brandIcon), contentDescription = null, tint = tint, modifier = modifier)
         return
     }
-    Canvas(modifier) {
-        val s = size.width / 24f
-        fun p(x: Float, y: Float) = Offset(x * s, y * s)
-        val stroke = Stroke(1.7f * s)
-        fun line(x: Float, y: Float, ex: Float, ey: Float) = drawLine(tint, p(x, y), p(ex, ey), 1.7f * s, androidx.compose.ui.graphics.StrokeCap.Round)
-        when (glyph) {
-            "author" -> {
-                drawCircle(tint, 4 * s, p(12f, 7f), style = stroke)
-                drawArc(tint, 180f, 180f, false, p(4f, 13f), Size(16 * s, 14 * s), style = stroke)
-            }
-            "origin" -> {
-                drawCircle(tint, 3.5f * s, p(7f, 12f), style = stroke)
-                drawCircle(tint, 3.5f * s, p(18f, 5f), style = stroke)
-                drawCircle(tint, 3.5f * s, p(18f, 19f), style = stroke)
-                line(10f, 10f, 15f, 7f); line(10f, 14f, 15f, 17f)
-            }
-            "code" -> {
-                line(7f, 6f, 2f, 12f); line(2f, 12f, 7f, 18f)
-                line(17f, 6f, 22f, 12f); line(22f, 12f, 17f, 18f)
-                line(14f, 3f, 10f, 21f)
-            }
-            else -> {
-                line(12f, 2f, 12f, 8f); line(12f, 16f, 12f, 22f)
-                line(2f, 12f, 8f, 12f); line(16f, 12f, 22f, 12f)
-                line(5f, 5f, 8f, 8f); line(16f, 16f, 19f, 19f)
-                line(5f, 19f, 8f, 16f); line(16f, 8f, 19f, 5f)
-            }
-        }
-    }
+    AppGlyph(glyph, tint, modifier)
 }
 
 @Composable
@@ -323,13 +273,13 @@ private fun AboutDocumentDialog(filename: String, title: String, text: UiText, o
         MatchDialogSystemBars()
         Surface(Modifier.fillMaxSize().testTag("about_document"), color = MaterialTheme.colorScheme.surface) {
             AboutReadingPage(title, text, motion.dismiss, "about_document_back") {
-                LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize().testTag("about_document_content"), state = pageListState(),
+                LazyColumn(Modifier.widthIn(max = 760.dp).fillMaxSize().testTag("about_document_content"),
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp,
-                        top = 24.dp + LocalFloatingToolbarPadding.current, bottom = 24.dp),
+                        top = 24.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     if (filename == "MIT.txt") item {
                         Surface(modifier = Modifier.fillMaxWidth().testTag("about_license_scope_card"),
-                            shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = appCardShape(), color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
                             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

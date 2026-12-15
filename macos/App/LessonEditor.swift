@@ -3,6 +3,7 @@ import SwiftUI
 struct LessonEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: Lesson
+    @State private var seat: String
     @State private var mode: MeetingMode
     @State private var timing: MeetingTiming
     @State private var weeks: String
@@ -12,16 +13,20 @@ struct LessonEditor: View {
     @State private var start: String
     @State private var end: String
     @State private var issue: String?
+    @State private var pickWeeks = false
+    @State private var confirmRemove = false
+    @State private var fromWeek = 1
+    @State private var throughWeek: Int
     let original: Lesson?
     let term: ScheduleTerm
     let isExam: Bool
-    let save: (Lesson) -> Void
-    let remove: () -> Void
+    let save: (Lesson) throws -> Void
+    let remove: () throws -> Void
     private let calendar = Calendar(identifier: .gregorian)
     private let termWeeks: Int
 
     init(lesson: Lesson?, term: ScheduleTerm, isExam: Bool = false,
-         save: @escaping (Lesson) -> Void, remove: @escaping () -> Void) {
+         save: @escaping (Lesson) throws -> Void, remove: @escaping () throws -> Void) {
         let calendar = ScheduleDate.calendar(in: .current, weekStartsSunday: term.weekStartsSunday)
         let now = Date()
         let firstDay = ScheduleDate.parse(term.startDate, calendar: calendar) ?? now
@@ -35,7 +40,11 @@ struct LessonEditor: View {
         self.save = save
         self.remove = remove
         self.termWeeks = count
-        self._draft = State(initialValue: lesson ?? Lesson())
+        _throughWeek = State(initialValue: count)
+        var editable = lesson ?? Lesson()
+        self._seat = State(initialValue: isExam ? editable.examSeat : "")
+        if isExam { editable.note = editable.examNotes }
+        self._draft = State(initialValue: editable)
         self._mode = State(initialValue: isExam || lesson?.date != nil ? .specific : lesson?.unscheduled == true ? .pending : .weekly)
         self._timing = State(initialValue: isExam ? .clock : MeetingTiming(lesson))
         self._weeks = State(initialValue: WeekNumbers.format(lesson?.weeks ?? Array(1...count)))
@@ -69,6 +78,8 @@ struct LessonEditor: View {
                         TextField("e.g. 1–4, 7, 9", text: $weeks)
                             .labelsHidden()
                             .accessibilityLabel("Weeks")
+                        Button("Choose Weeks…") { pickWeeks = true }
+                            .popover(isPresented: $pickWeeks) { weekSelection }
                         Menu {
                             Button("All Weeks") { selectWeeks(by: nil) }
                             Button("Odd Weeks") { selectWeeks(by: 1) }
@@ -106,37 +117,86 @@ struct LessonEditor: View {
                         }
                     }
                     if timing != .periods {
-                        TextField("Start Time", text: $start, prompt: Text(verbatim: "08:00"))
-                            .monospacedDigit()
-                        TextField("End Time", text: $end, prompt: Text(verbatim: "09:40"))
-                            .monospacedDigit()
+                        TeachingTimePicker(title: "Start Time", text: $start)
+                        TeachingTimePicker(title: "End Time", text: $end)
                     }
                 }
             }
             Section("Details") {
                 TextField(isExam ? "Exam Room" : "Location", text: $draft.location)
                 if !isExam || !draft.teacher.isEmpty { TextField("Teacher", text: $draft.teacher) }
+                if isExam { TextField("Seat Number", text: $seat) }
                 TextField("Note", text: $draft.note, axis: .vertical).lineLimit(2...4)
             }
             if original != nil {
                 Button(isExam ? "Remove Exam" : "Remove Meeting", systemImage: "trash", role: .destructive) {
-                    remove()
-                    dismiss()
+                    confirmRemove = true
                 }
             }
         }
         .formStyle(.grouped)
+        .confirmationDialog("Remove this meeting?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                do { try remove(); dismiss() } catch { issue = error.localizedDescription }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removing the last meeting also removes the course when saved.")
+        }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             EditorFooter(issue: issue, actionTitle: "Done") {
                 dismiss()
             } commit: {
                 do {
-                    save(try makeLesson())
+                    try save(makeLesson())
                     dismiss()
                 } catch { issue = error.localizedDescription }
             }
         }
-        .frame(width: 515, height: 546)
+        .frame(width: 530, height: 536)
+    }
+
+    private var weekSelection: some View {
+        let selection = Set((try? WeekNumbers.parse(weeks)) ?? [])
+        let range = min(fromWeek, throughWeek)...max(fromWeek, throughWeek)
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Teaching Weeks").font(.headline)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 6) {
+                    ForEach(1...termWeeks, id: \.self) { week in
+                        Toggle(isOn: Binding(get: { selection.contains(week) }, set: { include in
+                            var updated = selection
+                            if include { updated.insert(week) } else { updated.remove(week) }
+                            weeks = WeekNumbers.format(Array(updated))
+                        })) {
+                            CenteredGlyphs(String(week), size: 12, weight: .medium).frame(maxWidth: .infinity)
+                        }
+                        .toggleStyle(.button)
+                        .accessibilityLabel("Week \(week)")
+                    }
+                }
+            }
+            .frame(height: min(220, CGFloat((termWeeks + 6) / 7) * 32))
+            HStack {
+                Picker("From", selection: $fromWeek) {
+                    ForEach(1...termWeeks, id: \.self) { week in Text("\(week)").tag(week) }
+                }
+                Picker("Through", selection: $throughWeek) {
+                    ForEach(1...termWeeks, id: \.self) { week in Text("\(week)").tag(week) }
+                }
+            }
+            HStack {
+                Button("Select Range") { weeks = WeekNumbers.format(Array(selection.union(range))) }
+                Button("Clear Range") { weeks = WeekNumbers.format(Array(selection.subtracting(range))) }
+                Menu("Week Patterns") {
+                    Button("Odd Weeks") { weeks = WeekNumbers.format(range.filter { !$0.isMultiple(of: 2) }) }
+                    Button("Even Weeks") { weeks = WeekNumbers.format(range.filter { $0.isMultiple(of: 2) }) }
+                }
+                Spacer()
+                Button("Done") { pickWeeks = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(16).frame(width: 414)
     }
 
     private var periodChoices: [Int] {
@@ -149,6 +209,10 @@ struct LessonEditor: View {
 
     private func makeLesson() throws -> Lesson {
         var meeting = draft
+        if isExam {
+            let number = seat.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !number.isEmpty { meeting.note = "座位号：" + number + (draft.note.isEmpty ? "" : "\n" + draft.note) }
+        }
         meeting.unscheduled = mode == .pending
         meeting.date = nil
         meeting.weeks = []

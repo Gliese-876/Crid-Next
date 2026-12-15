@@ -38,7 +38,7 @@ final class WindowJourney {
     }
 
     init() {
-        DispatchQueue.global().asyncAfter(deadline: .now() + 25) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + 40) {
             print("FAIL  Test window timeout")
             exit(1)
         }
@@ -75,12 +75,69 @@ final class WindowJourney {
               sheet.performKeyEquivalent(with: enter) else { throw Failure(reason: "No default action for the active sheet") }
     }
 
+    /// Send events to the test window only. The second probe is near the
+    /// trailing whitespace, well outside both the label and the chevron.
+    private func verifyDisclosure(in window: NSWindow) async throws {
+        func probe() -> DisclosureHitProbe.Target? {
+            window.contentView?.tree.compactMap { $0 as? DisclosureHitProbe.Target }.first { $0.bounds.width > 90 }
+        }
+        try await wait("Visible disclosure row") { probe() != nil }
+        try await Task.sleep(for: .milliseconds(300))
+        for fraction in [0.40, 0.89] {
+            guard let view = probe() else { throw Failure(reason: "Missing disclosure view") }
+            let before = view.expanded
+            let point = view.convert(NSPoint(x: view.bounds.width * fraction, y: view.bounds.midY), to: nil)
+            func click(_ kind: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                   windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1,
+                                   pressure: kind == .leftMouseDown ? 1 : 0)
+            }
+            guard let down = click(.leftMouseDown), let up = click(.leftMouseUp) else { throw Failure(reason: "Missing events") }
+            NSApp.postEvent(down, atStart: false)
+            NSApp.postEvent(up, atStart: false)
+            try await wait("A click at \(fraction) of the disclosure row must change its state") {
+                probe()?.expanded == !before
+            }
+            try await Task.sleep(for: .milliseconds(190))
+        }
+        print("PASS  Disclosure label and trailing whitespace in \(window.isSheet ? "editor" : "sidebar")")
+    }
+
     private func checkActionsMenu(in window: NSWindow) async throws {
         try await wait("The toolbar actions menu must remain visible and square") {
             guard let menu = window.toolbar?.visibleItems?.last(where: { $0.label == "Timetable Actions" }),
                   menu.isEnabled, let size = menu.view?.bounds.size else { return false }
             return size.height > 0 && abs(size.width - size.height) * window.backingScaleFactor < 1
         }
+    }
+
+    private func verifyInspectorLayout(in window: NSWindow) async throws {
+        func rect(_ view: NSView?) -> CGRect? {
+            guard let view, let source = view.window else { return nil }
+            return window.convertFromScreen(source.convertToScreen(view.convert(view.bounds, to: nil)))
+        }
+        func control(_ label: String) -> CGRect? {
+            rect(window.toolbar?.visibleItems?.first(where: { $0.label == label })?.view)
+        }
+        try await wait("Each toolbar must end inside its own column") {
+            guard let board = rect(self.board), let menu = control("Timetable Actions"),
+                  let inspector = control("Close Inspector") else { return false }
+            return board.maxX - menu.maxX >= 0 && board.maxX - menu.maxX < 24 &&
+                inspector.minX > board.maxX && window.frame.width - inspector.maxX < 24
+        }
+        let size = window.frame.size
+        let compact = NSSize(width: 920, height: 620)
+        window.setContentSize(compact)
+        try await wait("The inspector and all seven dates fit in a narrow window") {
+            guard let board = rect(self.board) else { return false }
+            return board.minX >= -1 && board.minX < 10 && board.width >= 500 && board.maxX < compact.width - 245
+        }
+        window.setFrame(CGRect(origin: window.frame.origin, size: size), display: true)
+        try await wait("Restore the sidebar when the three columns fit again") {
+            guard let board = rect(self.board), let menu = control("Timetable Actions") else { return false }
+            return board.minX >= 180 && menu.maxX <= board.maxX && board.maxX - menu.maxX < 24
+        }
+        print("PASS  Inspector toolbar placement and narrow-window recovery")
     }
 
     private static var browser: URL?
@@ -131,7 +188,7 @@ final class WindowJourney {
             link.click();
             """)
         try await wait("A WebKit download should produce a preview") { library.sheet?.id != "campus" || campus.issue != nil }
-        guard case .setup(let preview, _, true, _) = library.sheet,
+        guard case .setup(let preview, _, true, _, _) = library.sheet,
               preview.plan.courses.first?.name == "物理", library.active == nil, Self.browser == nil else {
             throw Failure(reason: campus.issue ?? "A campus download must not silently save or open a browser")
         }
@@ -174,6 +231,14 @@ final class WindowJourney {
         try await wait("Window did not open") { NSApp.windows.contains { $0.isVisible && $0.contentView != nil } }
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }),
               let root = window.contentView else { throw Failure(reason: "Missing timetable window") }
+        let previous = NSWorkspace.shared.frontmostApplication
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            if NSApp.isActive, previous?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+                previous?.activate()
+            }
+        }
         try await checkActionsMenu(in: window)
         try await checkCampus(library, in: window, exam: html)
         let exam = Data(html.utf8)
@@ -183,7 +248,7 @@ final class WindowJourney {
             library.importTimetable(from: url, examsOnly: name.hasSuffix("html"))
             try await wait("Preview \(name)") { window.attachedSheet?.isVisible == true }
             guard let sheet = window.attachedSheet else { throw Failure(reason: "Missing import preview") }
-            try accept(sheet)
+            try await wait("Import preview ready for \(name)") { (try? self.accept(sheet)) != nil }
             try await wait("Save \(name)") { window.attachedSheet == nil && library.active != nil }
         }
         let current = try Published.read()
@@ -199,6 +264,7 @@ final class WindowJourney {
         }
         try await wait("Timetable window not ready") { board != nil }
         try await checkActionsMenu(in: window)
+        try await verifyDisclosure(in: window)
         func isWeek(_ n: Int) -> Bool { library.engine?.weekNumber(on: library.viewingDate) == n }
         func sliding() -> Bool { root.tree.contains { $0.layer?.animation(forKey: "weekTravel") != nil } }
         func swipe(_ direction: CGFloat) throws {
@@ -229,10 +295,29 @@ final class WindowJourney {
             root.tree.compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == name }
         }
         try await wait("Today must restore both events") { isWeek(1) && !sliding() && tile("Exam · Physics") != nil }
+        guard let ordinary = tile("Physics"), let examTile = tile("Exam · Physics"),
+              abs(examTile.frame.minX - ordinary.frame.maxX - 5) <= 0.5 else {
+            throw Failure(reason: "The two lesson lanes must leave five points between adjacent cards")
+        }
         guard let button = tile("Physics"), button.toolTip?.contains("In Class") == true,
               tile("Exam · Physics")?.toolTip?.contains("Exam in Progress") == true,
               button.accessibilityPerformPress() else { throw Failure(reason: "Missing active course action") }
-        try await wait("The course button must present the editor") { window.attachedSheet != nil }
+        try await wait("The course button must select the correct meeting") {
+            library.inspected == 0 && library.selectedMeeting?.courseName == course.name
+        }
+        try await verifyInspectorLayout(in: window)
+        func editCommand() -> (NSMenu, Int)? {
+            guard let command = NSApp.mainMenu?.items.compactMap(\.submenu)
+                .first(where: { $0.title == "File" }) else { return nil }
+            command.delegate?.menuNeedsUpdate?(command)
+            command.update()
+            guard let index = command.items.firstIndex(where: { $0.title.hasPrefix("Edit Course") && $0.isEnabled }) else { return nil }
+            return (command, index)
+        }
+        try await wait("The selected course has an edit command") { editCommand() != nil }
+        guard let (command, edit) = editCommand() else { throw Failure(reason: "Edit command disappeared") }
+        command.performActionForItem(at: edit)
+        try await wait("The edit command must present the editor") { window.attachedSheet != nil }
         guard case .course(0) = library.sheet, let sheet = window.attachedSheet else {
             throw Failure(reason: "Wrong course editor")
         }
@@ -240,6 +325,7 @@ final class WindowJourney {
             sheet.contentView?.tree.compactMap { $0 as? NSTextField }.first { $0.stringValue == course.name }
         }
         try await wait("Name field did not load") { findName() != nil }
+        try await verifyDisclosure(in: sheet)
         guard let name = findName(), sheet.makeFirstResponder(name), let editor = name.currentEditor() as? NSTextView else {
             throw Failure(reason: "Unable to edit the chosen course")
         }
@@ -249,7 +335,24 @@ final class WindowJourney {
         sheet.makeFirstResponder(nil)
         try await wait("Name edit did not commit") { name.stringValue == edited.name }
         try accept(sheet)
-        try await wait("Saving did not refresh the board") { window.attachedSheet == nil && tile(edited.name) != nil }
+        try await wait("Saving did not finish the edit") {
+            window.attachedSheet == nil && library.active?.plan.courses.first?.name == edited.name
+        }
+        // With the inspector open the two simultaneous records can share a button.
+        // Check its actual accessible content, then widen the board and check each tile.
+        func grouped() -> Bool {
+            root.tree.compactMap { $0 as? CourseHitButton }.contains { button in
+                guard let choices = button.tile?.choices, choices.count == 2 else { return false }
+                return choices.contains { $0.courseName == edited.name } && choices.contains { $0.isExam }
+                    && button.toolTip?.contains(edited.name) == true
+            }
+        }
+        try await wait("The current column must expose the new course name") { tile(edited.name) != nil || grouped() }
+        if grouped() { print("PASS  The narrowed column exposes both edited meeting and exam") }
+        library.inspected = nil
+        try await wait("The expanded week did not refresh both course buttons") {
+            tile(edited.name) != nil && tile("Exam · Physics") != nil && tile("Physics") == nil
+        }
         let reopened = TimetableLibrary()
         guard reopened.active?.plan.courses.first == edited, reopened.active?.plan.courses.last?.isExam == true,
               try Published.read().timetable.plan.courses.first?.name == edited.name else {
@@ -264,4 +367,15 @@ final class WindowJourney {
 
 private extension NSView {
     var tree: [NSView] { [self] + subviews.flatMap(\.tree) }
+}
+
+struct DisclosureHitProbe: NSViewRepresentable {
+    final class Target: NSView {
+        var expanded = false
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    let expanded: Bool
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) { view.expanded = expanded }
 }

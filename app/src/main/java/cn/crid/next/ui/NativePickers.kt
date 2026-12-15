@@ -223,14 +223,14 @@ private fun NativeNumberWheel(value: Int, min: Int, max: Int, label: String, for
     onChange: (Int) -> Unit, modifier: Modifier = Modifier) {
     val color = MaterialTheme.colorScheme.onSurface.toArgb()
     val latestChange by rememberUpdatedState(onChange)
-    val tick by rememberUpdatedState(if (LocalLiquidGlassDark.current != null) rememberGlassSelectionTick() else null)
+    val tick by rememberUpdatedState(rememberSelectionTick())
     val labels = (min..max).map(format).toTypedArray()
     AndroidView(factory = { context ->
         NumberPicker(context).apply {
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             wrapSelectorWheel = false
             setOnValueChangedListener { _, _, selected ->
-                tick?.invoke()
+                tick()
                 latestChange(selected)
             }
         }
@@ -258,7 +258,7 @@ private fun <T> PickerDialog(title: String, text: UiText, onDismiss: () -> Unit,
         PickerLocale(text) {
             BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val sidePadding = if (minimumContentWidth > 0.dp) ((maxWidth - minimumContentWidth) / 2).coerceIn(0.dp, 12.dp) else 12.dp
-                AppModalSurface(Modifier.padding(horizontal = sidePadding).widthIn(max = 420.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
+                Surface(Modifier.padding(horizontal = sidePadding).widthIn(max = 420.dp).fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                         if (showTitle) Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.fillMaxWidth().padding(24.dp))

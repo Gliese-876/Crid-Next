@@ -123,11 +123,9 @@ class TodayAgendaInstrumentedTest {
         val density = compose.activity.resources.displayMetrics.density
         val scale = compose.activity.resources.configuration.fontScale.coerceAtLeast(1f)
         val spans = listOf(MinuteSpan(480, 525), MinuteSpan(720, 820), MinuteSpan(1080, 1260))
-        val sharedAxis = TimetableAxis(emptyList(), spans, (24f + 60f * scale) / 100f,
-            minimumLessonHeight = 16f + 60f * scale, heightSmoothing = 2f * scale,
-            minimumHeightStep = 1f / density)
-        assertEquals("Today and the timetable use the same smooth duration function",
-            spans.map { (sharedAxis.lessonHeight(it) * density).roundToInt() }, heights)
+        val fitted = todayAgendaHeights(spans, listOf(0, 0, 0), density, scale)
+        assertEquals("Today uses the agenda scale with compressed long sessions", fitted, heights)
+        assertTrue("The long session must not push another row off screen", heights.last() < density * 128 * scale)
         assertTrue("A normal two-period class remains within 1 dp of its previous height",
             abs(((24f + 60f * scale) * density).roundToInt() - heights[1]) <= density)
         val directory = File(compose.activity.getExternalFilesDir(null), "qa-v1.12/today").apply { mkdirs() }

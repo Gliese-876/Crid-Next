@@ -56,7 +56,7 @@ class TodayStatusInstrumentedTest {
             requireNotNull(index.value)
         }
         compose.runOnIdle {
-            state = state.copy(settings = state.settings.copy(liquidGlassEnabled = true, language = Language.EN))
+            state = state.copy(settings = state.settings.copy(theme = cn.crid.next.core.ThemeMode.DARK, language = Language.EN))
             holidays = holidays.copy(syncedAt = "12:00")
         }
         compose.runOnIdle {

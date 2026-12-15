@@ -57,7 +57,8 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
     val windowHeight = with(LocalDensity.current) {LocalWindowInfo.current.containerSize.height.toDp()}
     val draft:ExportDraftViewModel=viewModel()
     val scope = draft.viewModelScope
-    val exporter = remember(context) { TimetableExporter(context.applicationContext) }
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val exporter = remember(context, configuration.uiMode, configuration.locales) { TimetableExporter(context) }
     val semesterStart = LocalDate.parse(semester.startDate)
     val semesterEnd = LocalDate.parse(semester.endDate)
     draft.prepare(semester, state.settings.weekStartsSunday)
@@ -72,7 +73,9 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
     var selectedSemesterIds by draft.selectedSemesterIds
     var semesterPlanIds by draft.semesterPlanIds
     var scale by draft.scale
-    var estimated by remember { mutableStateOf<Int?>(null) }
+    var preview by remember { mutableStateOf<TimetableExporter.Preview?>(null) }
+    var showPreview by rememberSaveable { mutableStateOf(false) }
+    val estimated = preview?.count
     var estimatedRequests by remember { mutableStateOf<List<ExportRequest>>(emptyList()) }
     var estimating by remember { mutableStateOf(false) }
     var estimateError by remember { mutableStateOf<String?>(null) }
@@ -106,17 +109,17 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
     var picker by rememberSaveable { mutableStateOf<String?>(null) }
     val dayFormatter = remember(text.locale) { DateTimeFormatter.ofPattern(if (text.isEnglish) "MMM d, yyyy" else "yyyy年M月d日", text.locale) }
     val monthFormatter = remember(text.locale) { DateTimeFormatter.ofPattern(if (text.isEnglish) "MMMM yyyy" else "yyyy年M月", text.locale) }
-    LaunchedEffect(requests, kind) {
-        estimated = null
+    LaunchedEffect(requests, kind, exporter) {
+        preview = null
         estimatedRequests = emptyList()
         estimateError = null
-        if (kind == ExportKind.DATA) { estimated = 1; estimating = false; return@LaunchedEffect }
+        if (kind == ExportKind.DATA) { estimating = false; return@LaunchedEffect }
         if (requests.isEmpty()) { estimating = false; return@LaunchedEffect }
         estimating = true
         try {
-            estimated = withContext(Dispatchers.Default) {
+            preview = withContext(Dispatchers.Default) {
                 val estimateContext = currentCoroutineContext()
-                exporter.estimate(requests) { estimateContext.ensureActive() }
+                exporter.preview(requests) { estimateContext.ensureActive() }
             }
             estimatedRequests = requests
         } catch (cancel: CancellationException) {
@@ -189,11 +192,17 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
     }
 
     AnimatedAppDialog(onDismissRequest = close, origin = origin, dismissEnabled = !busy, properties = DialogProperties(usePlatformDefaultWidth = false)) { motion ->
-        AppModalSurface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface,
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = 720.dp).fillMaxWidth().heightIn(max = windowHeight * .92f)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     VisualCenterText(text.t("导出课表", "Export timetable"), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = alignByVisualCenter(Modifier.weight(1f)))
+                    if (kind != ExportKind.DATA) {
+                        TextButton(onClick = hapticClick { showPreview = true }, enabled = !busy && preview != null && requests == estimatedRequests,
+                            modifier = alignByVisualCenter(Modifier.testTag("open_export_preview"))) {
+                            VisualCenterText(text.t("预览", "Preview", "預覽"))
+                        }
+                    }
                     Box(alignByVisualCenter()) {
                         GlyphAction("close", text.t("关闭导出", "Close export"), motion.dismiss, enabled = !busy, toolbar = true)
                     }
@@ -254,6 +263,9 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
                             CircularProgressIndicator(alignByVisualCenter(Modifier.size(20.dp)), strokeWidth = 2.dp)
                             VisualCenterText(text.t("正在计算页数…", "Calculating pages…"),modifier=alignByVisualCenter(Modifier.weight(1f)))
                         }
+                        preview?.takeIf { estimatedRequests == requests }?.let { layout ->
+                            ExportThumbnail(layout, text, enabled = !busy, onOpen = { showPreview = true })
+                        }
                         estimated?.let { count ->
                             Text(if (kind == ExportKind.PNG) text.t("共 $count 张图片，每张包含${exportUnitLabel(view, text)}", "$count ${if (count == 1) "image" else "images"}, with one complete ${exportUnitLabel(view, text)} per image")
                             else text.t("共 $count 页 PDF，每页包含${exportUnitLabel(view, text)}", "$count PDF ${if (count == 1) "page" else "pages"}, with one complete ${exportUnitLabel(view, text)} per page"),
@@ -285,6 +297,11 @@ internal fun ExportDialog(state: AppState, calendar: HolidayCalendar, text: UiTe
                     }) { ActionLabel("folder", text.t("选择文件夹并保存", "Save to folder")) }
                 }
             }
+        }
+    }
+    if (showPreview && !busy) {
+        preview?.takeIf { estimatedRequests == requests }?.let { layout ->
+            ExportPreview(layout, text) { showPreview = false }
         }
     }
     when (picker) {
@@ -366,6 +383,6 @@ private fun ExportSemesterChoice(
 
 @Composable
 private fun <T> ExportChoices(items: List<T>, selected: T, enabled: Boolean, onSelect: (T) -> Unit, label: (T) -> String) {
-    GlassSegmentedControl(items.map { GlassSegment(it, label(it)) }, selected, onSelect,
-        host = AppSurfaceRole.Reading, enabled = enabled)
+    ChoiceGroup(items.map { Choice(it, label(it)) }, selected, onSelect,
+        enabled = enabled)
 }

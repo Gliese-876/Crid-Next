@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -107,9 +108,10 @@ internal fun HolidayUpdateControls(
     }
     if (settings.holidayCalendarFallback && authorized && calendar.calendarDates.isNotEmpty()) {
         var expanded by remember(calendar.calendarDates) { mutableStateOf(false) }
-        TextButton(modifier = Modifier.testTag("holiday_calendar_details"), onClick = hapticClick { expanded = !expanded }) {
+        TextButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("holiday_calendar_details"), onClick = hapticClick { expanded = !expanded }) {
             Text(if (expanded) text.t("收起日期", "Hide dates") else
-                text.t("查看日历补充的安排", "View dates from calendar", "查看日曆補充的安排"))
+                text.t("查看日历补充的安排", "View dates from calendar", "查看日曆補充的安排"), modifier = Modifier.weight(1f))
+            AppGlyph(if (expanded) "collapse" else "expand", MaterialTheme.colorScheme.primary)
         }
         if (expanded) {
             if (settings.makeupMode != MakeupMode.ON && calendar.calendarDates.any { it.teachingDate != null }) {

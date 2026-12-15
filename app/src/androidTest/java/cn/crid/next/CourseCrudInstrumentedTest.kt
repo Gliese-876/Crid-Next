@@ -97,8 +97,14 @@ class CourseCrudInstrumentedTest {
         manage("合成课课课未")
         compose.onNodeWithTag("edit_course").performScrollTo().performClick()
         replace("editor_credits", "4.5")
-        compose.onNodeWithTag("editor_cancel").performClick()
-        compose.onNodeWithTag("editor_discard_changes").performClick()
+        compose.onNodeWithTag("editor_credits").assertTextContains("4.5")
+        // The platform keyboard and the confirmation sheet have different
+        // animation clocks. Close the keyboard before targeting the two buttons.
+        Espresso.closeSoftKeyboard()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor_cancel").assertIsDisplayed().performClick()
+        compose.waitUntil(5_000) { compose.onNodeWithTag("editor_discard_changes").isDisplayed() }
+        compose.onNodeWithTag("editor_discard_changes").assertIsEnabled().performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("course_editor").fetchSemanticsNodes().isEmpty() }
         compose.onNodeWithTag("course_details").assertIsDisplayed()
         compose.onNode(hasText("合成课课课未") and hasAnyAncestor(hasTestTag("course_details"))).assertExists()

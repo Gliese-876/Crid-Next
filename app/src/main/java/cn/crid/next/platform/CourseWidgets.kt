@@ -4,8 +4,11 @@ import android.app.PendingIntent
 import android.app.UiModeManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Typeface
+import cn.crid.next.ui.OpticalAlignment
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -13,10 +16,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.BackgroundColorSpan
-import android.text.style.ForegroundColorSpan
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.Gravity
@@ -57,7 +56,6 @@ import cn.crid.next.core.Language
 import cn.crid.next.core.Occurrence
 import cn.crid.next.core.OccurrenceStatus
 import cn.crid.next.core.ScheduleEngine
-import cn.crid.next.core.Settings
 import cn.crid.next.core.ThemeMode
 import cn.crid.next.core.courseNameSpacing
 import cn.crid.next.core.courseTextSpacing
@@ -84,15 +82,19 @@ class WeekWidgetProvider : CourseWidgetProvider()
 
 open class CourseWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
         when (intent.action) {
             AppWidgetManager.ACTION_APPWIDGET_UPDATE,
             AppWidgetManager.ACTION_APPWIDGET_OPTIONS_CHANGED,
-            AppWidgetManager.ACTION_APPWIDGET_RESTORED ->
-                PlatformCoordinator.receive(this, context) { PlatformJobs.ensureScheduled(context.applicationContext) }
-            AppWidgetManager.ACTION_APPWIDGET_ENABLED,
-            AppWidgetManager.ACTION_APPWIDGET_DISABLED ->
+            AppWidgetManager.ACTION_APPWIDGET_RESTORED -> {
+                // Restoration can dispatch both onRestored and onUpdate. Keep the
+                // framework dispatch and all host-size measurements off the UI thread.
+                PlatformCoordinator.receiveWidgetUpdate(this, context) { super.onReceive(context, intent) }
+            }
+            AppWidgetManager.ACTION_APPWIDGET_ENABLED, AppWidgetManager.ACTION_APPWIDGET_DISABLED -> {
+                super.onReceive(context, intent)
                 PlatformCoordinator.receive(this, context) { PlatformCoordinator.refreshNow(context.applicationContext) }
+            }
+            else -> super.onReceive(context, intent)
         }
     }
 
@@ -146,26 +148,32 @@ object CourseWidgets {
     private val columnViewIds = intArrayOf(R.id.widget_column_first, R.id.widget_column_second)
 
     /** Resolve the host-independent light/dark choice once across all sizes in a refresh. */
-    internal class Palette(context: Context, settings: Settings, val dark: Boolean) {
-        private val glass = settings.liquidGlassEnabled
-        private val colors = appColorScheme(context, dark, glass)
+    internal class Palette(context: Context, val dark: Boolean) {
+        private val colors = appColorScheme(context, dark)
         private val highContrast =
             (Build.VERSION.SDK_INT >= 34 && (context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f) >= .5f) ||
             (Build.VERSION.SDK_INT >= 36 && context.getSystemService(AccessibilityManager::class.java)?.isHighContrastTextEnabled == true)
-        val activeOutline = if (highContrast) R.drawable.widget_course_active_high_contrast else R.drawable.widget_course_active
-        private val tint = if (settings.liquidGlassTinted) settings.liquidGlassTintPercent.coerceIn(1, 100) / 100f else 0f
-        private val translucent = glass && !highContrast && tint < 1f
-        val background = (if (glass) colors.surface else colors.surfaceContainerLow).toArgb()
+        val background = colors.surfaceContainerLow.toArgb()
         val foreground = colors.onSurface.toArgb()
         val secondary = if (highContrast) foreground else colors.onSurfaceVariant.toArgb()
         val accent = if (highContrast) foreground else colors.primary.toArgb()
-        val todayFill = colors.primaryContainer.toArgb()
-        val todayText = colors.onPrimaryContainer.toArgb()
-        // A launcher cannot sample the wallpaper through RemoteViews. Keep course fills opaque
-        // and let a small amount of wallpaper show through the outer panel only.
-        val panel = if (translucent) R.drawable.widget_glass_background else R.drawable.widget_background
-        val panelTint = ColorStateList.valueOf(if (translucent)
-            colors.surface.copy(alpha = .91f + .09f * tint).toArgb() else background)
+        val todayFill = colors.primary.toArgb()
+        val todayText = colors.onPrimary.toArgb()
+        private val swatches = mutableMapOf<Pair<Int, Int>, cn.crid.next.core.CourseSwatch>()
+
+        fun course(occurrence: Occurrence, live: Boolean): cn.crid.next.core.CourseSwatch {
+            val course = occurrence.course
+            val shade = course.color.takeIf { it != 0 } ?: CourseColors.colorFor(course.name)
+            val otherWeek = OccurrenceStatus.OUT_OF_WEEK in occurrence.statuses
+            val holiday = OccurrenceStatus.HOLIDAY in occurrence.statuses
+            val status = (if (live) 1 else 0) + (if (course.isExam) 2 else 0) +
+                (if (otherWeek) 4 else 0) + (if (holiday) 8 else 0)
+            return swatches.getOrPut(shade to status) {
+                CourseColors.swatch(shade, dark, otherWeek, holiday, background, live, course.isExam)
+            }
+        }
+        val panel = R.drawable.widget_background
+        val panelTint = ColorStateList.valueOf(background)
     }
 
     private fun minimumWeekHeight(fontScale: Float) = WEEK_MIN_HEIGHT_DP + (160 * (fontScale - 1f).coerceAtLeast(0f)).toInt()
@@ -217,6 +225,28 @@ object CourseWidgets {
         return canonical
     }
 
+    /** The picker receives only localized examples, never the user's timetable. */
+    internal fun publishPreviews(context: Context) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val manager = AppWidgetManager.getInstance(context)
+        val home = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+        val previews = mapOf(
+            TodayWidgetProvider::class.java.name to R.layout.widget_preview_today,
+            WeekWidgetProvider::class.java.name to R.layout.widget_preview_week,
+        )
+        val formatter = DateTimeFormatter.ofPattern("M/d", context.resources.configuration.locales[0])
+        val date = LocalDate.now()
+        val monday = ScheduleEngine.weekStart(date)
+        manager.getInstalledProvidersForPackage(context.packageName, android.os.Process.myUserHandle()).forEach { info ->
+            val resource = previews[info.provider.className] ?: return@forEach
+            if (info.generatedPreviewCategories and home != 0) return@forEach
+            val views = RemoteViews(context.packageName, resource)
+            views.setTextViewText(R.id.preview_date, if (resource == R.layout.widget_preview_today) date.format(formatter)
+                else "${monday.format(formatter)}–${monday.plusDays(6).format(formatter)}")
+            manager.setWidgetPreview(info.provider, home, views)
+        }
+    }
+
     internal fun activeIds(context: Context): IntArray {
         val manager = AppWidgetManager.getInstance(context)
         return manager.getAppWidgetIds(ComponentName(context, TodayWidgetProvider::class.java)) +
@@ -246,11 +276,11 @@ object CourseWidgets {
                 else -> when (state.settings.theme) {
                     ThemeMode.DARK -> true
                     ThemeMode.LIGHT -> false
-                    ThemeMode.SYSTEM, ThemeMode.LIQUID_GLASS -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                    ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
                 }
             }
             val sizes = responsiveSizes(manager.getAppWidgetOptions(id), weekly, context.resources.configuration.fontScale)
-            val palette = palettes.getOrPut(dark) { Palette(context, state.settings, dark) }
+            val palette = palettes.getOrPut(dark) { Palette(context, dark) }
             manager.updateAppWidget(id, RemoteViews(sizes.associateWith { size ->
                 layout(context, localized, id, weekly, size, state, calendar, dark,
                     now.toLocalDate(), now.toLocalTime(), schedule, palette)
@@ -319,7 +349,7 @@ object CourseWidgets {
     internal fun layout(context: Context, textContext: Context, id: Int, weekly: Boolean, size: SizeF,
         state: AppState, calendar: HolidayCalendar, dark: Boolean, today: LocalDate = LocalDate.now(),
         now: LocalTime = LocalTime.now(), schedule: WidgetSchedule = WidgetSchedule(state, calendar),
-        palette: Palette = Palette(context, state.settings, dark)): RemoteViews {
+        palette: Palette = Palette(context, dark)): RemoteViews {
         val root = RemoteViews(context.packageName, R.layout.widget_courses)
         val fontScale = context.resources.configuration.fontScale
         val square = squareToday(size, fontScale, weekly)
@@ -356,7 +386,7 @@ object CourseWidgets {
         val weekOverview = weekly && !paired && !undersized && contentSize.width >= 368f && contentSize.height >= 360f && fontScale < 1.5f
         val padding = 16
         root.setViewPadding(R.id.widget_root, dp(context, padding), dp(context, padding), dp(context, padding), dp(context, padding))
-        root.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (compact) 20f else 22f)
+        root.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (compact) 16f else 22f)
         val first = if (weekly) ScheduleEngine.weekStart(today, state.settings.weekStartsSunday) else today
         val dates = List(if (weekly) 7 else 1) { first.plusDays(it.toLong()) }
         val shortDate = DateTimeFormatter.ofPattern("M/d", locale)
@@ -405,23 +435,35 @@ object CourseWidgets {
         val focusedCourses = if (summary) agenda.focus(if (paired) 2 else 1) else emptyList()
         val focus = focusedCourses.firstOrNull()
         val active = agenda.primary
+        // Keep the week in calendar order, but put today's next room above the scrollable rows.
+        val upcoming = if (weekly && ready && active == null) agenda.focus(1).firstOrNull() else null
+        val fullBleed = summary && !paired && focus != null && fontScale <= 1.3f
         val subtitle = when {
             active != null -> textContext.progressLabel(active)
-            focus != null -> textContext.getString(R.string.platform_class_next)
+            focus != null || upcoming != null -> textContext.getString(R.string.platform_class_next)
             else -> defaultSubtitle
         }
-        val live = active?.takeUnless { compact }?.let { current ->
+        val headline = (active ?: upcoming)?.takeUnless { compact }?.let { current ->
             listOf("${current.start}–${current.end}", courseNameSpacing(current.course.name).take(120),
                 courseLocationSpacing(current.lesson.location).take(100)).filter { it.isNotBlank() }.joinToString(" · ")
         }
-        if (live != null) {
-            root.setTextViewText(R.id.widget_current, live)
+        if (headline != null) {
+            root.setTextViewText(R.id.widget_current, headline)
             root.setTextColor(R.id.widget_current, foreground)
             root.setViewVisibility(R.id.widget_current, View.VISIBLE)
         }
         root.setTextColor(R.id.widget_subtitle, if (active != null) palette.accent else secondary)
         root.setTextViewText(R.id.widget_subtitle, subtitle)
-        val headingHeight = alignWidgetHeading(context, root, bodyWidth, headingDate, if (compact) 20f else 22f, subtitle)
+        // A single next class owns the entire small widget. This leaves the full
+        // 16 dp host inset for its name and room even on a 140 dp home-screen slot.
+        if (fullBleed && focus != null) {
+            val tone = palette.course(focus, active != null)
+            root.setColorStateList(R.id.widget_root, "setBackgroundTintList", ColorStateList.valueOf(tone.fill))
+            for (label in listOf(R.id.widget_title, R.id.widget_subtitle, R.id.widget_footer)) {
+                root.setTextColor(label, tone.content)
+            }
+        }
+        val headingHeight = alignWidgetHeading(context, root, bodyWidth, headingDate, if (compact) 16f else 22f, subtitle)
         val emptyMessage = when {
             semester == null -> R.string.platform_no_semester
             plan == null -> R.string.platform_no_plan
@@ -434,7 +476,7 @@ object CourseWidgets {
             else -> null
         }
         root.setContentDescription(R.id.widget_heading, listOfNotNull(defaultSubtitle, dateLabel, planLabel,
-            subtitle.takeIf { it != defaultSubtitle }, live).filter(String::isNotBlank).joinToString(" · "))
+            subtitle.takeIf { it != defaultSubtitle }, headline).filter(String::isNotBlank).joinToString(" · "))
         if (emptyMessage != null) {
             root.setRemoteAdapter(R.id.widget_list, items.build())
             root.setViewVisibility(R.id.widget_list, View.GONE)
@@ -457,7 +499,7 @@ object CourseWidgets {
                     compactWidgetId = id.takeIf { fillBody })
                     else courseRow(context, textContext, focus, palette, agenda, contentSize,
                         essentialsOnly = contentSize.height < detailsMinimumHeight(fontScale),
-                        nested = fillBody, fillHeight = fillBody,
+                        nested = fillBody, fillHeight = fillBody, standalone = fullBleed,
                         maximumNameLines = 2.takeIf { square && fillBody && contentSize.height < detailsMinimumHeight(fontScale) })
                 if (fillBody) {
                     if (!paired) card.setOnClickPendingIntent(R.id.widget_course_body,
@@ -533,9 +575,14 @@ object CourseWidgets {
                     val count = courses.count { it.isActual }
                     val dayId = weekdayViewIds[index]
                     val day = RemoteViews(context.packageName, R.layout.widget_day_summary, dayId)
-                    day.setTextViewText(R.id.widget_day_weekday, date.format(weekday))
-                    day.setTextViewText(R.id.widget_day_number, date.dayOfMonth.toString())
-                    day.setTextViewText(R.id.widget_day_count, if (count == 0) textContext.getString(R.string.platform_widget_day_off) else count.toString())
+                    setCenteredDayLabel(day, context, R.id.widget_day_weekday, date.format(weekday), 12f)
+                    setCenteredDayLabel(day, context, R.id.widget_day_number, date.dayOfMonth.toString(), 17f, 2, true)
+                    val dayCount = when {
+                        count > 0 -> count.toString()
+                        courses.isNotEmpty() -> textContext.getString(R.string.platform_widget_day_off)
+                        else -> ""
+                    }
+                    setCenteredDayLabel(day, context, R.id.widget_day_count, dayCount, 12f, 3)
                     day.setTextViewText(R.id.widget_day_extra, if (courses.size > count) textContext.getString(R.string.platform_widget_day_entries, courses.size) else "")
                     day.setViewVisibility(R.id.widget_day_extra, if (courses.size > count) View.VISIBLE else View.GONE)
                     listOf(R.id.widget_day_weekday, R.id.widget_day_count, R.id.widget_day_extra).forEach {
@@ -578,6 +625,18 @@ object CourseWidgets {
             contentSize.height >= (if (paired) 220f else 180f) + 100f * (fontScale - 1f).coerceAtLeast(0f)
         root.setViewVisibility(R.id.widget_footer, if (ready && footerFits && !square) View.VISIBLE else View.GONE)
         return root
+    }
+
+    private fun setCenteredDayLabel(
+        views: RemoteViews, context: Context, id: Int, text: String, size: Float,
+        top: Int = 0, bold: Boolean = false,
+    ) {
+        val font = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, context.resources.displayMetrics)
+        // A centered TextView moves by half the difference of its edge insets.
+        val inset = (OpticalAlignment.shift(text, font, px) * 2f).roundToInt()
+        views.setTextViewText(id, text)
+        views.setViewPadding(id, inset.coerceAtLeast(0), dp(context, top), (-inset).coerceAtLeast(0), 0)
     }
 
     // Match the launcher's XML dimensions and RemoteViews layout sizes at fractional densities.
@@ -633,8 +692,8 @@ object CourseWidgets {
         // match the launcher. CJK fallback lines can be taller than a bare StaticLayout.
         val caption = inflater.inflate(resource, null).findViewById<TextView>(R.id.widget_empty_caption)
         caption.text = message
-        val wideArtHeight = minOf(dp(context, 128), bodyHeight * 3 / 4, bodyWidth * 2 / 5 * 2 / 3)
-        val wideArtWidth = wideArtHeight * 3 / 2
+        val wideArtHeight = minOf(dp(context, 128), bodyHeight * 3 / 4, bodyWidth / 5)
+        val wideArtWidth = wideArtHeight * 2
         val captionWidth = if (wide) (bodyWidth - wideArtWidth).coerceAtLeast(1) else bodyWidth
         val captionWidthSpec = View.MeasureSpec.makeMeasureSpec(captionWidth,
             if (wide) View.MeasureSpec.AT_MOST else View.MeasureSpec.EXACTLY)
@@ -642,7 +701,7 @@ object CourseWidgets {
         centerWidgetText(caption)
         measureWidgetView(caption, captionWidthSpec)
         val illustrationHeight = if (wide) wideArtHeight else
-            minOf(dp(context, 160), bodyWidth * 2 / 3, bodyHeight * 3 / 5, bodyHeight - caption.measuredHeight)
+            minOf(dp(context, 160), bodyWidth / 2, bodyHeight * 3 / 5, bodyHeight - caption.measuredHeight)
         // Text remains complete at large font sizes; decoration uses only the remaining space.
         if (fontScale > 1.3f || caption.measuredHeight > bodyHeight || illustrationHeight < dp(context, 28)) {
             root.setTextViewText(R.id.widget_empty, message)
@@ -738,8 +797,11 @@ object CourseWidgets {
     private fun courseRow(context: Context, textContext: Context, occurrence: Occurrence,
         palette: Palette, agenda: WidgetAgenda, size: SizeF, essentialsOnly: Boolean = false,
         rootId: Int = R.id.widget_course_body, nested: Boolean = false, fillHeight: Boolean = false,
-        maximumNameLines: Int? = null): RemoteViews {
-        val row = RemoteViews(context.packageName, R.layout.widget_course_row, rootId)
+        maximumNameLines: Int? = null, standalone: Boolean = false): RemoteViews {
+        val fontScale = context.resources.configuration.fontScale
+        val wide = !standalone && !fillHeight && size.width >= 300f && fontScale <= 1.1f
+        val row = RemoteViews(context.packageName,
+            if (wide) R.layout.widget_course_wide else R.layout.widget_course_row, rootId)
         if (fillHeight) {
             row.setViewPadding(rootId, 0, 0, 0, 0)
             listOf(rootId, R.id.widget_course_surface, R.id.widget_course_content).forEach {
@@ -747,22 +809,35 @@ object CourseWidgets {
             }
             row.setInt(R.id.widget_course_content, "setGravity", Gravity.CENTER_VERTICAL)
         }
-        val fontScale = context.resources.configuration.fontScale
         val fullDayHeight = if (fontScale >= 1.5f) 320f else 240f
         val shortCard = size.height < threeLineNameMinimumHeight(fontScale)
         val verticalPadding = when {
+            standalone -> 0
             shortCard -> 6
             size.height < fullDayHeight -> 8
             else -> 12
         }
-        row.setViewPadding(R.id.widget_course_content, dp(context, 12), dp(context, verticalPadding),
-            dp(context, 12), dp(context, verticalPadding))
+        val inset = if (standalone) 0 else dp(context, 12)
+        row.setViewPadding(R.id.widget_course_content, inset, dp(context, verticalPadding), inset, dp(context, verticalPadding))
+        val nameSize = when {
+            standalone && size.height >= 180f -> 21f
+            standalone && fontScale <= 1.1f -> 18f
+            fillHeight || shortCard -> 14f
+            else -> 16f
+        }
+        row.setTextViewTextSize(R.id.widget_course_name, TypedValue.COMPLEX_UNIT_SP, nameSize)
+        row.setTextViewTextSize(R.id.widget_course_location, TypedValue.COMPLEX_UNIT_SP, if (standalone || !fillHeight) 13f else 12f)
+        row.setTextViewTextSize(R.id.widget_course_time, TypedValue.COMPLEX_UNIT_SP, if (standalone && size.width >= 160f) 14f else 12f)
+        row.setViewPadding(R.id.widget_course_name, 0, dp(context, when {
+            standalone && size.height >= 160f -> 6
+            standalone || (!shortCard && !fillHeight && !wide) -> 3
+            else -> 0
+        }), 0, 0)
         row.setViewPadding(R.id.widget_course_location, 0, dp(context, if (shortCard) 0 else 2), 0, 0)
-        val accent = occurrence.course.color.takeIf { it != 0 } ?: CourseColors.colorFor(occurrence.course.name)
         val outOfWeek = OccurrenceStatus.OUT_OF_WEEK in occurrence.statuses
         val holiday = OccurrenceStatus.HOLIDAY in occurrence.statuses
-        val swatch = CourseColors.swatch(accent, palette.dark, outOfWeek, holiday, palette.background)
         val active = agenda.contains(occurrence)
+        val swatch = palette.course(occurrence, active)
         val makeup = occurrence.isActual && OccurrenceStatus.MAKEUP in occurrence.statuses
         val status = buildList {
             if (outOfWeek) add(textContext.getString(R.string.platform_out_of_week))
@@ -778,18 +853,15 @@ object CourseWidgets {
             makeup -> textContext.getString(R.string.platform_widget_makeup)
             else -> ""
         }
-        val title: CharSequence = if (label.isNotEmpty()) SpannableString(" $label  $name").apply {
-            val end = label.length + 2
-            setSpan(BackgroundColorSpan(if (exam) 0xFFFFE1A3.toInt() else 0xFFBAEDDF.toInt()), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            setSpan(ForegroundColorSpan(if (exam) 0xFF472600.toInt() else 0xFF00392E.toInt()), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        } else name
-        row.setTextViewText(R.id.widget_course_name, title)
-        row.setViewVisibility(R.id.widget_exam_dots, if (exam) View.VISIBLE else View.GONE)
-        row.setViewVisibility(R.id.widget_course_active, if (active) View.VISIBLE else View.GONE)
-        if (active) {
-            row.setInt(R.id.widget_course_active, "setBackgroundResource", palette.activeOutline)
-            row.setColorStateList(R.id.widget_course_active, "setBackgroundTintList", ColorStateList.valueOf(swatch.content))
+        row.setTextViewText(R.id.widget_course_name, name)
+        row.setViewVisibility(R.id.widget_event_symbol, if (exam || makeup) View.VISIBLE else View.GONE)
+        if (exam || makeup) {
+            row.setImageViewResource(R.id.widget_event_symbol, if (exam) R.drawable.ms_edit_document else R.drawable.ms_event_upcoming)
+            row.setColorStateList(R.id.widget_event_symbol, "setImageTintList", ColorStateList.valueOf(swatch.content))
+            row.setContentDescription(R.id.widget_event_symbol, label)
         }
+        row.setViewVisibility(R.id.widget_course_active, if (active) View.VISIBLE else View.GONE)
+        if (active) row.setColorStateList(R.id.widget_course_active, "setImageTintList", ColorStateList.valueOf(swatch.content))
         row.setTextViewText(R.id.widget_course_time, "${occurrence.start}–${occurrence.end}")
         row.setTextViewText(R.id.widget_course_teacher, teacher)
         row.setTextViewText(R.id.widget_course_location, location)
@@ -799,14 +871,14 @@ object CourseWidgets {
         row.setViewVisibility(R.id.widget_course_teacher, if (!essentialsOnly && teacher.isNotBlank()) View.VISIBLE else View.GONE)
         row.setViewVisibility(R.id.widget_course_location, if (location.isNotBlank()) View.VISIBLE else View.GONE)
         row.setViewVisibility(R.id.widget_course_detail, if (!essentialsOnly && status.isNotBlank()) View.VISIBLE else View.GONE)
-        row.setInt(R.id.widget_course_time, "setMaxLines", if (fontScale >= 1.5f) 2 else 1)
+        row.setInt(R.id.widget_course_time, "setMaxLines", if (fontScale >= 1.3f || exam || makeup) 2 else 1)
         row.setInt(R.id.widget_course_name, "setMaxLines",
-            maximumNameLines ?: if (location.isNotBlank() && shortCard) 2 else 3)
+            maximumNameLines ?: if (shortCard || standalone) 2 else 3)
         listOf(R.id.widget_course_teacher, R.id.widget_course_location).forEach {
             row.setInt(it, "setMaxLines", if (size.height >= fullDayHeight) 2 else 1)
         }
         row.setInt(R.id.widget_course_surface, "setBackgroundResource", if (outOfWeek) R.drawable.widget_course_outline else R.drawable.widget_course_fill)
-        val fill = if (outOfWeek) swatch.outline else swatch.fill
+        val fill = if (standalone) Color.TRANSPARENT else if (outOfWeek) swatch.outline else swatch.fill
         row.setColorStateList(R.id.widget_course_surface, "setBackgroundTintList", ColorStateList.valueOf(fill))
         row.setViewVisibility(R.id.widget_course_holiday, if (holiday) View.VISIBLE else View.GONE)
         row.setColorStateList(R.id.widget_course_holiday, "setImageTintList", ColorStateList.valueOf(swatch.hatch))
@@ -852,12 +924,17 @@ class WidgetConfigurationActivity : ComponentActivity() {
         val appDark = when (state.settings.theme) {
             ThemeMode.DARK -> true
             ThemeMode.LIGHT -> false
-            ThemeMode.SYSTEM, ThemeMode.LIQUID_GLASS -> isSystemInDarkTheme()
+            ThemeMode.SYSTEM -> isSystemInDarkTheme()
         }
         val textContext = remember(state.settings.language, configuration) {
             PlatformText.context(this, state.settings.language)
         }
-        val text = UiText(state.settings.language, configuration.locales[0])
+        val text = remember(state.settings.language, configuration.locales) {
+            UiText(state.settings.language, configuration.locales[0])
+        }
+        val weekly = remember(id) {
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.className == WeekWidgetProvider::class.java.name
+        }
         var mode by rememberSaveable(id) {
             mutableStateOf(preferences.getString("theme:$id", "APP").takeIf { it in modes } ?: "APP")
         }
@@ -875,9 +952,8 @@ class WidgetConfigurationActivity : ComponentActivity() {
         }
         WideColorDisplayProvider {
             CompositionLocalProvider(LocalButtonHapticsEnabled provides state.settings.hapticFeedbackEnabled) {
-                val glass = state.settings.liquidGlassEnabled
-                MaterialExpressiveTheme(colorScheme = rememberAppColorScheme(dark, glass),
-                    motionScheme = remember(glass) { if (glass) MotionScheme.standard() else MotionScheme.expressive() }) {
+                MaterialExpressiveTheme(colorScheme = rememberAppColorScheme(dark),
+                    motionScheme = MotionScheme.expressive()) {
                     Surface(Modifier.fillMaxSize().testTag("widget_configuration"), color = MaterialTheme.colorScheme.background) {
                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime)),
                             contentAlignment = Alignment.TopCenter) {
@@ -886,8 +962,24 @@ class WidgetConfigurationActivity : ComponentActivity() {
                                 .padding(horizontal = 24.dp).padding(top = 26.dp, bottom = 24.dp),
                                 verticalArrangement = Arrangement.spacedBy(24.dp)) {
                                 Text(textContext.getString(R.string.platform_widget_theme),
-                                    style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.testTag("widget_configuration_title"))
+                                androidx.compose.runtime.key(dark, textContext, weekly) {
+                                    androidx.compose.ui.viewinterop.AndroidView(
+                                        modifier = Modifier.align(Alignment.CenterHorizontally).testTag("widget_preview")
+                                            .width(if (weekly) 288.dp else 176.dp).height(if (weekly) 300.dp else 176.dp),
+                                        factory = {
+                                            val ui = Configuration(textContext.resources.configuration)
+                                            ui.uiMode = (ui.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                                                if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+                                            val preview = textContext.createConfigurationContext(ui)
+                                            val layout = if (weekly) R.layout.widget_preview_week else R.layout.widget_preview_today
+                                            LayoutInflater.from(preview).inflate(layout, null).apply {
+                                                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                            }
+                                        },
+                                    )
+                                }
                                 Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                     Column(Modifier.selectableGroup().padding(vertical = 8.dp)) {
                                         modes.forEachIndexed { index, choice ->

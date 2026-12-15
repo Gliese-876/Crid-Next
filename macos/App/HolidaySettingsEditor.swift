@@ -1,14 +1,13 @@
 import AppKit
 import SwiftUI
 
-struct AppSettingsEditor: View {
+struct HolidaySettingsEditor: View {
     let library: TimetableLibrary
     private var settings: HolidaySettings { library.index.holidays }
     private var canEditHolidays: Bool { library.storageIssue == nil }
     @Environment(\.scenePhase) private var phase
     @State private var accessGranted = HolidayUpdate.authorized
     @State private var denied = false
-    @AppStorage(AppAppearance.defaultsKey) private var appearance: AppAppearance = .system
     @State private var makeupDays: [MakeupDay]
     @State private var issue: String?
 
@@ -22,16 +21,6 @@ struct AppSettingsEditor: View {
 
     var body: some View {
         Form {
-            Section {
-                Picker("Appearance", selection: $appearance) {
-                    Label("Follow System", systemImage: "circle.lefthalf.filled").tag(AppAppearance.system)
-                    Label("Light", systemImage: "sun.max").tag(AppAppearance.light)
-                    Label("Dark", systemImage: "moon").tag(AppAppearance.dark)
-                }
-                .labelStyle(.titleAndIcon)
-                .pickerStyle(.segmented)
-                .onChange(of: appearance) { _, value in value.apply(to: .shared) }
-            }
             Section("Holidays") {
                 Toggle("Public Holidays", isOn: preference(\.enabled))
                 if settings.enabled {
@@ -84,7 +73,7 @@ struct AppSettingsEditor: View {
                             updated.makeupDays = makeupDays
                             apply(updated)
                         }
-                        .buttonStyle(.glassProminent)
+                        .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .disabled(!canEditHolidays)
                         .keyboardShortcut("s")
@@ -93,7 +82,6 @@ struct AppSettingsEditor: View {
                 .padding(16)
             }
         }
-        .frame(width: 540, height: settings.enabled ? (settings.mode == .withMakeup ? 620 : 500) : 260)
         .onChange(of: phase) {
             if phase == .active {
                 accessGranted = HolidayUpdate.authorized

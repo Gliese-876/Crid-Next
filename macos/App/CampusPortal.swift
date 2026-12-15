@@ -55,7 +55,7 @@ final class CampusPortal: NSObject, WKNavigationDelegate, WKDownloadDelegate {
             return
         }
         guard Self.trusted(action.request.url) else {
-            if action.targetFrame?.isMainFrame != false { issue = String(localized: "This link is outside the campus portal.") }
+            if action.targetFrame?.isMainFrame != false { issue = String(crid: "This link is outside the campus portal.") }
             decisionHandler(.cancel)
             return
         }
@@ -75,7 +75,7 @@ final class CampusPortal: NSObject, WKNavigationDelegate, WKDownloadDelegate {
             return
         }
         guard Self.trusted(response.url) else {
-            if navigation.isForMainFrame { issue = String(localized: "This link is outside the campus portal.") }
+            if navigation.isForMainFrame { issue = String(crid: "This link is outside the campus portal.") }
             decisionHandler(.cancel)
             return
         }
@@ -108,7 +108,7 @@ final class CampusPortal: NSObject, WKNavigationDelegate, WKDownloadDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         loading = false
         if (error as? URLError)?.code != .cancelled, download == nil, received == nil, issue == nil {
-            issue = String(localized: "The campus portal could not load. Reload the page or open it in your browser.")
+            issue = String(crid: "The campus portal could not load. Reload the page or open it in your browser.")
         }
     }
 
@@ -118,7 +118,7 @@ final class CampusPortal: NSObject, WKNavigationDelegate, WKDownloadDelegate {
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loading = false
-        issue = String(localized: "The campus portal could not load. Reload the page or open it in your browser.")
+        issue = String(crid: "The campus portal could not load. Reload the page or open it in your browser.")
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
@@ -172,7 +172,7 @@ final class CampusPortal: NSObject, WKNavigationDelegate, WKDownloadDelegate {
         guard download === self.download else { return }
         destination = nil
         self.download = nil
-        issue = String(localized: "The download did not finish. Export the file again.")
+        issue = String(crid: "The download did not finish. Export the file again.")
     }
 
     func cancelDownload() {
@@ -188,7 +188,7 @@ final class CampusPortal: NSObject, WKNavigationDelegate, WKDownloadDelegate {
         let result = try? await view.evaluateJavaScript(Self.tableScript, in: nil, contentWorld: .defaultClient)
         guard !Task.isCancelled, !loading, page == view.url else { return nil }
         guard let text = result as? String, !text.isEmpty else {
-            issue = String(localized: "No exam table is visible. Search for your exams and try again.")
+            issue = String(crid: "No exam table is visible. Search for your exams and try again.")
             return nil
         }
         issue = nil
@@ -366,7 +366,7 @@ struct CampusPortalView: View {
         if NSWorkspace.shared.open(portal.entry) {
             close()
         } else {
-            portal.issue = String(localized: "The campus portal could not be opened in your browser.")
+            portal.issue = String(crid: "The campus portal could not be opened in your browser.")
         }
     }
 

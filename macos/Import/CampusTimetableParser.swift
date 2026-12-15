@@ -5,6 +5,8 @@ struct CampusImport: Sendable {
     let semester: String?
     let warnings: [String]
 
+    var sourceTerm: CampusTerm? { semester.flatMap(CampusTerm.init) }
+
     var suggestedTerm: ScheduleTerm? {
         guard CampusSemester.name(in: semester ?? "") == "2026-2027 秋季学期" ||
                 CampusSemester.name(in: plan.name) == "2026-2027 秋季学期" else { return nil }
@@ -41,7 +43,7 @@ enum CampusTimetableParser {
                 cells.append(CampusCell(row: row, column: column, text: String(value)))
             }
         }
-        let imported = try parse([CampusTable(cells: cells)], filename: String(localized: "Exam Schedule"), pasted: true)
+        let imported = try parse([CampusTable(cells: cells)], filename: String(crid: "Exam Schedule"), pasted: true)
         guard imported.plan.courses.allSatisfy(\.isExam) else { throw CampusFileError.unsupported }
         return imported
     }
@@ -81,11 +83,11 @@ enum CampusTimetableParser {
         let courses = state.courses.map(\.course)
         guard !courses.isEmpty else {
             throw CampusFileError.invalidTimetable(state.hasExamTable
-                ? String(localized: "No exams with a confirmed date and time were found.")
-                : String(localized: "No courses were found in this timetable."))
+                ? String(crid: "No exams with a confirmed date and time were found.")
+                : String(crid: "No courses were found in this timetable."))
         }
         let name = CampusSemester.name(in: state.semester ?? "") ?? CampusSemester.name(in: filename)
-            ?? (filename.isEmpty ? String(localized: "Imported Timetable") : filename)
+            ?? (filename.isEmpty ? String(crid: "Imported Timetable") : filename)
         let plan = PlanPackage(name: String(name.prefix(160)), courses: courses)
         try PlanCodec.validate(plan)
         return CampusImport(plan: plan, semester: state.semester, warnings: state.warnings)
@@ -100,7 +102,7 @@ enum CampusTimetableParser {
             if isExam {
                 guard let key = examHeader(label) else { continue }
                 guard labels.updateValue(cell.column, forKey: key) == nil else {
-                    state.errors.append(String(localized: "The exam schedule has duplicate columns."))
+                    state.errors.append(String(crid: "The exam schedule has duplicate columns."))
                     return
                 }
             } else {
@@ -125,7 +127,7 @@ enum CampusTimetableParser {
             let identity = useCode || isExam ? codeAndName.fullMatch(rawName) : nil
             let name = identity?[2].campusTrimmed ?? rawName
             guard !name.isEmpty, !useCode || identity != nil else {
-                state.errors.append(String(localized: "A row is missing its course name or course code."))
+                state.errors.append(String(crid: "A row is missing its course name or course code."))
                 continue
             }
             var extra: [String: String] = [:]
@@ -135,7 +137,7 @@ enum CampusTimetableParser {
             }
             if let code = identity?[1] {
                 if let separate = extra["课程代码"], separate != code {
-                    state.errors.append(String(localized: "\(name) has conflicting course codes."))
+                    state.errors.append(String(crid: "\(name) has conflicting course codes."))
                     continue
                 }
                 extra["课程代码"] = code
@@ -144,22 +146,22 @@ enum CampusTimetableParser {
             if isExam {
                 if ["时间", "开始时间", "结束时间"].allSatisfy({ pendingTimes.contains(normalize(field($0))) }),
                    !normalize(field("日期")).contains(":") {
-                    state.warn(String(localized: "The exam time for \(name) has not been announced yet."))
+                    state.warn(String(crid: "The exam time for \(name) has not been announced yet."))
                     continue
                 }
                 guard let exam = examLesson(field: field, teacher: teacher, uses1904Dates: table.uses1904Dates) else {
-                    state.errors.append(String(localized: "The exam date or time for \(name) is missing or invalid."))
+                    state.errors.append(String(crid: "The exam date or time for \(name) is missing or invalid."))
                     continue
                 }
                 if state.semester == nil { state.semester = CampusSemester.name(in: field("考试轮次名称")) }
-                if field("考场").isEmpty { state.warn(String(localized: "\(name) has no exam room in the export.")) }
+                if field("考场").isEmpty { state.warn(String(crid: "\(name) has no exam room in the export.")) }
                 let course = state.course(name, credits: field("学分"), extra: extra, isExam: true)
                 if course.examAppointments.insert(exam).inserted { course.course.lessons.append(exam) }
                 continue
             }
             let course = state.course(name, credits: field("学分"), extra: extra)
-            if teacher.isEmpty { state.warn(String(localized: "\(name) has no teacher in the export.")) }
-            if course.course.credits.isEmpty { state.warn(String(localized: "\(name) has no credits in the export.")) }
+            if teacher.isEmpty { state.warn(String(crid: "\(name) has no teacher in the export.")) }
+            if course.course.credits.isEmpty { state.warn(String(crid: "\(name) has no credits in the export.")) }
             parseListSchedule(schedule, teacher: teacher, course: course, state: state)
         }
     }
@@ -261,7 +263,7 @@ enum CampusTimetableParser {
         let offsets = listStart.ranges(in: normalized).map(\.location)
         let separators = CharacterSet(charactersIn: " ,;\t\r\n")
         guard let first = offsets.first, text.substring(to: first).trimmingCharacters(in: separators).isEmpty else {
-            state.errors.append(String(localized: "\(name) has an unrecognized class time."))
+            state.errors.append(String(crid: "\(name) has an unrecognized class time."))
             return
         }
         let segments = offsets.enumerated().map { index, start in
@@ -272,7 +274,7 @@ enum CampusTimetableParser {
         let teachers = assignTeachers(teacher, matches: matches, course: course, state: state)
         for (index, segment) in segments.enumerated() {
             guard let match = matches[index], embeddedSchedule.ranges(in: match[4]).isEmpty else {
-                state.errors.append(String(localized: "\(name) has an unrecognized class time."))
+                state.errors.append(String(crid: "\(name) has an unrecognized class time."))
                 continue
             }
             let day = weekday(match[2])
@@ -283,7 +285,7 @@ enum CampusTimetableParser {
             } else if let day, !periods.isEmpty {
                 state.addLessons(course, weeks: match[1], day: day, periods: periods, location: room, teacher: teachers[index])
             } else {
-                state.errors.append(String(localized: "\(name) is missing a weekday or period."))
+                state.errors.append(String(crid: "\(name) is missing a weekday or period."))
             }
         }
     }
@@ -301,7 +303,7 @@ enum CampusTimetableParser {
         }
         course.course.extra["教师名单"] = source
         let name = course.course.name
-        state.warn(String(localized: "\(name) has a teacher list that could not be assigned to specific weeks. The list is kept in course details."))
+        state.warn(String(crid: "\(name) has a teacher list that could not be assigned to specific weeks. The list is kept in course details."))
         return Array(repeating: "", count: matches.count)
     }
 
@@ -315,7 +317,7 @@ enum CampusTimetableParser {
                     if let match = pendingGrid.fullMatch(line.campusTrimmed) {
                         state.addPending(state.course(match[1]), weeks: match[3], raw: match[3], teacher: match[2])
                     } else if line.contains(where: \.isNumber) {
-                        state.errors.append(String(localized: "An unscheduled course could not be identified."))
+                        state.errors.append(String(crid: "An unscheduled course could not be identified."))
                     }
                 }
                 continue
@@ -324,12 +326,12 @@ enum CampusTimetableParser {
             for record in cell.blocks.isEmpty ? [cell.text] : cell.blocks {
                 let blocks = splitGridBlocks(record)
                 if blocks.isEmpty {
-                    state.errors.append(String(localized: "Separate meetings in the same cell with a blank line, or import the list view."))
+                    state.errors.append(String(crid: "Separate meetings in the same cell with a blank line, or import the list view."))
                 }
                 for block in blocks { parseGridBlock(block, day: day, state: state) }
             }
         }
-        state.warn(String(localized: "This weekly export has no credits."))
+        state.warn(String(crid: "This weekly export has no credits."))
     }
 
     private static func parseGridBlock(_ block: String, day: Int, state: ParseState) {
@@ -337,14 +339,14 @@ enum CampusTimetableParser {
         guard let name = lines.first, !name.isEmpty,
               let index = lines.indices.dropFirst().first(where: { gridSchedule.fullMatch(normalize(lines[$0])) != nil }),
               let match = gridSchedule.fullMatch(normalize(lines[index])) else {
-            state.errors.append(String(localized: "A weekly timetable cell has an unrecognized class time."))
+            state.errors.append(String(crid: "A weekly timetable cell has an unrecognized class time."))
             return
         }
         let course = state.course(name)
         let teacher = lines[1..<index].filter { !$0.isEmpty }.joined(separator: "；")
         let room = lines.indices.contains(index + 1) ? lines[index + 1] : ""
         let note = lines.dropFirst(index + 2).filter { !$0.isEmpty }.joined(separator: "；")
-        if teacher.isEmpty { state.warn(String(localized: "\(name) has no teacher in the export.")) }
+        if teacher.isEmpty { state.warn(String(crid: "\(name) has no teacher in the export.")) }
         state.addLessons(course, weeks: match[1], day: day, periods: match[2], location: room, teacher: teacher, note: note)
     }
 
@@ -477,7 +479,7 @@ enum CampusTimetableParser {
                     previous.course.credits = credits
                 } else if !credits.isEmpty, previous.course.credits != credits {
                     previous.addExtra(credits, key: "其他学分")
-                    warn(String(localized: "\(name) has different credit values in the export. Both were kept."))
+                    warn(String(crid: "\(name) has different credit values in the export. Both were kept."))
                 }
             } else {
                 item = ImportedCourse(Course(name: name.campusTrimmed, credits: credits, lessons: [], isExam: isExam))
@@ -491,13 +493,13 @@ enum CampusTimetableParser {
         func addPending(_ item: ImportedCourse, weeks: String, raw: String, teacher: String, location: String = "") {
             let name = item.course.name
             guard let weeks = parseWeeks(weeks) else {
-                errors.append(String(localized: "\(name) has invalid teaching weeks."))
+                errors.append(String(crid: "\(name) has invalid teaching weeks."))
                 return
             }
             item.course.lessons.append(Lesson(weeks: weeks, weekday: 0, location: location,
                                              teacher: teacher, note: raw, unscheduled: true))
             item.addExtra([raw, teacher].filter { !$0.isEmpty }.joined(separator: "；"), key: "未排课", separator: "\n")
-            warn(String(localized: "\(name) has unscheduled meetings. Their teaching weeks were kept."))
+            warn(String(crid: "\(name) has unscheduled meetings. Their teaching weeks were kept."))
         }
 
         func addLessons(_ item: ImportedCourse, weeks: String, day: Int, periods: String,
@@ -505,7 +507,7 @@ enum CampusTimetableParser {
             let name = item.course.name
             guard let weeks = parseWeeks(weeks), let periods = parseNumbers(periods, maximum: 30),
                   let first = periods.first else {
-                errors.append(String(localized: "\(name) has invalid teaching weeks or periods."))
+                errors.append(String(crid: "\(name) has invalid teaching weeks or periods."))
                 return
             }
             var start = first
@@ -520,8 +522,41 @@ enum CampusTimetableParser {
             }
             item.course.lessons.append(Lesson(weeks: weeks, weekday: day, startPeriod: start, endPeriod: end,
                                              location: location, teacher: teacher, note: note))
-            if location.isEmpty { warn(String(localized: "\(name) has no classroom in the export.")) }
+            if location.isEmpty { warn(String(crid: "\(name) has no classroom in the export.")) }
         }
+    }
+}
+
+/// The academic year shown on a campus form spans two calendar years.
+/// Retain only the year and season, never the original heading or student details.
+struct CampusTerm: Equatable, Sendable {
+    let year: Int
+    let autumn: Bool
+
+    init?(_ heading: String) {
+        let compact = heading.precomposedStringWithCompatibilityMapping.lowercased().filter { !$0.isWhitespace }
+        let years = compact.matches(of: /20[0-9]{2}/).compactMap { Int($0.output) }
+        guard let first = years.first else { return nil }
+        if compact.contains("秋") || compact.contains("autumn") || compact.contains("fall")
+            || compact.contains(/第?[一1][学學]期/) {
+            year = first
+            autumn = true
+        } else if compact.contains("春") || compact.contains("spring") || compact.contains(/第?[二2][学學]期/) {
+            year = years.dropFirst().first ?? first
+            autumn = false
+        } else { return nil }
+    }
+
+    var label: String {
+        let yearLabel = String(year)
+        return autumn ? String(crid: "Autumn \(yearLabel)") : String(crid: "Spring \(yearLabel)")
+    }
+
+    func matches(_ destination: AcademicTerm) -> Bool {
+        if let named = CampusTerm(destination.name) { return named == self }
+        let date = destination.schedule.startDate
+        guard let y = Int(date.prefix(4)), let m = Int(date.dropFirst(5).prefix(2)) else { return true }
+        return y == year && (m >= 7) == autumn
     }
 }
 

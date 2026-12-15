@@ -37,4 +37,10 @@
     <string name="platform_widget_scheduled_total">实际 %1$d 项 · 共 %2$d 项</string>
     <string name="platform_widget_total_count">%1$s · 打开课表</string>
     <string name="platform_widget_week_count">%1$s · 查看本周</string>
+    <string name="preview_math">高等数学</string>
+    <string name="preview_studio">交互设计</string>
+    <string name="preview_seminar">文学研讨</string>
+    <string name="preview_location">主楼 216</string>
+    <string name="preview_monday">周一</string>
+    <string name="preview_tuesday">周二</string>
 </resources>

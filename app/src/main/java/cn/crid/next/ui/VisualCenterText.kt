@@ -90,6 +90,7 @@ internal fun VisualCenterText(
     maxLines: Int = Int.MAX_VALUE,
     minLines: Int = 1,
     style: TextStyle = LocalTextStyle.current,
+    centerInk: Boolean = false,
     onTextLayout: ((TextLayoutResult) -> Unit)? = null,
 ) {
     val effectiveStyle = LocalTextStyle.current.merge(style).merge(
@@ -101,6 +102,9 @@ internal fun VisualCenterText(
         effectiveStyle.fontStyle ?: FontStyle.Normal, effectiveStyle.fontSynthesis ?: FontSynthesis.All,
     )
     val textSize = with(LocalDensity.current) { effectiveStyle.fontSize.toPx() }
+    val shift = if (centerInk || textAlign == TextAlign.Center) remember(text, typeface, textSize) {
+        OpticalAlignment.shift(text, typeface as Typeface, textSize).roundToInt()
+    } else 0
     // A single line of digits and colons has no wrapping or ellipsis to resolve.
     // Supplying no callback keeps Compose's simpler, reusable plain-text layout.
     val fixedDigits = onTextLayout == null && maxLines == 1 && overflow == TextOverflow.Clip &&
@@ -114,7 +118,7 @@ internal fun VisualCenterText(
             val label = measurable.measure(constraints)
             val baseline = label[FirstBaseline]
             val lines = mapOf<AlignmentLine, Int>(InkTop to baseline + bounds.top, InkBottom to baseline + bounds.bottom)
-            layout(label.width, label.height, lines) { label.placeRelative(0, 0) }
+            layout(label.width, label.height, lines) { label.place(shift, 0) }
         }, style = effectiveStyle, softWrap = softWrap, maxLines = 1, minLines = minLines)
         return
     }
@@ -130,7 +134,7 @@ internal fun VisualCenterText(
             InkTop to (placeable[FirstBaseline] + ink.topOffset).roundToInt(),
             InkBottom to (placeable[LastBaseline] + ink.bottomOffset).roundToInt(),
         ) else emptyMap()
-        layout(placeable.width, placeable.height, lines) { placeable.placeRelative(0, 0) }
+        layout(placeable.width, placeable.height, lines) { placeable.place(shift, 0) }
     }, style = effectiveStyle, overflow = overflow, softWrap = softWrap, maxLines = maxLines, minLines = minLines,
         onTextLayout = if (fixedDigits) null else { result -> ink.update(result); onTextLayout?.invoke(result) })
 }

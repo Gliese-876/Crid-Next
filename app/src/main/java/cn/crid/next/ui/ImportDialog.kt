@@ -179,7 +179,7 @@ import kotlinx.coroutines.withContext
                         if(success) {
                             EmptyPanel(
                                 if (examsOnly) text.t("考试已添加", "Exams added", "考試已新增") else text.t("课表已就位", "Your timetable is ready"),
-                                if (examsOnly) text.t("在课表中点开带有圆点底纹的考试，即可查看考场和座位。", "Open a dotted exam card to see the room and seat.", "在課表中點開帶有圓點底紋的考試，即可查看考場和座位。")
+                                if (examsOnly) text.t("点开带试卷图标的课程，即可查看考场和座位。", "Open the event with the paper and pencil icon to see the room and seat.", "點按課表中帶試卷圖示的課程，即可查看考場和座位。")
                                 else text.t("打开今天或课表，查看新的安排", "Your new classes are ready in Today and Timetable"),
                                 text.t("完成", "Done"), motion.dismiss, illustration = IllustrationScene.PLANNING,
                                 actionModifier = Modifier.testTag("import_success_done"),
@@ -210,7 +210,7 @@ import kotlinx.coroutines.withContext
                                 }
                                 SoftCard(Modifier.fillMaxWidth()) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ExamBadge(text)
+                                        EventSymbol(EventMark.EXAM, text)
                                         Text(text.t("从剪贴板导入", "Import from clipboard", "從剪貼簿匯入"),
                                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     }
@@ -338,16 +338,14 @@ import kotlinx.coroutines.withContext
 
 @Composable private fun ImportChoice(label:String,options:List<Pair<String,String>>,value:String?,enabled:Boolean=true,onSelect:(String)->Unit) {
     var open by remember {mutableStateOf(false)}
-    Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Text(label,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            OutlinedButton(onClick = hapticClick { open = true }, enabled = enabled && options.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-                VisualCenterText(options.find { it.first == value }?.second ?: "—", modifier = Modifier.weight(1f).centerVisualText(),
-                    textAlign = TextAlign.Start, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                AppGlyph(if (open) "collapse" else "expand", tint = LocalContentColor.current)
+    Box(Modifier.fillMaxWidth()) {
+        SelectionField(label, options.find { it.first == value }?.second ?: "—", { open = true },
+            modifier = Modifier.fillMaxWidth(), enabled = enabled && options.isNotEmpty(),
+            glyph = if (open) "collapse" else "expand")
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (id, name) ->
+                DropdownMenuItem(text = { Text(name) }, onClick = hapticClick { onSelect(id); open = false })
             }
-            DropdownMenu(expanded=open,onDismissRequest={open=false}) {options.forEach {(id,name)->DropdownMenuItem(text={VisualCenterText(name,modifier=Modifier.centerVisualText())},onClick=hapticClick {onSelect(id);open=false})}}
         }
     }
 }
@@ -373,9 +371,9 @@ import kotlinx.coroutines.withContext
     var page by remember(course.id){mutableIntStateOf(0)}
     val card = if (course.isExam) Modifier.testTag("exam_preview") else Modifier
     SoftCard(card.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().examPattern(course.isExam).padding(vertical = if (course.isExam) 8.dp else 0.dp),
+        Row(Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (course.isExam) ExamBadge(text)
+            if (course.isExam) EventSymbol(EventMark.EXAM, text)
             Text(course.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
         if(course.credits.isNotBlank())Text(text.t("学分：","Credits: ")+course.credits,style=MaterialTheme.typography.bodySmall)
@@ -400,7 +398,11 @@ import kotlinx.coroutines.withContext
         }
         if(course.lessons.size>20)PageControls(page,course.lessons.size,20,text){page=it}
         if(course.extra.isNotEmpty()) {
-            TextButton(onClick=hapticClick {expanded=!expanded},modifier=Modifier.heightIn(min=48.dp)) {VisualCenterText(if(expanded)text.t("收起其他信息","Hide extra information")else text.t("其他信息","More information"),modifier=Modifier.centerVisualText())}
+            TextButton(onClick = hapticClick { expanded = !expanded }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                VisualCenterText(if (expanded) text.t("收起其他信息", "Hide extra information") else text.t("其他信息", "More information"),
+                    modifier = Modifier.weight(1f).centerVisualText(), textAlign = TextAlign.Start)
+                AppGlyph(if (expanded) "collapse" else "expand", LocalContentColor.current)
+            }
             if(expanded)course.extra.forEach {(key,value)->Text("${if (course.isExam) text.examDetailLabel(key) else key}  $value", style = MaterialTheme.typography.bodySmall)}
         }
     }

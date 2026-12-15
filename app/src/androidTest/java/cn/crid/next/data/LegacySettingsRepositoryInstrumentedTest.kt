@@ -88,29 +88,23 @@ class LegacySettingsRepositoryInstrumentedTest {
         assertEquals(0L, reopened.reminderRevision)
     }
 
-    @Test fun combinedGlassThemeMigratesToAnIndependentSwitchAndCanBeTurnedOff() = withIsolatedStorage { application ->
+    @Test fun retiredAppearanceMigratesWithoutLosingDataOrRescheduling() = withIsolatedStorage { application ->
         val encoded = json.parseToJsonElement(json.encodeToString(expected)).jsonObject
-        val oldSettings = JsonObject(encoded.getValue("settings").jsonObject - "liquidGlassEnabled" - "liquidGlassTinted" - "liquidGlassTintPercent" +
-            ("theme" to JsonPrimitive("LIQUID_GLASS")))
+        val oldSettings = JsonObject(encoded.getValue("settings").jsonObject + mapOf(
+            "theme" to JsonPrimitive("LIQUID_GLASS"), "liquidGlassEnabled" to JsonPrimitive(true),
+            "liquidGlassTinted" to JsonPrimitive(true), "liquidGlassTintPercent" to JsonPrimitive(82)))
         val legacy = JsonObject(encoded + ("settings" to oldSettings)).toString()
         val file = File(application.filesDir, "timetables-v1.json").apply { writeText(legacy) }
         val repository = openRepository(application)
-        val migrated = expected.copy(settings = expected.settings.copy(theme = ThemeMode.SYSTEM, liquidGlassEnabled = true))
+        val migrated = expected.copy(settings = expected.settings.copy(theme = ThemeMode.SYSTEM))
         assertFalse(repository.storageNeedsRecovery)
         assertEquals(migrated, repository.state.value)
         assertEquals(legacy, file.readText())
-
         val revision = repository.reminderRevision
-        runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassTinted = true)) } }
-        assertEquals("Changing the tint keeps the reminder snapshot valid", revision, repository.reminderRevision)
-        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassTinted = true)), openRepository(application).state.value)
-        runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassTintPercent = 82)) } }
-        runBlocking { repository.update { it.copy(settings = it.settings.copy(liquidGlassEnabled = false)) } }
+        runBlocking { repository.update { expected } }
         assertEquals(revision, repository.reminderRevision)
-        val reopened = openRepository(application)
-        assertFalse(reopened.storageNeedsRecovery)
-        assertEquals(migrated.copy(settings = migrated.settings.copy(liquidGlassEnabled = false,
-            liquidGlassTinted = true, liquidGlassTintPercent = 82)), reopened.state.value)
+        assertFalse(file.readText().contains("glass", ignoreCase = true))
+        assertEquals(expected, openRepository(application).state.value)
     }
 
     @Test fun unrelatedUnknownSavedFieldStillRequestsRecoveryAndPreservesOriginalFile() = withIsolatedStorage { application ->

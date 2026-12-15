@@ -1,5 +1,6 @@
 package cn.crid.next.ui
 
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -79,7 +80,7 @@ internal fun ReminderDeliverySettingsDialog(
     origin: ModalOrigin? = null,
 ) {
     AnimatedAppDialog(onDismissRequest = onDismiss, origin = origin) {
-        AppModalSurface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), shape = appCardShape(featured = true),
+        Surface(Modifier.widthIn(max = 560.dp).fillMaxWidth(), shape = appCardShape(featured = true),
             color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Raised),
             contentColor = MaterialTheme.colorScheme.appOnSurface(AppSurfaceRole.Raised)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(24.dp).testTag("reminder_delivery_panel"),

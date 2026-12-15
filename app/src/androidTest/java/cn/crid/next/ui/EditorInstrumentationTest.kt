@@ -5,7 +5,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.espresso.Espresso
@@ -43,6 +45,17 @@ class EditorInstrumentationTest {
         id = "editor-course", name = "Linear algebra", color = 0x336699,
         credits = "3", extra = mapOf("Course code" to "MATH101"), lessons = listOf(firstLesson),
     )
+
+    @Test fun tappingTheLessonTitleAndWhitespaceToggleTheWholeSection() {
+        install(fixture())
+        val row = compose.onNodeWithTag("editor_lesson_toggle_0")
+        val field = compose.onNodeWithTag("editor_mode_weekly_0")
+        field.assertExists()
+        row.performScrollTo().performTouchInput { click(Offset(width * .23f, height * .33f)) }
+        field.assertDoesNotExist()
+        row.performScrollTo().performTouchInput { click(Offset(width * .72f, height * .5f)) }
+        field.assertExists()
+    }
 
     @Test fun editingAnExamPreservesItsDateAndLeavesTheSameNamedClassAlone() {
         val event = Lesson(date = "2026-09-16", weekday = 3, startTime = "10:00", endTime = "12:00",
@@ -223,8 +236,7 @@ class EditorInstrumentationTest {
     @Test fun addingAnArrangementLeavesTheOriginalArrangementIntact() {
         val fixture = fixture()
         install(fixture)
-        compose.onNodeWithTag("editor_add_lesson").performScrollTo().performClick()
-        expandLesson(1)
+        addArrangement()
         replace("editor_teacher_1", "Sofia")
         replace("editor_location_1", "Lab 2")
 
@@ -249,15 +261,20 @@ class EditorInstrumentationTest {
         install(fixture)
         expandLesson(0)
         compose.onNodeWithTag("editor_date_0").performScrollTo().performClick()
-        compose.onNodeWithTag("native_date_picker").assertIsDisplayed()
+        waitForControl("native_date_picker")
         compose.onNode(
             hasText("September 8, 2026", substring = true) and hasAnyAncestor(hasTestTag("native_date_picker")),
         ).performClick()
         compose.onNodeWithText("OK").performClick()
+        awaitPickerClosed("native_date_picker")
 
-        compose.onNodeWithTag("editor_start_time_0").performScrollTo().performClick()
+        // Dispatch to the field's accessibility action: closing a platform dialog can
+        // release window focus after its Compose tree has already been removed.
+        compose.onNodeWithTag("editor_start_time_0").performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
         selectClockMinutes("30 minutes")
-        compose.onNodeWithTag("editor_end_time_0").performScrollTo().performClick()
+        compose.onNodeWithTag("editor_end_time_0").performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
         selectClockMinutes("45 minutes")
         compose.onNodeWithTag("editor_save").assertIsDisplayed().performClick()
         awaitClosed()
@@ -331,8 +348,7 @@ class EditorInstrumentationTest {
         expandLesson(0)
         replace("editor_teacher_0", "Katherine")
         replace("editor_note_0", "Keep after recreation")
-        compose.onNodeWithTag("editor_add_lesson").performScrollTo().performClick()
-        expandLesson(1)
+        addArrangement()
         replace("editor_teacher_1", "Mary")
 
         restoration.emulateSavedInstanceStateRestore()
@@ -409,8 +425,26 @@ class EditorInstrumentationTest {
         }
     }
 
+    private fun addArrangement() {
+        compose.onNodeWithTag("editor_add_lesson").performScrollTo().assertIsDisplayed().performClick()
+        // New arrangements expand automatically. A second click here would close the new fields.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("editor_teacher_1").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithTag("editor_teacher_1").assertExists()
+    }
+
+    private fun waitForControl(tag: String) {
+        compose.waitUntil(5_000) { compose.onNodeWithTag(tag).isDisplayed() }
+        compose.onNodeWithTag(tag).assertIsDisplayed()
+    }
+
+    private fun awaitPickerClosed(tag: String) {
+        // The previous dialog keeps intercepting taps through its exit animation.
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        compose.waitForIdle()
+    }
+
     private fun selectClockMinutes(label: String) {
-        compose.onNodeWithTag("native_time_picker").assertIsDisplayed()
+        waitForControl("native_time_picker")
         compose.onNodeWithContentDescription("Select minutes", substring = true).performClick()
         // Android resources may surround the readable label with bidi formatting characters.
         compose.waitUntil(5_000) {
@@ -418,6 +452,7 @@ class EditorInstrumentationTest {
         }
         compose.onNodeWithContentDescription(label, substring = true).performClick()
         compose.onNodeWithText("OK").performClick()
+        awaitPickerClosed("native_time_picker")
     }
 
     private fun awaitClosed() {

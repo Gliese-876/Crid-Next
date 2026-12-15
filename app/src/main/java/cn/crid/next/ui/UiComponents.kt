@@ -1,27 +1,36 @@
 package cn.crid.next.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
+/** Small cells use smaller corners so seven columns remain easy to scan. */
+internal object CridDimensions {
+    val pageInset = 16.dp
+    val sectionGap = 16.dp
+    val courseCorner = 12.dp
+    val compactCorner = 8.dp
+    val dialogCorner = 28.dp
+}
+
 @Composable internal fun SectionTitle(title: String, subtitle: String = "", action: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(alignByVisualCenter(Modifier.weight(1f))) {
-            VisualCenterText(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            VisualCenterText(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             if (subtitle.isNotBlank()) VisualCenterText(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         }
         if (action != null) Box(alignByVisualCenter()) { action() }
@@ -47,11 +56,8 @@ internal fun ColorScheme.appOnSurface(role: AppSurfaceRole): Color = when (role)
 }
 
 @Composable
-internal fun appCardShape(featured: Boolean = false) = when {
-    LocalLiquidGlassDark.current != null -> RoundedCornerShape(20.dp)
-    featured -> MaterialTheme.shapes.extraLarge
-    else -> MaterialTheme.shapes.largeIncreased
-}
+internal fun appCardShape(featured: Boolean = false) =
+    if (featured) MaterialTheme.shapes.extraLarge else MaterialTheme.shapes.large
 
 @Composable
 internal fun AppPrimaryButton(
@@ -60,25 +66,80 @@ internal fun AppPrimaryButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val target = modifier.heightIn(min = 48.dp)
-    if (LocalLiquidGlassDark.current == null) {
-        Button(onClick = hapticClick(onClick), shapes = ButtonDefaults.shapes(),
-            modifier = target, enabled = enabled, content = content)
-    } else {
-        val press = if (enabled) target.glassTouch(rememberGlassTouch()) else target
-        Button(onClick = glassAction(onClick), shape = CircleShape, modifier = press,
-            enabled = enabled, content = content)
-    }
+    Button(onClick = hapticClick(onClick), shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = 48.dp), enabled = enabled, content = content)
 }
 
 @Composable
 internal fun PrimaryToolbarAction(glyph: String, onClick: () -> Unit, modifier: Modifier) {
-    if (LocalLiquidGlassDark.current == null) {
-        FilledIconButton(onClick = hapticClick(onClick), shapes = IconButtonDefaults.shapes(), modifier = modifier) {
-            AppGlyph(glyph, LocalContentColor.current)
+    FilledIconButton(onClick = hapticClick(onClick), shapes = IconButtonDefaults.shapes(), modifier = modifier) {
+        AppGlyph(glyph, LocalContentColor.current)
+    }
+}
+
+@Composable
+internal fun PageToolbarButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    IconButton(onClick = hapticClick(onClick), modifier = modifier, enabled = enabled,
+        shapes = IconButtonDefaults.shapes(), content = content)
+}
+
+@Composable
+internal fun PageChrome(modifier: Modifier, header: @Composable () -> Unit, content: @Composable () -> Unit) {
+    Column(modifier) {
+        header()
+        Box(Modifier.weight(1f)) { content() }
+    }
+}
+
+internal data class Choice<T>(val value: T, val label: String, val glyph: String? = null, val tag: String? = null)
+
+/** Connected choices wrap at the measured label width instead of shrinking text at large font scales. */
+@Composable
+internal fun <T> ChoiceGroup(choices: List<Choice<T>>, selected: T, onSelect: (T) -> Unit, enabled: Boolean = true) {
+    if (choices.isEmpty()) return
+    val style = MaterialTheme.typography.labelLarge
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val cellWidth = remember(choices, style, measurer, density) {
+        choices.maxOf { option ->
+            val textWidth = measurer.measure(option.label, style, softWrap = false).size.width
+            with(density) { textWidth.toDp() } + if (option.glyph != null) 48.dp else 24.dp
+        }.coerceAtLeast(48.dp)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val connected = cellWidth * choices.size + 2.dp * (choices.size - 1) <= maxWidth
+        FlowRow(Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(if (connected) 2.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            choices.forEachIndexed { index, option ->
+                val active = selected == option.value
+                val colors = MaterialTheme.colorScheme
+                val shape = when {
+                    !connected -> MaterialTheme.shapes.large
+                    index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShape
+                    index == choices.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShape
+                    else -> MaterialTheme.shapes.extraSmall
+                }
+                val frame = if (connected) Modifier.weight(1f) else Modifier
+                val click = hapticClick { if (!active) onSelect(option.value) }
+                Surface(selected = active, onClick = click, enabled = enabled,
+                    shape = if (active) CircleShape else shape,
+                    color = if (active) colors.primary else colors.surfaceContainerHighest,
+                    contentColor = if (active) colors.onPrimary else colors.onSurface,
+                    modifier = (option.tag?.let { frame.testTag(it) } ?: frame).heightIn(min = 48.dp)) {
+                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
+                        option.glyph?.let { AppGlyph(it, LocalContentColor.current, Modifier.size(18.dp)) }
+                        Text(option.label, style = style, textAlign = TextAlign.Center)
+                    }
+                }
+            }
         }
-    } else {
-        PageToolbarButton(onClick = onClick, modifier = modifier) { AppGlyph(glyph) }
     }
 }
 
@@ -109,32 +170,6 @@ internal fun PrimaryToolbarAction(glyph: String, onClick: () -> Unit, modifier: 
             Text(body, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (actionLabel.isNotEmpty()) AppPrimaryButton(onClick = onAction, modifier = actionModifier) {
                 VisualCenterText(actionLabel, modifier = Modifier.centerVisualText(), textAlign = TextAlign.Center)
-            }
-        }
-    }
-}
-
-@Composable internal fun NavGlyph(route: String, tint: Color) {
-    Canvas(Modifier.size(24.dp)) {
-        val s = size.width / 24f
-        fun p(x: Float, y: Float) = Offset(x*s,y*s)
-        when(route) {
-            "today" -> {
-                drawCircle(tint, 5*s, p(12f,12f), style = Stroke(1.8f*s))
-                repeat(8) { i -> val a = Math.PI*i/4; drawLine(tint,p((12+8.5*kotlin.math.cos(a)).toFloat(),(12+8.5*kotlin.math.sin(a)).toFloat()),p((12+10.5*kotlin.math.cos(a)).toFloat(),(12+10.5*kotlin.math.sin(a)).toFloat()),1.8f*s) }
-            }
-            "week" -> {
-                drawRoundRect(tint,p(3f,4f),androidx.compose.ui.geometry.Size(18*s,17*s),CornerRadius(3*s),style=Stroke(1.8f*s))
-                drawLine(tint,p(3f,9f),p(21f,9f),1.8f*s)
-                drawLine(tint,p(8f,2f),p(8f,6f),1.8f*s); drawLine(tint,p(16f,2f),p(16f,6f),1.8f*s)
-                drawRoundRect(tint,p(7f,12f),androidx.compose.ui.geometry.Size(4*s,5*s),CornerRadius(s))
-            }
-            "plans" -> {
-                drawRoundRect(tint,p(6f,3f),androidx.compose.ui.geometry.Size(15*s,15*s),CornerRadius(3*s),style=Stroke(1.8f*s))
-                drawRoundRect(tint,p(3f,7f),androidx.compose.ui.geometry.Size(14*s,14*s),CornerRadius(3*s),style=Stroke(1.8f*s))
-            }
-            else -> {
-                listOf(6f,12f,18f).forEachIndexed { i,y -> drawLine(tint,p(3f,y),p(21f,y),1.8f*s); drawCircle(tint,2.5f*s,p(if(i==1)15f else 8f,y)) }
             }
         }
     }

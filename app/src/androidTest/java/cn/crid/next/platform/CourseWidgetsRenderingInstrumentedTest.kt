@@ -107,7 +107,7 @@ class CourseWidgetsRenderingInstrumentedTest {
         assertEquals("09:00–09:45", breakCard.findViewById<TextView>(R.id.widget_course_time).text.toString())
         assertTrue(marked(update("09:00", square).single()))
         val current = update("09:05", square).single()
-        assertEquals(View.VISIBLE, current.findViewById<View>(R.id.widget_exam_dots).visibility)
+        assertEquals(View.VISIBLE, current.findViewById<View>(R.id.widget_event_symbol).visibility)
         assertTrue(marked(current))
 
         for ((size, weekly) in listOf(tall to false, minimumWeek to true, weekSquare to true)) {
@@ -135,6 +135,24 @@ class CourseWidgetsRenderingInstrumentedTest {
         assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_empty_panel).visibility)
         assertEquals(PlatformText.context(context, Language.EN).getString(R.string.platform_events_finished),
             root.findViewById<TextView>(R.id.widget_empty_caption).text.toString())
+    }
+
+    @Test fun weeklyHeadingShowsTodaysNextRoomEvenWithEarlierWeekdaysAboveTheFold() = onMain {
+        val plan = state(everyDay = true)
+        val root = inflateWidget(views(weekSquare, weekly = true, state = plan), weekSquare)
+        val summary = root.findViewById<TextView>(R.id.widget_current)
+        val heading = root.findViewById<View>(R.id.widget_heading)
+        val subtitle = root.findViewById<TextView>(R.id.widget_subtitle)
+        assertEquals("Up next", subtitle.text.toString())
+        assertEquals("11:00–12:00 · Wednesday course · North building 201", summary.text.toString())
+        assertTrue(heading.contentDescription.contains(summary.text))
+        assertTrue(summary.hasOnClickListeners())
+        views(weekSquare, weekly = true, state = plan, time = LocalTime.of(11, 10)).reapply(context, root)
+        assertEquals("In class", subtitle.text.toString())
+        views(weekSquare, weekly = true, state = plan, time = LocalTime.of(12, 0)).reapply(context, root)
+        assertEquals(View.GONE, summary.visibility)
+        assertEquals("", summary.text.toString())
+        assertFalse(heading.contentDescription.contains("Wednesday course"))
     }
 
     @Test fun twoByTwoTodayKeepsCompleteTimeAndRecognizableNameOnTheFirstScreen() = onMain {
@@ -360,8 +378,8 @@ class CourseWidgetsRenderingInstrumentedTest {
                 val text = body.findViewById<TextView>(R.id.widget_course_time)
                 val bounds = android.graphics.Rect(0, 0, text.width, text.height)
                 body.offsetDescendantRectToMyCoords(text, bounds)
-                val cardInset = body.widgetPixels(12f)
-                val topInset = body.widgetPixels(if (!weekly && size.height < 240f) 8f else 12f)
+                val cardInset = if (size == square) 0 else body.widgetPixels(12f)
+                val topInset = cardInset
                 assertTrue("Time insets at $size: $bounds", bounds.left >= cardInset && bounds.top >= topInset)
                 assertTrue("Time right inset at $size: $bounds", bounds.right <= body.width - cardInset)
             }
@@ -462,7 +480,7 @@ class CourseWidgetsRenderingInstrumentedTest {
         }
     }
 
-    @Test fun aCompactMakeupCardStillShowsItsLabelAndNeverInheritsTheExamPattern() = onMain {
+    @Test fun aCompactMakeupCardShowsItsSymbolAndAccessibleStatus() = onMain {
         val original = state()
         val source = today.minusDays(1)
         val lesson = Lesson(weeks = listOf(4), weekday = source.dayOfWeek.value, startTime = "11:00", endTime = "12:00")
@@ -474,16 +492,16 @@ class CourseWidgetsRenderingInstrumentedTest {
         val root = inflateWidget(views(square, state = fixture, holidays = holidays), square)
         val card = widgetRows(root).single().findViewById<View>(R.id.widget_course_body)
         val title = card.findViewById<TextView>(R.id.widget_course_name)
-        assertTrue(title.text.toString().trim().startsWith("Make-up"))
+        assertEquals("Math", title.text.toString())
         assertTrue(card.contentDescription.startsWith("Make-up class, Math"))
-        assertEquals(View.GONE, card.findViewById<View>(R.id.widget_exam_dots).visibility)
+        assertEquals(View.VISIBLE, card.findViewById<View>(R.id.widget_event_symbol).visibility)
         capture(root, "makeup-today")
         views(square, state = original).reapply(context, root)
         measure(root, square)
         assertEquals("Next course", widgetRows(root).single().findViewById<TextView>(R.id.widget_course_name).text.toString())
     }
 
-    @Test fun sameNameExamAndClassRetainTheirLabelsAndDistinctPatternsWhenReapplied() = onMain {
+    @Test fun sameNameExamAndClassRetainDistinctSymbolsWhenReapplied() = onMain {
         val fixture = state()
         val plan = requireNotNull(fixture.plan)
         val course = plan.courses.first { it.id == "next" }.copy(name = "Topology")
@@ -493,19 +511,18 @@ class CourseWidgetsRenderingInstrumentedTest {
         val root = inflateWidget(views(tall, state = mixed), tall)
         val cards = widgetRows(root).map { it.findViewById<View>(R.id.widget_course_body) }
         assertEquals(2, cards.size)
-        val marked = cards.single { it.findViewById<View>(R.id.widget_exam_dots).visibility == View.VISIBLE }
+        val marked = cards.single { it.findViewById<View>(R.id.widget_event_symbol).visibility == View.VISIBLE }
         assertTrue(marked.contentDescription.startsWith("Exam, Topology"))
         assertFalse(marked.contentDescription.contains("999"))
         val title = marked.findViewById<TextView>(R.id.widget_course_name).text
-        assertTrue(title.toString().trim().startsWith("Exam"))
-        assertTrue(title is android.text.Spanned &&
-            title.getSpans(0, title.length, android.text.style.BackgroundColorSpan::class.java).isNotEmpty())
+        assertEquals("Topology", title.toString())
+        assertEquals("Exam", marked.findViewById<View>(R.id.widget_event_symbol).contentDescription)
         val plain = cards.single { it !== marked }
         assertEquals("Topology", plain.findViewById<TextView>(R.id.widget_course_name).text.toString())
         capture(root, "exam-today")
         views(tall, state = fixture, dark = true).reapply(context, root)
         measure(root, tall)
-        assertTrue(widgetRows(root).all { it.findViewById<View>(R.id.widget_exam_dots).visibility == View.GONE })
+        assertTrue(widgetRows(root).all { it.findViewById<View>(R.id.widget_event_symbol).visibility == View.GONE })
     }
 
     @Test fun themeReapplyUpdatesBothTheWidgetSurfaceAndVisibleCourseText() = onMain {
@@ -519,36 +536,27 @@ class CourseWidgetsRenderingInstrumentedTest {
         assertNotEquals(lightText, widgetRows(root).single().findViewById<TextView>(R.id.widget_course_name).currentTextColor)
     }
 
-    @Test fun reapplyingMaterialAndGlassKeepsTheDateReadableAndTheCurrentDayDistinct() = onMain {
+    @Test fun reapplyingLightAndDarkKeepsTheDateReadableAndTheCurrentDayDistinct() = onMain {
         val data = state(everyDay = true)
         val root = inflateWidget(views(weekSquare, true, data), weekSquare)
         val panel = root.findViewById<View>(R.id.widget_root)
         for (dark in listOf(false, true)) {
             val mode = if (dark) "dark" else "light"
             val wallpaper = if (dark) Color.WHITE else Color.BLACK
-            fun render(glass: Boolean, percent: Int): Int {
-                val settings = data.settings.copy(liquidGlassEnabled = glass, liquidGlassTinted = percent > 0,
-                    liquidGlassTintPercent = percent.coerceAtLeast(1))
-                views(weekSquare, true, data.copy(settings = settings), dark).reapply(context, root)
-                measure(root, weekSquare)
-                val colors = appColorScheme(context, dark, glass)
-                val currentDay = weekGrid(root).getChildAt(2)
-                val selectedFill = requireNotNull(currentDay.backgroundTintList).defaultColor
-                assertEquals(colors.primaryContainer.toArgb(), selectedFill)
-                val date = currentDay.findViewById<TextView>(R.id.widget_day_number)
-                assertTrue(ColorUtils.calculateContrast(date.currentTextColor, selectedFill) >= 4.5)
-                val tint = requireNotNull(panel.backgroundTintList).defaultColor
-                if (!glass) assertEquals(colors.surfaceContainerLow.toArgb(), tint)
-                val heading = root.findViewById<TextView>(R.id.widget_title)
-                assertTrue(ColorUtils.calculateContrast(heading.currentTextColor, ColorUtils.compositeColors(tint, wallpaper)) >= 3)
-                if (percent == 0) capture(root, "week-${if (glass) "glass" else "material"}-$mode")
-                return Color.alpha(tint)
-            }
-            val clear = render(true, 0)
-            val tinted = render(true, 50)
-            if (clear < 255) assertTrue(tinted > clear)
-            assertEquals(255, render(true, 100))
-            assertEquals(255, render(false, 0))
+            views(weekSquare, true, data, dark).reapply(context, root)
+            measure(root, weekSquare)
+            val colors = appColorScheme(context, dark)
+            val currentDay = weekGrid(root).getChildAt(2)
+            val selectedFill = requireNotNull(currentDay.backgroundTintList).defaultColor
+            assertEquals(colors.primary.toArgb(), selectedFill)
+            val date = currentDay.findViewById<TextView>(R.id.widget_day_number)
+            assertTrue(ColorUtils.calculateContrast(date.currentTextColor, selectedFill) >= 4.5)
+            val tint = requireNotNull(panel.backgroundTintList).defaultColor
+            assertEquals(colors.surfaceContainerLow.toArgb(), tint)
+            val heading = root.findViewById<TextView>(R.id.widget_title)
+            assertTrue(ColorUtils.calculateContrast(heading.currentTextColor, ColorUtils.compositeColors(tint, wallpaper)) >= 3)
+            capture(root, "week-material-$mode")
+            assertEquals(255, Color.alpha(tint))
         }
     }
 

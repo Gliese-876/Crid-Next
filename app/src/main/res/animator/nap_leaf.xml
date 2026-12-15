@@ -1,0 +1,4 @@
+<objectAnimator xmlns:android="http://schemas.android.com/apk/res/android"
+    android:propertyName="translateY" android:valueFrom="-4" android:valueTo="6" android:valueType="floatType"
+    android:duration="2080" android:interpolator="@android:anim/accelerate_decelerate_interpolator"
+    android:repeatMode="reverse" android:repeatCount="infinite" />

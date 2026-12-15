@@ -43,7 +43,7 @@ enum HolidaySettingsError: LocalizedError {
     case invalidMapping
 
     var errorDescription: String? {
-        String(localized: "Choose a different teaching date for each confirmed make-up day.")
+        String(crid: "Choose a different teaching date for each confirmed make-up day.")
     }
 }
 
@@ -69,14 +69,14 @@ enum ChineseHoliday: String, CaseIterable, Codable, Sendable {
 
     var name: String {
         switch self {
-        case .newYear: String(localized: "New Year's Day")
-        case .springFestival: String(localized: "Spring Festival")
-        case .qingming: String(localized: "Qingming Festival")
-        case .laborDay: String(localized: "Labor Day")
-        case .dragonBoat: String(localized: "Dragon Boat Festival")
-        case .midAutumn: String(localized: "Mid-Autumn Festival")
-        case .nationalDay: String(localized: "National Day")
-        case .adjustment: String(localized: "Day Off")
+        case .newYear: String(crid: "New Year's Day")
+        case .springFestival: String(crid: "Spring Festival")
+        case .qingming: String(crid: "Qingming Festival")
+        case .laborDay: String(crid: "Labor Day")
+        case .dragonBoat: String(crid: "Dragon Boat Festival")
+        case .midAutumn: String(crid: "Mid-Autumn Festival")
+        case .nationalDay: String(crid: "National Day")
+        case .adjustment: String(crid: "Day Off")
         }
     }
 }

@@ -52,9 +52,6 @@ private inline fun <T : Any> mergeEntries(
 private fun mergeSettings(old: Settings, changed: Settings, live: Settings): Settings =
     if (old == changed) live else live.copy(
         theme = if (changed.theme != old.theme) changed.theme else live.theme,
-        liquidGlassEnabled = if (changed.liquidGlassEnabled != old.liquidGlassEnabled) changed.liquidGlassEnabled else live.liquidGlassEnabled,
-        liquidGlassTinted = if (changed.liquidGlassTinted != old.liquidGlassTinted) changed.liquidGlassTinted else live.liquidGlassTinted,
-        liquidGlassTintPercent = if (changed.liquidGlassTintPercent != old.liquidGlassTintPercent) changed.liquidGlassTintPercent else live.liquidGlassTintPercent,
         language = if (changed.language != old.language) changed.language else live.language,
         weekStartsSunday = if (changed.weekStartsSunday != old.weekStartsSunday) changed.weekStartsSunday else live.weekStartsSunday,
         holidaysEnabled = if (changed.holidaysEnabled != old.holidaysEnabled) changed.holidaysEnabled else live.holidaysEnabled,

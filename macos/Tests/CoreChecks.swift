@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import QuartzCore
+import PDFKit
+import ImageIO
 
 @main
 struct CoreChecks {
@@ -9,6 +11,7 @@ struct CoreChecks {
             ("Upstream example and UTF-8 BOM", checkUpstreamExample),
             ("Android export fields and semantic round-trip", checkExchange),
             ("Android's byte limit on timetable exports", checkExportSize),
+            ("Campus semester checks across academic years", checkCampusTerm),
             ("BNU exports match the six upstream fixtures", checkCampusExports),
             ("Compressed XLSX, shared strings and formula rejection", checkCampusXlsx),
             ("Chinese HTML encodings and empty grid fields", checkCampusHTML),
@@ -29,6 +32,14 @@ struct CoreChecks {
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
             ("Local storage revisions and selection", checkStoredRevisions),
+            ("Semester changes, legacy migration and atomic rollback", checkSemesters),
+            ("Collision lanes and selectable meetings in narrow windows", checkLanes),
+            ("Schedule display, live breaks and other weeks", checkPresentation),
+            ("Import merge, replacement and conflicts", checkPlanImports),
+            ("Full date ranges, PNG strips and searchable PDF", checkExports),
+            ("Course contrast in light and dark appearances", checkTones),
+            ("Stable local date across export pages", checkExportCalendar),
+            ("Optical centering for date numbers, widgets and exported labels", checkOptics),
             ("Course edits stay within the selected term", checkCourseEdits),
             ("Corruption preserves local files", checkCorruptStorage)
         ]
@@ -1082,6 +1093,249 @@ struct CoreChecks {
             try expect(storage.delete(secondReference).timetable == first, "Deleting active timetable selects a remaining timetable")
             let empty = try storage.delete(updatedReference)
             try expect(empty.index.active == nil && empty.timetable == nil, "Deleting the last timetable clears the selection")
+        }
+    }
+
+    private static func checkSemesters() throws {
+        try withTemporaryStorage { storage in
+            let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
+            let first = SavedTimetable(plan: try PlanCodec.decode(Data(contentsOf: exampleURL)), term: term)
+            let reference = TimetableReference(id: first.id, revision: UUID(), name: first.plan.name)
+            let indexURL = storage.directory.appending(path: "index.json")
+            try FileManager.default.createDirectory(at: storage.directory, withIntermediateDirectories: true)
+            let legacy = try JSONEncoder().encode(TimetableIndex(timetables: [reference], activeID: first.id))
+            try legacy.write(to: indexURL)
+            try JSONEncoder().encode(first).write(to: storage.directory.appending(path: reference.revision.uuidString + ".json"))
+            let previous = try storage.loadSelection()
+            try expect(Data(contentsOf: indexURL) == legacy, "Reading an independent plan does not rewrite the index")
+            let shared = try unwrap(previous.index.selectedTerm)
+            let second = SavedTimetable(plan: PlanPackage(name: "Alternative", courses: []), term: term)
+            let added = try storage.save(second, replacing: nil, semester: shared)
+            try expect(added.index.terms.count == 1 && added.index.plans(in: shared.id).count == 2, "Two plans share a term")
+            var updated = shared
+            updated.schedule.periods[0].start = "07:50"
+            let changed = try storage.saveSemester(updated, replacing: shared)
+            for item in changed.index.timetables {
+                try expect(storage.load(item).term == updated.schedule, "All plans use the new bell times")
+            }
+            let before = try Data(contentsOf: indexURL)
+            var broken = updated
+            broken.schedule.periods.removeLast(11)
+            try expectRejected { try storage.saveSemester(broken, replacing: updated) }
+            try expect(Data(contentsOf: indexURL) == before, "A mismatched period cannot partially replace a term")
+            do {
+                _ = try storage.deleteSemester(shared, plans: added.index.timetables)
+                throw CheckFailure("An old term cannot delete a newer plan")
+            } catch StorageError.changed {}
+            let extra = AcademicTerm(name: "New", schedule: term)
+            let empty = try storage.saveSemester(extra, replacing: nil)
+            try expect(empty.timetable == nil && empty.index.selectedTerm == extra, "Terms can be created without a plan")
+            try expect(storage.loadSelection().index.selectedTerm == extra, "An empty term survives reopening")
+            let selected = try storage.selectSemester(shared.id)
+            try expect(selected.timetable?.id == first.id, "Selecting a term loads its first plan")
+            let remaining = try storage.deleteSemester(updated, plans: changed.index.plans(in: shared.id))
+            try expect(remaining.timetable == nil && remaining.index.selectedTerm == extra, "Removing a term removes only its own plans")
+        }
+    }
+
+    private static func checkLanes() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-20")
+        let courses = [("Math", "08:00", "09:35"), ("Art", "08:30", "09:00"),
+                       ("Test", "08:45", "10:00"), ("Music", "10:00", "11:00")].map { name, start, end in
+            Course(name: name, lessons: [Lesson(date: term.startDate, startTime: start, endTime: end)], isExam: name == "Test")
+        }
+        let plan = SavedTimetable(plan: PlanPackage(name: "Overlap", courses: courses), term: term)
+        let engine = ScheduleEngine(timetable: plan, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        let date = try unwrap(ScheduleDate.parse(term.startDate, calendar: engine.calendar))
+        let day = engine.schedule(on: date)
+        let now = date.addingTimeInterval(8 * 3600 + 50 * 60)
+        let wide = LessonPlacement.place(day.lessons, minimumMinutes: 20, maximumLanes: 3, at: now)
+        try expect(wide.map(\.lanes) == [3, 3, 3, 1] && wide.map(\.lane) == [0, 1, 2, 0], "Wide columns leave each meeting selectable")
+        let narrow = LessonPlacement.place(day.lessons, minimumMinutes: 20, maximumLanes: 2, at: now)
+        try expect(narrow.count == 2 && narrow[0].choices.count == 3 && narrow[0].lesson.isExam,
+                   "The popover retains all three meetings and gives the ongoing exam priority")
+        try expect(narrow[0].startMinute == 480 && narrow[0].endMinute == 600 && narrow[1].choices.isEmpty,
+                   "The group's full occupied time excludes the next course")
+    }
+
+    private static func checkPresentation() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-20")
+        var editable = term
+        var editor = TermDateEditor()
+        editor.update(&editable, field: .weeks, weeks: 3, timeZone: .gmt)
+        try expect(editable.endDate == "2026-09-27", "The start anchors a change to the week count")
+        let end = try unwrap(ScheduleDate.parse("2026-10-04", calendar: ScheduleDate.calendar(in: .gmt)))
+        editor.update(&editable, field: .end, date: end, timeZone: .gmt)
+        try expect(editable.startDate == "2026-09-14" && editable.weekCount == 3, "The last two manual values win")
+        editor.update(&editable, field: .weeks, weeks: 4, timeZone: .gmt)
+        try expect(editable.startDate == term.startDate, "An end date can also anchor a week-count edit")
+        let course = Course(name: "Mechanics", lessons: [
+            Lesson(weeks: [1], weekday: 1, startPeriod: 1, endPeriod: 1),
+            Lesson(weeks: [1], weekday: 1, startPeriod: 2, endPeriod: 2),
+            Lesson(weeks: [2], weekday: 1, startPeriod: 3, endPeriod: 3)
+        ])
+        let plan = SavedTimetable(plan: PlanPackage(name: "Test", courses: [course]), term: term)
+        let engine = ScheduleEngine(timetable: plan, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        let date = try unwrap(ScheduleDate.parse(term.startDate, calendar: engine.calendar))
+        let day = engine.schedule(on: date, includingOtherWeeks: true).forDisplay()
+        try expect(term.weekCount == 2 && term.breaks(.both).count == 2, "Term dates and lunch and evening breaks")
+        try expect(day.lessons.count == 2 && day.lessons[1].isOtherWeek, "Reference meetings remain visible separately")
+        let joined = day.lessons[0]
+        try expect(joined.timeRange == "08:00–09:40" && joined.teachingIntervals.count == 2, "Adjacent period projection")
+        let pause = date.addingTimeInterval(8 * 3600 + 45 * 60)
+        let agenda = DayAgenda(engine: engine, at: pause)
+        let alerts = LessonReminder.upcoming(engine: engine, after: date, minutes: 15)
+        try expect(alerts.count == 3 && alerts.first?.due == joined.start.addingTimeInterval(-900),
+                   "Reminder planning respects the selected lead time and ignores inactive weeks")
+        try expect(LessonReminder.upcoming(engine: engine, after: pause, minutes: 0).first?.lessons.first?.startMinute == 535,
+                   "The following period still has an independent reminder")
+        try expect(!joined.isInProgress(at: pause) && agenda.current.isEmpty && agenda.next.first?.startMinute == 535,
+                   "A real break points to the next period")
+        try expect(agenda.day.lessons.count == 1 && !day.lessons[1].isInProgress(at: day.lessons[1].start),
+                   "Reference courses cannot appear as live events")
+        try expect(DayAgenda(engine: engine, at: joined.start).current.first?.end == joined.end, "Live agenda follows the full class")
+    }
+
+    private static func checkPlanImports() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-20")
+        let original = Course(name: "Math", color: -42, credits: "3", extra: ["Group": "A"],
+                              lessons: [Lesson(weeks: [1, 2], weekday: 1, startPeriod: 1, endPeriod: 2)])
+        let target = SavedTimetable(plan: PlanPackage(name: "Fall", courses: [original]), term: term)
+        var duplicate = original
+        duplicate.name = "ＭＡＴＨ"
+        duplicate.lessons[0].weeks = [2, 1]
+        duplicate.extra["Group"] = "B"
+        let exam = Course(name: "Math", lessons: [Lesson(date: "2026-09-07", startTime: "08:30", endTime: "09:00")], isExam: true)
+        let source = PlanPackage(name: "Transfer", courses: [duplicate, exam])
+        let merge = try PlanImport(source: source, term: term, mode: .merge, target: target, name: "Fall")
+        try expect(merge.result.id == target.id && merge.conflictCount == 1 && merge.duplicateCount == 1, "Conflict and duplicate count")
+        try expect(merge.result.plan.courses.count == 2 && merge.result.plan.courses[1].isExam, "Exam retains its identity")
+        try expect(merge.result.plan.courses[0].extra.values.sorted() == ["A", "B"], "Conflicting metadata is retained")
+        let replacement = try PlanImport(source: .init(name: "New", courses: [original]), term: term,
+                                         mode: .replace, target: target, name: "Revised")
+        try expect(replacement.result.id == target.id && replacement.result.plan.name == "Revised", "Replacement retains the plan ID")
+        try expectRejected { try PlanImport(source: .init(name: "Exam", courses: [exam]), term: term,
+                                           mode: .replace, target: target, name: "Revised") }
+    }
+
+    private static func checkCampusTerm() throws {
+        let spring = try unwrap(CampusTerm("2026-2027 学年春季学期"))
+        let autumn = try unwrap(CampusTerm("2026-2027学年第一学期"))
+        try expect(spring.year == 2027 && !spring.autumn, "Spring occurs in the second calendar year")
+        try expect(autumn.year == 2026 && autumn.autumn, "Autumn occurs in the first calendar year")
+        try expect(CampusTerm("2026–2027 學年 第二學期") == spring, "Traditional Chinese academic term")
+        try expect(CampusTerm("Autumn 2026") == autumn, "English academic term")
+        let term = AcademicTerm(name: "Timetable", schedule: ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10"))
+        try expect(autumn.matches(term) && !spring.matches(term), "Use dates when the title is not a semester")
+        try expect(CampusTerm("2026-2027") == nil, "A school year alone must not rule out either semester")
+    }
+
+    private static func checkExportCalendar() throws {
+        let term = ScheduleTerm(startDate: "2026-12-14", endDate: "2026-12-27")
+        let plan = SavedTimetable(plan: PlanPackage(name: "Test", courses: []), term: term)
+        let calendar = ScheduleDate.calendar(in: .gmt)
+        let first = try unwrap(ScheduleDate.parse("2026-12-14", calendar: calendar))
+        let instant = first.addingTimeInterval(36*3600)
+        let pages = try ExportUnit.pages(scope: .week, from: first, through: first.addingTimeInterval(8*86400),
+            semesterName: "Winter", timetable: plan, holidays: HolidaySettings(enabled: false), otherWeeks: false,
+            timeZone: .gmt, asOf: instant)
+        try expect(pages.count == 2 && pages.allSatisfy { $0.today == calendar.startOfDay(for: instant) },
+                   "Preview and all pages share the same local day across a long export")
+        let all = pages.flatMap { $0.weeks.joined().compactMap { $0?.date } }
+        try expect(all.filter { $0 == pages[0].today }.count == 1, "A single date is marked in the exported range")
+    }
+
+    private static func checkOptics() throws {
+        for size: CGFloat in [10, 13, 17, 34] {
+            let font = NSFont.systemFont(ofSize: size, weight: .semibold)
+            let positions = (1...31).map { OpticalAlignment.shift(String($0), font: font) }
+            try expect(positions.allSatisfy { $0.isFinite && abs($0) <= size * 0.085 + 0.001 },
+                       "Every date stays within its original slot")
+            try expect(positions[14] < 0, "The heavier right digit of 15 moves towards the center")
+            try expect(abs(positions[7]) < size * 0.02, "A balanced glyph such as 8 needs little correction")
+            try expect(OpticalAlignment.shift("11:10", font: font) == 0, "Clocks keep their fixed columns")
+            try expect(OpticalAlignment.shift("15", font: font) == positions[14], "Cached positions are deterministic")
+        }
+    }
+
+    private static func checkTones() throws {
+        for red in stride(from: UInt32(0), through: 255, by: 51) {
+            for green in stride(from: UInt32(0), through: 255, by: 51) {
+                for blue in stride(from: UInt32(0), through: 255, by: 51) {
+                    let color = Int32(bitPattern: 0xFF000000 | red << 16 | green << 8 | blue)
+                    for dark in [false, true] {
+                        for live in [false, true] {
+                            for exam in [false, true] {
+                                let tone = CourseTone(color: color, index: 0, exam: exam, dark: dark, active: live)
+                                try expect(CourseTone.ratio(tone.ink, tone.fill) >= 4.5, "Legible custom course tones")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func checkExports() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2027-01-10")
+        let hidden = "SENSITIVE_0123456789"
+        let course = Course(name: "Algebra", lessons: [
+            Lesson(weeks: Array(1...18), weekday: 1, startPeriod: 1, endPeriod: 2, location: "A101", teacher: "Teacher", note: hidden),
+            Lesson(weeks: [2], weekday: 0, note: hidden, unscheduled: true)
+        ])
+        let exam = Course(name: "Algebra", lessons: [
+            Lesson(weekday: 1, date: term.startDate, startTime: "08:00", endTime: "09:10", location: "B202", note: "座位号：9876\n" + hidden)
+        ], isExam: true)
+        let timetable = SavedTimetable(plan: PlanPackage(name: "Demo", courses: [course, exam]), term: term)
+        let calendar = ScheduleDate.calendar(in: .gmt)
+        let first = try unwrap(ScheduleDate.parse(term.startDate, calendar: calendar))
+        let through = first.addingTimeInterval(8 * 86400)
+        func pages(_ scope: ExportScope) throws -> [ExportUnit] {
+            try ExportUnit.pages(scope: scope, from: first, through: through, semesterName: "Autumn",
+                                 timetable: timetable, holidays: HolidaySettings(enabled: false), otherWeeks: true, timeZone: .gmt)
+        }
+        try expect(pages(.day).count == 9 && pages(.week).count == 2, "Inclusive days and weeks")
+        try expect(pages(.month).count == 1 && pages(.semester)[0].weeks.count == 18, "Month and semester pagination")
+        let documents = try pages(.week)
+        try expect(documents[0].pending(in: documents[0].weeks) == 0 && documents[1].pending(in: documents[1].weeks) == 1,
+                   "Pending meetings are counted in the selected range")
+        for scope in ExportScope.allCases {
+            let unit = try pages(scope)[0]
+            let page = try TimetablePage(unit: unit, index: 0, count: 1, dark: false)
+            try expect(page.examCount == 1 && page.courseBounds.count >= 2, "Each view keeps simultaneous lessons distinct")
+            for (index, bounds) in page.courseBounds.enumerated() {
+                try expect(CGRect(origin: .zero, size: page.size).contains(bounds), "Course bounds must stay inside the page")
+                try expect(!page.courseBounds.dropFirst(index + 1).contains(where: {
+                    $0.intersects(bounds.insetBy(dx: 0.1, dy: 0.1))
+                }), "Overlapping events must have independent paper rows")
+            }
+        }
+        try withTemporaryStorage { storage in
+            try FileManager.default.createDirectory(at: storage.directory, withIntermediateDirectories: true)
+            let pdfURL = storage.directory.appending(path: "Test.pdf")
+            try TimetablePage.writePDF(documents, dark: true, to: pdfURL, symbol: nil)
+            let pdf = try unwrap(PDFDocument(url: pdfURL))
+            let text = pdf.string ?? ""
+            try expect(pdf.pageCount == 2 && text.contains("Algebra") && text.contains("A101") && text.contains("B202"),
+                       "PDF text remains searchable across dates")
+            try expect(!text.contains(hidden) && !text.contains("9876"), "No seat or private notes in shared documents")
+            let urls = try TimetablePage.writeImages(documents, dark: false, scale: 2, to: storage.directory, symbol: nil)
+            let second = try TimetablePage.writeImages(documents, dark: false, scale: 1, to: storage.directory, symbol: nil)
+            try expect(urls.count == 2 && Set(urls).isDisjoint(with: second), "Exporting again preserves existing images")
+            let source = try unwrap(CGImageSourceCreateWithURL(urls[0] as CFURL, nil))
+            let image = try unwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let page = try TimetablePage(unit: documents[0], index: 0, count: documents.count, dark: false)
+            let preview = try page.preview(maximum: max(page.size.width, page.size.height) * 2, symbol: nil)
+            try expect(image.width == preview.width && image.height == preview.height, "Scaled PNG dimensions match preview")
+            func bytes(_ image: CGImage) throws -> Data {
+                let ctx = try unwrap(CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                               bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                return Data(bytes: try unwrap(ctx.data), count: ctx.bytesPerRow * ctx.height)
+            }
+            let a = try bytes(image), b = try bytes(preview)
+            try expect(a == b, "Streamed PNG rows match the single-pass preview")
         }
     }
 

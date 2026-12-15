@@ -75,10 +75,7 @@ class AppRepository private constructor(private val context: Application) {
     private fun loadState(): AppState {
         if (!dataFile.baseFile.exists() && !File(dataFile.baseFile.path + ".bak").exists()) return AppState()
         return try {
-            val saved = dataFile.openRead().buffered().use { json.decodeFromStream<AppState>(it) }
-            if (saved.settings.theme == ThemeMode.LIQUID_GLASS) {
-                saved.copy(settings = saved.settings.copy(theme = ThemeMode.SYSTEM, liquidGlassEnabled = true))
-            } else saved
+            dataFile.openRead().buffered().use { json.decodeFromStream<AppState>(it) }
         } catch (_: Exception) { loadFailure = true; AppState() }
     }
     suspend fun update(transform: (AppState) -> AppState) = withContext(Dispatchers.IO) {
@@ -237,12 +234,7 @@ internal fun refreshForChange(previous: AppState, next: AppState): Refresh {
         hapticFeedbackEnabled = settings.hapticFeedbackEnabled,
         timetableBreakDisplay = settings.timetableBreakDisplay,
     )
-    val appearance = local.copy(
-        theme = settings.theme,
-        liquidGlassEnabled = settings.liquidGlassEnabled,
-        liquidGlassTinted = settings.liquidGlassTinted,
-        liquidGlassTintPercent = settings.liquidGlassTintPercent,
-    )
+    val appearance = local.copy(theme = settings.theme)
     return when {
         previous.copy(settings = appearance) != next -> Refresh.SCHEDULE
         local == settings -> Refresh.NONE

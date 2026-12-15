@@ -19,12 +19,16 @@ struct WidgetClass: Identifiable {
     let endMinute: Int
     var isExam = false
     var isMakeup = false
+    var teachingIntervals: [DateInterval] = []
 
     var timeRange: String {
         "\(ScheduleTime.format(startMinute))–\(ScheduleTime.format(endMinute))"
     }
 
-    func isInClass(at date: Date) -> Bool { start <= date && date < end }
+    func isInClass(at date: Date) -> Bool {
+        start <= date && date < end && (teachingIntervals.isEmpty ||
+            teachingIntervals.contains { $0.start <= date && date < $0.end })
+    }
 }
 
 extension WidgetClass {
@@ -39,7 +43,8 @@ extension WidgetClass {
             startMinute: lesson.startMinute,
             endMinute: lesson.endMinute,
             isExam: lesson.isExam,
-            isMakeup: !lesson.isExam && lesson.status == .makeup
+            isMakeup: !lesson.isExam && lesson.status == .makeup,
+            teachingIntervals: lesson.teachingIntervals
         )
     }
 }
@@ -63,6 +68,10 @@ struct WidgetDay: Identifiable {
         let active = classes.indices.lazy.filter { classes[$0].isInClass(at: now) }
         var selected = Set(active.filter { classes[$0].isExam }.prefix(maximum))
         for index in active {
+            if selected.count == maximum { break }
+            selected.insert(index)
+        }
+        for index in classes.indices where classes[index].end > now {
             if selected.count == maximum { break }
             selected.insert(index)
         }
@@ -109,49 +118,7 @@ struct ScheduleWidgetEntry: TimelineEntry {
 
     let date: Date
     let content: Content
-}
-
-struct ScheduleWidgetTimeline: TimelineProvider {
-    let mode: ScheduleWidgetMode
-
-    func placeholder(in context: Context) -> ScheduleWidgetEntry {
-        .sample(for: mode)
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (ScheduleWidgetEntry) -> Void) {
-        let now = Date()
-        do {
-            guard let active = try TimetableStorage.loadActive() else {
-                completion(context.isPreview ? .sample(for: mode, at: now)
-                           : ScheduleWidgetEntry(date: now, content: .missingTimetable))
-                return
-            }
-            let schedule = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
-            completion(schedule.snapshot(for: mode, at: now))
-        } catch {
-            completion(context.isPreview ? .sample(for: mode, at: now)
-                       : ScheduleWidgetEntry(date: now, content: .unavailable))
-        }
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<ScheduleWidgetEntry>) -> Void) {
-        let now = Date()
-        do {
-            guard let active = try TimetableStorage.loadActive() else {
-                // The app requests a reload after saving or activating a timetable.
-                completion(Timeline(entries: [ScheduleWidgetEntry(date: now, content: .missingTimetable)], policy: .never))
-                return
-            }
-            completion(WidgetSchedule(timetable: active.timetable, holidays: active.holidays).timeline(for: mode, at: now))
-        } catch {
-            let day = Calendar.current.startOfDay(for: now)
-            let retry = Calendar.current.date(byAdding: .day, value: 1, to: day)
-            completion(Timeline(
-                entries: [ScheduleWidgetEntry(date: now, content: .unavailable)],
-                policy: retry.map { .after($0) } ?? .never
-            ))
-        }
-    }
+    var interface = WidgetInterface()
 }
 
 /// The projection keeps display fields only. A full course graph never becomes a timeline entry.
@@ -209,7 +176,7 @@ struct WidgetSchedule {
     }
 
     private func day(_ schedule: ScheduleDay) -> WidgetDay {
-        WidgetDay(date: schedule.date, classes: schedule.lessons.map(WidgetClass.init),
+        WidgetDay(date: schedule.date, classes: schedule.forDisplay().lessons.map(WidgetClass.init),
                   weekNumber: schedule.week, holiday: schedule.status.holiday)
     }
 

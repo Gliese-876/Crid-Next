@@ -13,46 +13,34 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-internal fun rememberAppColorScheme(dark: Boolean, liquidGlass: Boolean): ColorScheme {
+internal fun rememberAppColorScheme(dark: Boolean): ColorScheme {
     val context = LocalContext.current
-    return remember(context, LocalConfiguration.current, dark, liquidGlass) {
-        appColorScheme(context, dark, liquidGlass)
+    return remember(context, LocalConfiguration.current, dark) {
+        appColorScheme(context, dark)
     }
 }
 
 /** Android supplies the user's palette independently of the app's light or dark preference. */
-internal fun appColorScheme(context: Context, dark: Boolean, liquidGlass: Boolean): ColorScheme = when {
-    liquidGlass -> cridColorScheme(dark).withLiquidGlassColors(dark)
+internal fun appColorScheme(context: Context, dark: Boolean): ColorScheme = when {
     dark -> dynamicDarkColorScheme(context)
     else -> dynamicLightColorScheme(context)
 }
 
-/** Exports and glass surfaces retain their palette when the system accent changes. */
+/** Paper and ink remain predictable on other displays and in print. */
 fun cridColorScheme(dark: Boolean): ColorScheme = if (dark) {
     darkColorScheme(
-        primary = Color(0xFFC8BEFF), onPrimary = Color(0xFF30245E),
-        primaryContainer = Color(0xFF493B78), secondary = Color(0xFFB5C5FF),
-        background = Color(0xFF121219), surface = Color(0xFF121219),
-        surfaceContainerLow = Color(0xFF1C1B25), surfaceContainer = Color(0xFF23222E),
+        primary = Color(0xFFADC9FF), onPrimary = Color(0xFF092C63),
+        primaryContainer = Color(0xFF223F6A), onPrimaryContainer = Color(0xFFDDEAFF),
+        secondary = Color(0xFF82D5C0), background = Color(0xFF10151E), surface = Color(0xFF10151E),
+        onSurface = Color(0xFFF2F5FC), onSurfaceVariant = Color(0xFFB8C3D7), outlineVariant = Color(0xFF465367),
+        surfaceContainerLow = Color(0xFF171F2B), surfaceContainer = Color(0xFF1E2838),
     )
 } else {
     lightColorScheme(
-        primary = Color(0xFF6650AA), onPrimary = Color.White,
-        primaryContainer = Color(0xFFE9E0FF), onPrimaryContainer = Color(0xFF2A194D),
-        secondary = Color(0xFF526AB3), background = Color(0xFFFAF9FE),
-        surface = Color(0xFFFAF9FE), surfaceContainerLow = Color(0xFFF0EEF8),
-        surfaceContainer = Color(0xFFEAE7F3),
-    )
-}
-
-internal fun ColorScheme.withLiquidGlassColors(dark: Boolean): ColorScheme = if (dark) {
-    copy(
-        background = Color(0xFF101012), surface = Color(0xFF1C1C1E),
-        surfaceContainerLow = Color(0xFF202022), surfaceContainer = Color(0xFF29292C),
-    )
-} else {
-    copy(
-        background = Color(0xFFF6F6F8), surface = Color.White,
-        surfaceContainerLow = Color(0xFFF3F3F5), surfaceContainer = Color(0xFFEDEDF0),
+        primary = Color(0xFF245ABC), onPrimary = Color.White,
+        primaryContainer = Color(0xFFDCE8FF), onPrimaryContainer = Color(0xFF0E326A),
+        secondary = Color(0xFF176B60), background = Color(0xFFFBFCFF), surface = Color(0xFFFBFCFF),
+        onSurface = Color(0xFF13233B), onSurfaceVariant = Color(0xFF4F6077), outlineVariant = Color(0xFFB8C6DA),
+        surfaceContainerLow = Color(0xFFF2F5FB), surfaceContainer = Color(0xFFEAF0FA),
     )
 }

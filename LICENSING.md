@@ -8,7 +8,7 @@ Crid Next 贡献者有权许可的原创代码、构建脚本、测试、文档�
 
 | 内容 | 适用条款 | 随附材料 |
 | --- | --- | --- |
-| Kotlin、kotlinx、AndroidX、Compose、Material、Backdrop、Shapes、Guava ListenableFuture、JSpecify 和 JetBrains 注解 | [Apache License 2.0](third_party/licenses/Apache-2.0.txt) | 许可、适用的版权及 NOTICE 声明。分发修改过的文件时注意标明修改。 |
+| Kotlin、kotlinx、AndroidX、Compose、Material、Material Symbols Rounded、Guava ListenableFuture、JSpecify 和 JetBrains 注解 | [Apache License 2.0](third_party/licenses/Apache-2.0.txt) | 许可、适用的版权及 NOTICE 声明。分发修改过的文件时注意标明修改。 |
 | jsoup 1.18.3 | [jsoup 的 MIT 许可](third_party/licenses/jsoup-MIT.txt) | 该库的版权和许可声明。 |
 | JExcelAPI 2.6.12 | [GNU 宽通用公共许可证第 2.1 版或更新版本](third_party/licenses/LGPL-2.1-or-later.txt) | 许可、对应源码、可重新链接的应用材料和[重建方法](docs/REBUILDING.md)。 |
 | Simple Icons 的 GitHub、Gitee 路径 | [CC0 1.0](third_party/licenses/CC0-1.0.txt) | [来源版本与文件](docs/assets/ATTRIBUTION.md)记录了图标出处和权利边界。 |

@@ -66,7 +66,7 @@ class PlansAppearanceInstrumentedTest {
             runBlocking { repository.update { it.copy(settings = it.settings.copy(theme = theme)) } }
             compose.waitForIdle()
             val dark = theme == ThemeMode.DARK
-            val scheme = appColorScheme(compose.activity, dark, liquidGlass = false)
+            val scheme = appColorScheme(compose.activity, dark)
             val termSelected = fillOf("term_card_${first.id}")
             selection("term_card_${first.id}").assertIsSelected()
             val termIdle = fillOf("term_card_${second.id}")

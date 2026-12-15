@@ -28,26 +28,20 @@ class ModalToolbarInstrumentedTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
     private val text = UiText(Language.EN)
 
-    private class Host(glass: Boolean) {
-        var glass by mutableStateOf(glass)
+    private class Host {
         var color by mutableStateOf(Color.Red)
         var open by mutableStateOf(true)
         var closes = 0
         fun close() { closes++; open = false }
     }
 
-    private fun install(glass: Boolean, dialog: @Composable (Host) -> Unit): Host {
-        val host = Host(glass)
+    private fun install(dialog: @Composable (Host) -> Unit): Host {
+        val host = Host()
         compose.runOnUiThread {
             compose.activity.setContent {
                 MaterialTheme(colorScheme = cridColorScheme(false)) {
-                    val source = remember(host.color) { SolidColorBackdrop(host.color) }
-                    CompositionLocalProvider(LocalGlassBackground provides source.takeIf { host.glass },
-                        LocalGlassPage provides source.takeIf { host.glass },
-                        LocalLiquidGlassDark provides false.takeIf { host.glass }) {
-                        Box(Modifier.fillMaxSize().background(host.color))
-                        if (host.open) dialog(host)
-                    }
+                    Box(Modifier.fillMaxSize().background(host.color))
+                    if (host.open) dialog(host)
                 }
             }
         }
@@ -55,40 +49,24 @@ class ModalToolbarInstrumentedTest {
         return host
     }
 
-    @Test fun importCloseHasAnOpticalRimOverItsOwnWindowAndOneAccessibleAction() {
+    @Test fun importCloseIsOpaqueAndHasOneAccessibleAction() {
         val repo = AppRepository.get(compose.activity)
-        val host = install(glass = false) {
+        val host = install {
             val state by repo.state.collectAsState()
             ImportDialog(repo, state, text, null, {}, it::close, {})
         }
         fun close() = compose.onNodeWithContentDescription("Close import")
         fun pixels() = close().captureToImage().toPixelMap()
         val plain = pixels()
-        compose.runOnIdle { host.glass = true }
-        val glass = pixels()
         compose.runOnIdle { host.color = Color.Blue }
         val changedHost = pixels()
-        var rimPixels = 0
-        var changedRim = 0
         var leaked = 0
         for (y in 0 until plain.height) for (x in 0 until plain.width) {
             val a = plain[x,y]
-            val b = glass[x,y]
-            val c = changedHost[x,y]
-            val dx = (x + .5f) / plain.width - .5f
-            val dy = (y + .5f) / plain.height - .5f
-            // The 42dp lens fits inside a 48dp hit target. Sample its circumference,
-            // excluding the shared close glyph and the empty corners of the hit area.
-            if (dx * dx + dy * dy in .39f * .39f.. .47f * .47f) {
-                rimPixels++
-                if (abs(a.green - b.green) > .018f) changedRim++
-            }
-            if (abs(b.red - c.red) + abs(b.blue - c.blue) > .04f) leaked++
+            val b = changedHost[x,y]
+            if (abs(a.red - b.red) + abs(a.blue - b.blue) > .04f) leaked++
         }
-        val area = plain.width * plain.height
-        android.util.Log.i("ModalToolbarTest", "Close rim changed $changedRim/$rimPixels; Activity color leaked through $leaked/$area pixels")
-        assertTrue("The close control must show a distinct optical rim ($changedRim/$rimPixels)", changedRim > rimPixels * .08f)
-        assertTrue("The opaque import window must exclude the timetable below ($leaked/$area)", leaked < area * .01f)
+        assertTrue(leaked < plain.width * plain.height * .01f)
         compose.onAllNodesWithContentDescription("Close import").assertCountEquals(1)
         val bounds = close().fetchSemanticsNode().boundsInRoot
         assertTrue(minOf(bounds.width, bounds.height) >= 47.5f * compose.density.density)
@@ -97,7 +75,7 @@ class ModalToolbarInstrumentedTest {
         compose.runOnIdle { assertEquals(1, host.closes) }
     }
 
-    @Test fun glassHistoryActionsPreserveNativeWebViewTouchesScrollBackForwardAndReload() {
+    @Test fun historyActionsPreserveNativeWebViewTouchesScrollBackForwardAndReload() {
         fun page(title: String) = "data:text/html;charset=utf-8," + Uri.encode("""
             <!doctype html><html><head>
             <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -108,7 +86,7 @@ class ModalToolbarInstrumentedTest {
         """.trimIndent())
         val first = page("First")
         val second = page("Second")
-        val host = install(glass = true) { CampusBrowser(first, text, {}, it::close) }
+        val host = install { CampusBrowser(first, text, {}, it::close) }
         lateinit var web: WebView
         onView(isAssignableFrom(WebView::class.java)).check { view, missing ->
             if (missing != null) throw missing
@@ -144,7 +122,7 @@ class ModalToolbarInstrumentedTest {
     }
 
     @Test fun nestedAboutBackButtonReturnsToTheSameVisibleLicenseRow() {
-        val host = install(glass = true) { AboutDialog(text, onDismiss = it::close) }
+        val host = install { AboutDialog(text, onDismiss = it::close) }
         compose.onNodeWithTag("about_content").performScrollToNode(hasTestTag("about_license"))
         val entry = compose.onNodeWithTag("about_license")
         val before = entry.fetchSemanticsNode().boundsInRoot

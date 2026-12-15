@@ -39,7 +39,7 @@ struct ExamImport {
                 }
                 if previous.credits.isEmpty { previous.credits = course.credits }
                 result.plan.courses[index] = previous
-                warnings.append(String(localized: "Check the times, rooms and seats for the different exams for \(course.name)."))
+                warnings.append(String(crid: "Check the times, rooms and seats for the different exams for \(course.name)."))
             } else {
                 if !ids.insert(course.id).inserted {
                     course.id = UUID().uuidString
@@ -64,12 +64,12 @@ enum CampusFileError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unsupported: String(localized: "Choose a BNU XLS, XLSX, or HTML timetable export.")
-        case .oversized: String(localized: "The timetable file exceeds the import limits.")
-        case .damaged: String(localized: "The spreadsheet could not be read. Download the timetable again.")
-        case .formula: String(localized: "The spreadsheet contains formulas. Export the original timetable or paste the values into a new sheet.")
+        case .unsupported: String(crid: "Choose a BNU XLS, XLSX, or HTML timetable export.")
+        case .oversized: String(crid: "The timetable file exceeds the import limits.")
+        case .damaged: String(crid: "The spreadsheet could not be read. Download the timetable again.")
+        case .formula: String(crid: "The spreadsheet contains formulas. Export the original timetable or paste the values into a new sheet.")
         case .invalidTimetable(let detail): detail
-        case .chooseWorksheet: String(localized: "Choose a worksheet to import.")
+        case .chooseWorksheet: String(crid: "Choose a worksheet to import.")
         }
     }
 }

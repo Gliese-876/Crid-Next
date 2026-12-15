@@ -116,7 +116,6 @@ internal fun CourseDetailsSheet(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.fillMaxWidth().testTag("course_details_header"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (exam) ExamBadge(text)
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         val stacked = maxWidth < 280.dp || LocalDensity.current.fontScale > 1.3f
                         val titleStyle = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
@@ -124,8 +123,12 @@ internal fun CourseDetailsSheet(
                         val editLabel = text.t("编辑", "Edit")
                         val deleteLabel = text.t("删除", "Delete")
                         val title: @Composable (Modifier) -> Unit = { modifier ->
-                            VisualCenterText(courseName, modifier = modifier.testTag("course_details_title").semantics { heading() },
-                                style = titleStyle)
+                            Row(modifier, verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (exam) EventSymbol(EventMark.EXAM, text, MaterialTheme.colorScheme.primary)
+                                VisualCenterText(courseName, modifier = Modifier.testTag("course_details_title").semantics { heading() },
+                                    style = titleStyle)
+                            }
                         }
                         val edit: @Composable (Modifier) -> Unit = { modifier ->
                             TextButton(onClick = hapticClick { editCourseOrigin.capture(); onEditCourse(editCourseOrigin) }, enabled = !actionBusy,
@@ -167,7 +170,7 @@ internal fun CourseDetailsSheet(
                 occurrence?.takeIf { inlineOccurrence == null }?.let { selected ->
                     // DisplayCourse may project several consecutive source periods into this visible span.
                     Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = appCardShape(featured = true)) {
-                        Column(Modifier.fillMaxWidth().examPattern(exam).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(if (exam) text.t("本场考试", "Selected exam", "本場考試") else text.t("本次课程", "Selected class"),
                                 style = MaterialTheme.typography.titleMediumEmphasized,
                                 modifier = Modifier.semantics { heading() }, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -315,7 +318,7 @@ internal fun TeachingRecord(
     Surface(color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Focused),
         contentColor = MaterialTheme.colorScheme.onSurface,
         shape = appCardShape(), modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.examPattern(exam).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (hasActions) 8.dp else 16.dp),
+        Column(Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = if (hasActions) 8.dp else 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (ongoing) InProgressBadge(text, exam)
@@ -436,15 +439,13 @@ internal fun CourseManagerSheet(
                     Surface(onClick = hapticClick { onSelectCourse(first) }, modifier = Modifier.fillMaxWidth().testTag("managed_course_$index"),
                         shape = appCardShape(), color = MaterialTheme.colorScheme.appSurface(AppSurfaceRole.Focused),
                         contentColor = MaterialTheme.colorScheme.onSurface) {
-                        Column(Modifier.examPattern(first.isExam).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (first.isExam || active.isNotEmpty()) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (first.isExam) ExamBadge(text)
-                                    if (active.isNotEmpty()) InProgressBadge(text, first.isExam)
-                                }
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (active.isNotEmpty()) InProgressBadge(text, first.isExam)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (first.isExam) EventSymbol(EventMark.EXAM, text, MaterialTheme.colorScheme.primary)
+                                Text(courseNameSpacing(first.name), style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = if (active.isNotEmpty()) FontWeight.Bold else FontWeight.SemiBold)
                             }
-                            Text(courseNameSpacing(first.name), style = MaterialTheme.typography.titleMedium,
-                                fontWeight = if (active.isNotEmpty()) FontWeight.Bold else FontWeight.SemiBold)
                             previews.take(2).forEachIndexed { previewIndex, preview ->
                                 Column(Modifier.fillMaxWidth().testTag("managed_course_${index}_arrangement_$previewIndex"),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -20,22 +20,22 @@ enum PlanCodecError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .fileTooLarge: String(localized: "The timetable file is too large.")
-        case .exportTooLarge: String(localized: "The timetable exceeds the 15 MiB exchange limit. Split it into smaller timetables to export.")
-        case .tooDeep: String(localized: "The timetable file is nested too deeply.")
-        case .invalidStructure: String(localized: "The timetable file is invalid or contains unsupported fields.")
-        case .invalidFormat: String(localized: "This is not a Crid Next timetable file.")
-        case .unsupportedVersion: String(localized: "This version of Crid Next JSON is unsupported.")
-        case .missingName: String(localized: "Enter a timetable name.")
-        case .missingCourses: String(localized: "The timetable must contain at least one course.")
-        case .courseLimit: String(localized: "A timetable can contain up to 500 courses.")
-        case .lessonLimit: String(localized: "A timetable can contain up to 3,000 class meetings.")
-        case .textLimit: String(localized: "Some course information is too long.")
-        case .privateMetadata: String(localized: "The timetable contains a restricted metadata field.")
-        case .invalidCourse(let course): String(localized: "Course \(course) needs a name and at least one meeting.")
-        case .invalidLesson(let course, let lesson, let reason): String(localized: "Course \(course), meeting \(lesson). \(reason)")
-        case .invalidTermDates: String(localized: "Enter valid term dates with the end date on or after the start date.")
-        case .invalidPeriods: String(localized: "Use consecutive periods starting at 1, with valid times that do not overlap.")
+        case .fileTooLarge: String(crid: "The timetable file is too large.")
+        case .exportTooLarge: String(crid: "The timetable exceeds the 15 MiB exchange limit. Split it into smaller timetables to export.")
+        case .tooDeep: String(crid: "The timetable file is nested too deeply.")
+        case .invalidStructure: String(crid: "The timetable file is invalid or contains unsupported fields.")
+        case .invalidFormat: String(crid: "This is not a Crid Next timetable file.")
+        case .unsupportedVersion: String(crid: "This version of Crid Next JSON is unsupported.")
+        case .missingName: String(crid: "Enter a timetable name.")
+        case .missingCourses: String(crid: "The timetable must contain at least one course.")
+        case .courseLimit: String(crid: "A timetable can contain up to 500 courses.")
+        case .lessonLimit: String(crid: "A timetable can contain up to 3,000 class meetings.")
+        case .textLimit: String(crid: "Some course information is too long.")
+        case .privateMetadata: String(crid: "The timetable contains a restricted metadata field.")
+        case .invalidCourse(let course): String(crid: "Course \(course) needs a name and at least one meeting.")
+        case .invalidLesson(let course, let lesson, let reason): String(crid: "Course \(course), meeting \(lesson). \(reason)")
+        case .invalidTermDates: String(crid: "Enter valid term dates with the end date on or after the start date.")
+        case .invalidPeriods: String(crid: "Use consecutive periods starting at 1, with valid times that do not overlap.")
         }
     }
 }
@@ -108,7 +108,7 @@ enum PlanCodec {
             if course.isExam && (lesson.unscheduled || lesson.date == nil || !lesson.weeks.isEmpty ||
                 lesson.startPeriod != nil || lesson.endPeriod != nil || lesson.startTime == nil || lesson.endTime == nil) {
                 throw PlanCodecError.invalidLesson(index + 1, lessonIndex + 1,
-                                                   String(localized: "Each exam needs a date, a start time and an end time."))
+                                                   String(crid: "Each exam needs a date, a start time and an end time."))
             }
             guard lesson.location.utf16.count <= 1_000, lesson.teacher.utf16.count <= 1_000,
                   lesson.note.utf16.count <= 8_000 else { throw PlanCodecError.textLimit }
@@ -123,52 +123,52 @@ enum PlanCodec {
         let hasTimes = lesson.startTime != nil || lesson.endTime != nil
         if lesson.unscheduled {
             guard lesson.weekday == 0, lesson.date == nil, !hasPeriods, !hasTimes else {
-                return String(localized: "An unscheduled meeting cannot specify a weekday, date, period or time.")
+                return String(crid: "An unscheduled meeting cannot specify a weekday, date, period or time.")
             }
         } else if !(1...7).contains(lesson.weekday) {
-            return String(localized: "The weekday must be between 1 and 7.")
+            return String(crid: "The weekday must be between 1 and 7.")
         }
         if lesson.date == nil && lesson.weeks.isEmpty {
-            return String(localized: "Enter a date or one or more teaching weeks.")
+            return String(crid: "Enter a date or one or more teaching weeks.")
         }
         if lesson.weeks.count > 366 || !lesson.weeks.allSatisfy({ (1...Int(Int32.max)).contains($0) }) {
-            return String(localized: "Use up to 366 positive teaching week numbers.")
+            return String(crid: "Use up to 366 positive teaching week numbers.")
         }
         if let limits, lesson.weeks.contains(where: { $0 > limits.maximumWeek }) {
-            return String(localized: "A teaching week falls outside the term. Adjust the term or the meeting.")
+            return String(crid: "A teaching week falls outside the term. Adjust the term or the meeting.")
         }
         if let value = lesson.date {
-            guard ScheduleDate.isValid(value) else { return String(localized: "The meeting date is invalid.") }
+            guard ScheduleDate.isValid(value) else { return String(crid: "The meeting date is invalid.") }
             if let limits {
                 guard let date = ScheduleDate.parse(value, calendar: limits.calendar),
                       (limits.first...limits.last).contains(date) else {
-                    return String(localized: "The meeting date falls outside the term.")
+                    return String(crid: "The meeting date falls outside the term.")
                 }
             }
         }
         if lesson.unscheduled { return nil }
         if let limits, lesson.date == nil, !limits.canSchedule(weeks: lesson.weeks, weekday: lesson.weekday) {
-            return String(localized: "No meeting falls within the term. Adjust the weekday or teaching weeks.")
+            return String(crid: "No meeting falls within the term. Adjust the weekday or teaching weeks.")
         }
-        if !hasPeriods && !hasTimes { return String(localized: "Enter periods or the start and end times.") }
+        if !hasPeriods && !hasTimes { return String(crid: "Enter periods or the start and end times.") }
 
         if hasPeriods {
             guard let start = lesson.startPeriod, let end = lesson.endPeriod,
                   start >= 1, start <= end, end <= Int(Int32.max) else {
-                return String(localized: "The period range is invalid.")
+                return String(crid: "The period range is invalid.")
             }
             if let limits, end > limits.periods.count {
-                return String(localized: "The period range falls outside the term's bell times.")
+                return String(crid: "The period range falls outside the term's bell times.")
             }
         }
         if hasTimes {
             guard let start = lesson.startTime.flatMap(ScheduleTime.minutes),
                   let end = lesson.endTime.flatMap(ScheduleTime.minutes), start < end else {
-                return String(localized: "Enter valid start and end times.")
+                return String(crid: "Enter valid start and end times.")
             }
             if let limits, let first = lesson.startPeriod, let last = lesson.endPeriod,
                start != limits.periods[first]?.start || end != limits.periods[last]?.end {
-                return String(localized: "The explicit times must match the bell times when both are provided.")
+                return String(crid: "The explicit times must match the bell times when both are provided.")
             }
         }
         return nil

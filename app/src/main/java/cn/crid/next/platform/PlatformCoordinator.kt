@@ -99,6 +99,18 @@ object PlatformCoordinator {
         alarms.set(AlarmManager.RTC, next.toEpochMilli(), pending)
     }
 
+    fun publishWidgetPreviews(context: Context) {
+        val app = context.applicationContext
+        scope.launch { runCatching { CourseWidgets.publishPreviews(app) } }
+    }
+
+    internal fun receiveWidgetUpdate(receiver: BroadcastReceiver, context: Context, dispatch: () -> Unit) {
+        receive(receiver, context) {
+            mutex.withLock { dispatch() }
+            PlatformJobs.ensureScheduled(context.applicationContext)
+        }
+    }
+
     internal fun receive(receiver: BroadcastReceiver, context: Context, block: suspend () -> Unit) {
         val pending = receiver.goAsync()
         scope.launch {

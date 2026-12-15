@@ -108,6 +108,18 @@ extension Lesson {
     }
 }
 
+extension Lesson {
+    var examSeat: String {
+        guard note.hasPrefix("座位号：") else { return "" }
+        return String(note.dropFirst(4).prefix { !$0.isNewline }).trimmingCharacters(in: .whitespaces)
+    }
+
+    var examNotes: String {
+        guard !examSeat.isEmpty else { return note }
+        return note.firstIndex(of: "\n").map { String(note[note.index(after: $0)...]) } ?? ""
+    }
+}
+
 struct TeachingPeriod: Codable, Equatable, Sendable {
     var number: Int
     var start: String

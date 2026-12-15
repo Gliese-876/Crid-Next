@@ -25,7 +25,7 @@
     <string name="platform_widget_more_day_classes">+%1$d</string>
     <string name="platform_class_now">In class</string>
     <string name="platform_class_next">Up next</string>
-    <string name="platform_classes_finished">Today\'s classes are over</string>
+    <string name="platform_classes_finished">Today’s classes have ended</string>
     <string name="platform_widget_view_day">View today</string>
     <string name="platform_widget_other_courses">%1$d more · View today</string>
     <string name="platform_widget_day_off">Free</string>
@@ -34,7 +34,7 @@
         <item quantity="one">%1$d event</item>
         <item quantity="other">%1$d events</item>
     </plurals>
-    <string name="platform_events_finished">No more events today</string>
+    <string name="platform_events_finished">Today’s events have ended</string>
     <string name="platform_widget_scheduled_total">%1$d scheduled · %2$d total</string>
     <string name="platform_widget_total_count">%1$s · Open timetable</string>
     <string name="platform_widget_week_count">%1$s · View week</string>

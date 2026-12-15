@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -617,9 +618,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     val agenda = remember(schedule, date, today, live) {
         val events = if (live != null && live.schedule === schedule && date == today) live.occurrences
             else schedule?.occurrences(date).orEmpty()
-        DayAgenda(date, events) {
-            schedule?.nextTeachingDayAfter(date).orEmpty()
-        }
+        DayAgenda(date, events)
     }
     Column(Modifier.fillMaxSize()) {
         // Standalone Today screens keep the date here; the app shell pins it beside the toolbar.
@@ -638,13 +637,30 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             val week = remember(term, date, state.settings.weekStartsSunday) {
                 ScheduleEngine.weekNumber(term, date, state.settings.weekStartsSunday)
             }
-            Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {TodayStatusCard(status,week,text,onSelect)}
-            if (agenda.items.isEmpty()) {
-                Box(Modifier.widthIn(max=480.dp).fillMaxWidth().padding(vertical=16.dp).testTag("today_rest_illustration")) {
-                    AppIllustration(IllustrationScene.REST,Modifier.height(180.dp))
+            val finished = status.phase == TodayCoursePhase.FINISHED
+            var showingHistory by rememberSaveable(date.toEpochDay(), state.selectedPlanId, finished) { mutableStateOf(false) }
+            val content = Modifier.widthIn(max = 720.dp).fillMaxWidth()
+            Box(content) { TodayStatusCard(status, week, text, onSelect) }
+            if (finished) {
+                val description = if (showingHistory) text.t("已展开", "Expanded", "已展開")
+                    else text.t("已收起", "Collapsed", "已收合")
+                TextButton(
+                    onClick = hapticClick { showingHistory = !showingHistory },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("today_history_toggle")
+                        .semantics { stateDescription = description },
+                ) {
+                    ActionLabel(if (showingHistory) "collapse" else "expand", text.t("今日安排", "Today’s Schedule", "今日安排"))
                 }
-            } else Box(Modifier.widthIn(max=720.dp).fillMaxWidth()) {
-                TodayAgenda(agenda, term.periods, text, selectedOrigin, remember(agenda, status.current) { status.current }, onSelect)
+            }
+            if (agenda.items.isEmpty() || (finished && !showingHistory)) {
+                Box(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(vertical = 16.dp).testTag("today_rest_illustration")) {
+                    AppIllustration(if (finished) IllustrationScene.FINISHED else IllustrationScene.REST, Modifier.height(180.dp))
+                }
+            } else {
+                Box(content) {
+                    TodayAgenda(agenda, term.periods, text, selectedOrigin,
+                        remember(agenda, status.current) { status.current }, onSelect)
+                }
             }
             Spacer(Modifier.height(4.dp))
         }

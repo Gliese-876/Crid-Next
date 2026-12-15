@@ -23,27 +23,49 @@ class TodayStatusTest {
         assertEquals(listOf(exam, course), during.current)
     }
 
-    @Test fun nextDayIsLoadedOnceAfterTheLastStartAndFiltersCancelledClasses() {
-        val last = item("09:00", "10:00")
-        val future = item("09:00", "10:00", "Seminar", date.plusDays(1))
-        val concurrent = item("09:00", "10:30", "Lab", future.date)
-        val cancelled = item("08:00", "10:00", "Cancelled", future.date).copy(statuses = setOf(OccurrenceStatus.HOLIDAY))
-        var calls = 0
-        val agenda = DayAgenda(date, listOf(last)) {
-            calls++
-            listOf(cancelled, concurrent, future)
-        }
-
-        assertEquals(last, agenda.status(date, LocalTime.of(8, 59)).next.single())
-        assertTrue(agenda.status(date.plusDays(1), LocalTime.NOON).next.isEmpty())
-        assertEquals(last, agenda.status(date.minusDays(1), LocalTime.NOON).next.single())
-        assertEquals(0, calls)
-        for (time in listOf(last.start, last.end)) {
+    @Test fun finalMeetingIsExclusiveAndTomorrowOnlyAppearsAfterMidnight() {
+        val last = item("15:30", "17:10")
+        val future = item("08:00", "09:40", "Seminar", date.plusDays(1))
+        val cancelled = item("18:00", "20:00").copy(statuses = setOf(OccurrenceStatus.HOLIDAY))
+        val all = listOf(last, future, cancelled)
+        val agenda = DayAgenda(date, all)
+        assertEquals(last, agenda.status(date, last.start.minusNanos(1)).next.single())
+        val during = agenda.status(date, last.end.minusNanos(1))
+        assertEquals(listOf(last), during.current)
+        assertTrue(during.next.isEmpty())
+        for (time in listOf(last.end, LocalTime.MAX)) {
             val status = agenda.status(date, time)
-            assertEquals(listOf(future, concurrent), status.next)
+            assertEquals(TodayCoursePhase.FINISHED, status.phase)
+            assertEquals(listOf(last), agenda.items)
+            assertTrue(status.current.isEmpty() && status.next.isEmpty())
             assertNull(status.minutesToNext)
         }
-        assertEquals(1, calls)
+        val tomorrow = DayAgenda(future.date, all).status(future.date, LocalTime.MIDNIGHT)
+        assertEquals(TodayCoursePhase.BEFORE_CLASS, tomorrow.phase)
+        assertEquals(future, tomorrow.next.single())
+        assertEquals(480L, tomorrow.minutesToNext)
+        val empty = DayAgenda(date, listOf(future, cancelled)).status(date, LocalTime.NOON)
+        assertEquals(TodayCoursePhase.EMPTY, empty.phase)
+        assertTrue(empty.next.isEmpty())
+    }
+
+    @Test fun aBreakOrOverlappingExamOnlyFinishesWhenTheLastActualMeetingEnds() {
+        val morning = item("08:00", "09:00")
+        val exam = item("10:00", "12:00").copy(course = morning.course.copy(id = "exam", isExam = true))
+        val seminar = item("10:30", "11:00", "Seminar")
+        val agenda = DayAgenda(date, listOf(morning, exam, seminar))
+        val pause = agenda.status(date, morning.end)
+        assertEquals(TodayCoursePhase.BREAK, pause.phase)
+        assertEquals(exam, pause.next.single())
+        val stillActive = agenda.status(date, seminar.end)
+        assertEquals(listOf(exam), stillActive.current)
+        assertEquals(TodayCoursePhase.IN_CLASS, stillActive.phase)
+        val ended = agenda.status(date, exam.end)
+        assertEquals(TodayCoursePhase.FINISHED, ended.phase)
+        assertEquals(1, ended.examCount)
+        assertEquals("今日安排已结束", ended.title(UiText(Language.ZH_CN)))
+        assertEquals("今日安排已結束", ended.title(UiText(Language.ZH_TW)))
+        assertEquals("Today’s events have ended", ended.title(UiText(Language.EN)))
     }
 
     @Test fun cancelledAndOtherWeekSubstitutionsNeverAdvertiseAMakeup() {

@@ -99,10 +99,11 @@ class WidgetEmptyStateInstrumentedTest {
         }
     } }
 
-    @Test fun resizingFinishedTodayPreservesHistoryAndReapplyRestoresCourseContent() = onMain {
+    @Test fun resizingKeepsTheFinishedStateAndReapplyRestoresUpcomingCourses() = onMain {
         val tall = SizeF(180f, 360f)
         for (language in listOf(Language.ZH_CN, Language.ZH_TW, Language.EN)) {
-            val populated = state(listOf(course("morning", today, "08:00", "09:00")), language)
+            val populated = state(listOf(course("morning", today, "08:00", "09:00"),
+                course("tomorrow", today.plusDays(1), "08:00", "09:00")), language)
             val root = inflateWidget(views(square, state = populated), square)
             val squareProfile = "finished-today-square-${language.name}"
             capture(root, squareProfile)
@@ -110,8 +111,8 @@ class WidgetEmptyStateInstrumentedTest {
             assertReadableEmpty(root, squareProfile)
             views(tall, state = populated).reapply(context, root)
             measure(root, tall)
-            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_empty_panel).visibility)
-            assertEquals(listOf("morning"), courseNames(root))
+            assertEmpty(root, R.string.platform_classes_finished, language)
+            assertTrue(courseNames(root).isEmpty())
             views(wide, state = populated).reapply(context, root)
             measure(root, wide)
             val wideProfile = "finished-today-wide-${language.name}"
@@ -229,7 +230,7 @@ class WidgetEmptyStateInstrumentedTest {
         val expected = if (message == R.string.platform_classes_finished) when (language) {
             Language.ZH_CN -> "今日课程已结束"
             Language.ZH_TW -> "今日課程已結束"
-            Language.EN -> "Today's classes are over"
+            Language.EN -> "Today’s classes have ended"
             else -> PlatformText.context(context, language).getString(message)
         } else PlatformText.context(context, language).getString(message)
         assertEquals(expected, text.text.toString())

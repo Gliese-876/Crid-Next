@@ -99,6 +99,9 @@ struct DayAgenda: Sendable {
     let current: [ScheduledLesson]
     let next: [ScheduledLesson]
 
+    // An empty day and a day whose last meeting ended have different history.
+    var isFinished: Bool { !day.lessons.isEmpty && current.isEmpty && next.isEmpty }
+
     init(engine: ScheduleEngine, at instant: Date) {
         let source = engine.schedule(on: instant)
         let display = source.forDisplay()
@@ -112,11 +115,8 @@ struct DayAgenda: Sendable {
         }
         if let first = candidates.map(\.start).min() {
             next = candidates.filter { $0.start == first }.sorted { $0.isExam && !$1.isExam }
-        } else if let tomorrow = engine.calendar.date(byAdding: .day, value: 1, to: display.date),
-                  let future = engine.nextLesson(onOrAfterDay: tomorrow) {
-            next = engine.schedule(on: future.date).forDisplay().lessons
-                .filter { $0.start == future.start }.sorted { $0.isExam && !$1.isExam }
         } else {
+            // The separate Next Class widget and reminders can look across days.
             next = []
         }
     }

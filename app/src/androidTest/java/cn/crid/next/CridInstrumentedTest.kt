@@ -495,6 +495,9 @@ class CridInstrumentedTest {
         val plan=Plan(semesterId=semester.id,name="Private plan name",courses=CourseColors.assign(courses(week,today.dayOfWeek.value)))
         runBlocking {repository.update {AppState(listOf(semester),listOf(plan),semester.id,plan.id,Settings(language=Language.EN,holidaysEnabled=false))}}
         compose.waitForIdle()
+        if (compose.onAllNodesWithTag("today_history_toggle").fetchSemanticsNodes().isNotEmpty()) {
+            compose.onNodeWithTag("today_history_toggle").performScrollTo().performClick()
+        }
         return week
     }
     private fun shell(command: String) {

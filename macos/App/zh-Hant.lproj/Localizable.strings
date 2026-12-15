@@ -424,4 +424,6 @@
 "Resume" = "繼續";
 "Pause" = "暫停";
 "Reset View" = "恢復視角";
-"No classes today" = "今天沒有課";
+"No classes today" = "今日無課";
+"Today’s classes have ended" = "今日課程已結束";
+"Today’s events have ended" = "今日安排已結束";

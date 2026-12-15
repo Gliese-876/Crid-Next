@@ -58,6 +58,10 @@ struct WidgetDay: Identifiable {
     var id: Date { date }
     var classCount: Int { classes.count }
 
+    func isFinished(at instant: Date) -> Bool {
+        !classes.isEmpty && classes.allSatisfy { $0.end <= instant }
+    }
+
     func activeClass(at now: Date) -> WidgetClass? {
         let active = classes.lazy.filter { $0.isInClass(at: now) }
         return active.first(where: \.isExam) ?? active.first

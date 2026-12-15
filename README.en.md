@@ -6,6 +6,8 @@ Crid Next stores timetables locally on Android and macOS. It imports class and e
 
 ## Version 2.3.0 downloads and requirements
 
+Version 2.3.0 (build 34) keeps Today focused on the current day. After the last class or exam ends, select Today’s Schedule to review the day’s events.
+
 [![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
 
 The Mac disk images use ad hoc signatures and have not been notarized by Apple.

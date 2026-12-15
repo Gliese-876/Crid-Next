@@ -426,12 +426,17 @@ object CourseWidgets {
         var rowIndex = 0L
         val semester = state.semester
         val plan = state.plan
-        val coursesByDay = dates.associateWith(schedule::courses)
+        val coursesByDay = dates.associateWith { date ->
+            val rows = schedule.courses(date)
+            if (weekly) rows else rows.filter { it.isActual }
+        }
         val total = coursesByDay.values.sumOf { it.size }
         val actual = coursesByDay.values.sumOf { courses -> courses.count { it.isActual } }
         val ready = semester != null && plan != null
         val summary = !weekly && compact && ready
         val agenda = schedule.at(today, now)
+        // Resizing a Today widget must not bring back completed meetings.
+        val todayFinished = !weekly && actual > 0 && agenda.focus(1).isEmpty()
         val focusedCourses = if (summary) agenda.focus(if (paired) 2 else 1) else emptyList()
         val focus = focusedCourses.firstOrNull()
         val active = agenda.primary
@@ -456,7 +461,7 @@ object CourseWidgets {
         root.setTextViewText(R.id.widget_subtitle, subtitle)
         // A single next class owns the entire small widget. This leaves the full
         // 16 dp host inset for its name and room even on a 140 dp home-screen slot.
-        if (fullBleed && focus != null) {
+        if (fullBleed) {
             val tone = palette.course(focus, active != null)
             root.setColorStateList(R.id.widget_root, "setBackgroundTintList", ColorStateList.valueOf(tone.fill))
             for (label in listOf(R.id.widget_title, R.id.widget_subtitle, R.id.widget_footer)) {
@@ -467,10 +472,9 @@ object CourseWidgets {
         val emptyMessage = when {
             semester == null -> R.string.platform_no_semester
             plan == null -> R.string.platform_no_plan
-            summary && focusedCourses.isEmpty() && actual > 0 ->
+            todayFinished ->
                 if (coursesByDay.getValue(today).any { it.isActual && it.course.isExam }) R.string.platform_events_finished
                 else R.string.platform_classes_finished
-            summary && focusedCourses.isEmpty() -> R.string.platform_no_today_classes
             total == 0 && weekly -> R.string.platform_no_week_classes
             total == 0 -> R.string.platform_no_today_classes
             else -> null

@@ -6,6 +6,8 @@ Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导
 
 ## 2.3.0 下载与系统要求
 
+当前为 2.3.0 构建 34。最后一节课或考试结束后，「今天」会显示结束状态。点按「今日安排」可以回看当天的课程和考试。
+
 [![下载 Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![下载 macOS Apple 芯片 DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
 
 Mac 安装包采用临时签名，未经 Apple 公证。

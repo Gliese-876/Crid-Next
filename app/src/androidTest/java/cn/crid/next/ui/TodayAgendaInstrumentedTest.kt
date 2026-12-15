@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -29,6 +30,8 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.time.Clock
+import java.time.ZoneId
 import java.time.LocalDate
 import java.time.LocalTime
 import java.io.File
@@ -40,25 +43,26 @@ class TodayAgendaInstrumentedTest {
     private lateinit var repository: AppRepository
     private lateinit var previous: AppState
     private val today = LocalDate.now()
+    private fun at(hour: Int) = Clock.fixed(today.atTime(hour, 15).atZone(ZoneId.systemDefault()).toInstant(), ZoneId.systemDefault())
+    private val clock = at(7)
 
     @Before fun prepare() {
         repository = AppRepository.get(InstrumentationRegistry.getInstrumentation().targetContext)
         previous = repository.state.value
+        compose.runOnUiThread {
+            compose.activity.setContent { AppMotionHost { CridApp(repository, clock = clock) } }
+        }
     }
 
     @After fun restore() { runBlocking { repository.update { previous } } }
 
     @Test fun fullTodayPageShowsLiveStatusInBothThemesAndOpensTheOriginalCourse() {
-        val clock = LocalTime.now()
-        val minute = clock.hour * 60 + clock.minute
-        fun time(value: Int) = LocalTime.of(value / 60, value % 60).toString()
-        val end = minOf(minute + 30, 1_439)
-        val current = course("数学分析 III", time(maxOf(minute - 30, 0)), time(end), "张老师", "木铎楼 A101")
-        val nextIsTomorrow = end + 75 > 1_439
-        val next = if (nextIsTomorrow) {
-            val nextCourse = course("Python 程序设计", "08:00", "09:40", "李老师", "励教楼 B202")
-            nextCourse.copy(lessons = nextCourse.lessons.map { it.copy(date = today.plusDays(1).toString()) })
-        } else course("Python 程序设计", time(end + 15), time(end + 75), "李老师", "励教楼 B202")
+        val inClass = at(8)
+        compose.runOnUiThread {
+            compose.activity.setContent { AppMotionHost { CridApp(repository, clock = inClass) } }
+        }
+        val current = course("数学分析 III", "08:00", "09:40", "张老师", "木铎楼 A101")
+        val next = course("Python 程序设计", "10:00", "11:40", "李老师", "励教楼 B202")
         seed(listOf(current, next), language = Language.ZH_CN)
         val directory = File(compose.activity.getExternalFilesDir(null), "qa-v1.12/today").apply { mkdirs() }
         listOf(ThemeMode.LIGHT, ThemeMode.DARK).forEach { mode ->
@@ -74,11 +78,9 @@ class TodayAgendaInstrumentedTest {
                 assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         }
-        val currentPresent = compose.onAllNodes(hasTestTag("today_current_0") and hasAnyAncestor(hasTestTag("page_today")))
-            .fetchSemanticsNodes().isNotEmpty()
-        page(if (currentPresent) "today_current_0" else "today_next_0").performClick()
+        page("today_current_0").performClick()
         compose.onNodeWithTag("course_details").assertExists()
-        compose.onNode(hasText(if (currentPresent) current.name else next.name) and hasAnyAncestor(hasTestTag("course_details")),
+        compose.onNode(hasText(current.name) and hasAnyAncestor(hasTestTag("course_details")),
             useUnmergedTree = true).assertExists()
     }
 
@@ -225,7 +227,7 @@ class TodayAgendaInstrumentedTest {
         compose.runOnUiThread {
             val density = compose.activity.resources.displayMetrics.density
             compose.activity.setContent {
-                CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.8f)) { CridApp(repository) }
+                CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 1.8f)) { CridApp(repository, clock = clock) }
             }
         }
         compose.waitForIdle()
@@ -248,8 +250,8 @@ class TodayAgendaInstrumentedTest {
 
     @Test fun anEmptyDayHasOneStatusCardAndRestIllustrationInsteadOfEmptyPeriods() {
         seed(emptyList())
-        page("today_status_title").assertIsDisplayed().assertTextEquals("Today, make a little time for yourself")
-        compose.onAllNodes(hasText("Today, make a little time for yourself") and hasAnyAncestor(hasTestTag("page_today")), useUnmergedTree = true).assertCountEquals(1)
+        page("today_status_title").assertIsDisplayed().assertTextEquals("No classes today")
+        compose.onAllNodes(hasText("No classes today") and hasAnyAncestor(hasTestTag("page_today")), useUnmergedTree = true).assertCountEquals(1)
         page("today_phrase_slot").assertDoesNotExist()
         page("today_summary").assertIsDisplayed()
         page("today_status_message").assertDoesNotExist()
@@ -288,7 +290,7 @@ class TodayAgendaInstrumentedTest {
         }
     }
 
-    @Test fun finishedTodayKeepsItsCourseAndTomorrowWhileShowingTheRestMessage() {
+    @Test fun finishedTodayHidesTomorrowAndCanReopenTheCompletedSchedule() {
         val finished = course("Finished class", "08:00", "09:00")
         val tomorrow = course("Tomorrow class", "08:00", "09:00").let { original ->
             original.copy(lessons = original.lessons.map { it.copy(date = today.plusDays(1).toString()) })
@@ -296,10 +298,21 @@ class TodayAgendaInstrumentedTest {
         seed(listOf(finished, tomorrow))
         var selected: Occurrence? = null
         renderFixedDay(repository.state.value, HolidayCalendar(), LocalTime.of(18, 0)) { selected = it }
-        page("today_status_title").assertTextEquals("Today's classes are over, time to relax")
-        page("today_status_message").assertDoesNotExist()
-        page("today_next_0_name").assertTextEquals("Tomorrow class")
-        page("today_next_label").assertTextEquals("Next class · Tomorrow")
+        page("today_status_title").assertTextEquals("Today’s classes have ended")
+        page("today_next_0_name").assertDoesNotExist()
+        page("today_next_label").assertDoesNotExist()
+        page("today_next_empty").assertDoesNotExist()
+        page("today_rest_illustration").assertIsDisplayed()
+        page("today_course_0").assertDoesNotExist()
+        val history = page("today_history_toggle")
+        history.assert(hasStateDescription("Collapsed")).performScrollTo().performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * .7f, centerY))
+        }
+        history.assert(hasStateDescription("Expanded"))
+        page("today_course_0").assertExists()
+        history.performClick()
+        page("today_course_0").assertDoesNotExist()
+        history.performClick()
         page("today_course_0").performScrollTo().assertIsDisplayed()
         page("agenda_name_0").assertTextEquals("Finished class")
         assertNoPeriod("afternoon", "evening")
@@ -307,6 +320,46 @@ class TodayAgendaInstrumentedTest {
         page("today_course_0").performClick()
         compose.runOnIdle { assertEquals(finished.id, selected?.course?.id) }
         assertSingleDate()
+    }
+
+    @Test fun theLastBellHidesTheListAndMidnightStartsAFreshAgenda() {
+        val last = course("Workshop", "15:30", "17:10")
+        val exam = course("Quiz", "16:00", "16:45").copy(isExam = true)
+        val seminar = course("Seminar", "08:00", "09:40").let { source ->
+            source.copy(lessons = source.lessons.map { it.copy(date = today.plusDays(1).toString()) })
+        }
+        seed(listOf(last, exam, seminar))
+        fun clockAt(date: LocalDate, time: String): Clock {
+            val instant = date.atTime(LocalTime.parse(time)).atZone(ZoneId.systemDefault()).toInstant()
+            return Clock.fixed(instant, ZoneId.systemDefault())
+        }
+        val minute = mutableStateOf(clockAt(today, "16:45"))
+        compose.runOnUiThread {
+            compose.activity.setContent { AppMotionHost { CridApp(repository, clock = minute.value) } }
+        }
+        compose.waitForIdle()
+        page("today_current_0_name").assertTextEquals("Workshop")
+        page("today_next_0").assertDoesNotExist()
+        page("today_history_toggle").assertDoesNotExist()
+        compose.runOnIdle { minute.value = clockAt(today, "17:10") }
+        page("today_status_title").assertTextEquals("Today’s events have ended")
+        page("today_current_0").assertDoesNotExist()
+        page("today_next_0").assertDoesNotExist()
+        page("today_agenda").assertDoesNotExist()
+        val top = bounds("today_history_toggle").top
+        page("today_history_toggle").performClick()
+        assertEquals("Opening history keeps the control still", top, bounds("today_history_toggle").top, 1f)
+        page("agenda_name_0").assertTextEquals("Workshop")
+        page("agenda_name_1").assertTextEquals("Quiz")
+        compose.runOnIdle { minute.value = clockAt(today.plusDays(1), "00:00") }
+        page("today_history_toggle").assertDoesNotExist()
+        page("today_next_0_name").assertTextEquals("Seminar")
+        page("agenda_name_0").assertTextEquals("Seminar")
+        page("agenda_name_1").assertDoesNotExist()
+        compose.runOnIdle { minute.value = clockAt(today.plusDays(1), "09:40") }
+        page("today_status_title").assertTextEquals("Today’s classes have ended")
+        page("today_history_toggle").assert(hasStateDescription("Collapsed"))
+        page("today_agenda").assertDoesNotExist()
     }
 
     @Test fun holidayAndOutOfWeekRecordsLeaveTheTodayPeriodsEmptyWithoutRemovingStoredCourses() {
@@ -323,7 +376,7 @@ class TodayAgendaInstrumentedTest {
         assertTrue(occurrences.any { OccurrenceStatus.OUT_OF_WEEK in it.statuses })
         assertTrue(occurrences.any { OccurrenceStatus.HOLIDAY in it.statuses })
         renderFixedDay(state, calendar, LocalTime.of(10, 0)) {}
-        page("today_status_title").assertTextEquals("Today, make a little time for yourself")
+        page("today_status_title").assertTextEquals("No classes today")
         page("today_rest_illustration").performScrollTo().assertIsDisplayed()
         page("today_agenda").assertDoesNotExist()
         assertNoPeriod("morning", "afternoon", "evening")

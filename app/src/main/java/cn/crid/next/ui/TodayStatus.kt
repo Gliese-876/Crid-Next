@@ -56,18 +56,10 @@ private fun List<Occurrence>.examsFirst(): List<Occurrence> =
 /** Both the timeline and the changing minute-by-minute summary refer to the same sessions. */
 internal class DayAgenda(
     private val date: LocalDate, occurrences: List<Occurrence>,
-    followingDay: () -> List<Occurrence> = { emptyList() },
 ) {
     private val cards = displayCourses(occurrences.filter { it.date == date && it.isActual })
     val items = cards.map { it.representative }
     private val examCount = items.count { it.course.isExam }
-    private val following by lazy(LazyThreadSafetyMode.NONE) {
-        val future = displayCourses(followingDay().filter { it.date > date && it.isActual })
-        val first = future.firstOrNull()?.representative
-        if (first == null) emptyList() else future.takeWhile {
-            it.representative.date == first.date && it.representative.start == first.start
-        }.map { it.representative }.examsFirst()
-    }
 
     fun status(today: LocalDate, now: LocalTime, localClock: ZonedDateTime? = null): TodayCourseStatus {
         val current = mutableListOf<Occurrence>()
@@ -85,7 +77,6 @@ internal class DayAgenda(
             if (upcoming.isNotEmpty() && candidate.start < upcoming.first().start) upcoming.clear()
             if (upcoming.isEmpty() || candidate.start == upcoming.first().start) upcoming += candidate
         }
-        val next = if (upcoming.isEmpty() && date == today) following else upcoming.examsFirst()
         val phase = when {
             items.isEmpty() -> TodayCoursePhase.EMPTY
             date < today -> TodayCoursePhase.PAST_DAY
@@ -103,7 +94,7 @@ internal class DayAgenda(
                 else Duration.between(localClock, localClock.with(start))
             (wait.seconds + 59L + if (wait.nano > 0) 1L else 0L) / 60L
         } else null
-        return TodayCourseStatus(phase, date, today, items.size, current.examsFirst(), next, minutes, examCount)
+        return TodayCourseStatus(phase, date, today, items.size, current.examsFirst(), upcoming.examsFirst(), minutes, examCount)
     }
 }
 
@@ -114,9 +105,9 @@ internal fun TodayCourseStatus.title(text: UiText): String = when (phase) {
     TodayCoursePhase.IN_CLASS -> text.inProgressLabel(current.firstOrNull()?.course?.isExam == true)
     TodayCoursePhase.BREAK -> if (next.firstOrNull()?.course?.isExam == true)
         text.t("下一场是考试", "Exam up next", "下一場是考試") else text.t("课间休息", "Between classes", "課間休息")
-    TodayCoursePhase.FINISHED -> if (examCount > 0) text.t("今天的安排已结束", "All done for today", "今天的安排已結束")
-        else text.t("今日课程已结束，放松一下吧", "Today's classes are over, time to relax", "今日課程已結束，放鬆一下吧")
-    TodayCoursePhase.EMPTY -> if (date == today) text.t("今天，留一点时间给自己", "Today, make a little time for yourself", "今天，留一點時間給自己")
+    TodayCoursePhase.FINISHED -> if (examCount > 0) text.t("今日安排已结束", "Today’s events have ended", "今日安排已結束")
+        else text.t("今日课程已结束", "Today’s classes have ended", "今日課程已結束")
+    TodayCoursePhase.EMPTY -> if (date == today) text.t("今日无课", "No classes today", "今日無課")
         else text.t("这一天没有课程", "No classes on this day", "這一天沒有課程")
     TodayCoursePhase.PAST_DAY -> if (examCount > 0) text.t("当天的安排已结束", "This day’s events have ended", "當天的安排已結束")
         else text.t("当天课程已结束", "Classes on this day have ended", "當天課程已結束")
@@ -126,17 +117,11 @@ internal fun TodayCourseStatus.title(text: UiText): String = when (phase) {
 
 internal fun TodayCourseStatus.nextLabel(text: UiText): String {
     val first = next.firstOrNull() ?: return ""
-    if (first.course.isExam) return when {
-        date != today -> text.t("首场考试", "First exam", "首場考試")
-        first.date == today -> text.t("下一场考试", "Next exam", "下一場考試")
-        first.date == today.plusDays(1) -> text.t("明天的考试", "Exam tomorrow", "明天的考試")
-        else -> text.date(first.date) + " · " + text.examLabel()
-    }
     return when {
-        date != today -> text.t("首节课", "First class", "首節課")
-        first.date == today -> text.t("下一节", "Next class", "下一節")
-        first.date == today.plusDays(1) -> text.t("下一节 · 明天", "Next class · Tomorrow", "下一節 · 明天")
-        else -> text.t("下一节 · ", "Next class · ", "下一節 · ") + text.date(first.date)
+        first.course.isExam && date == today -> text.t("下一场考试", "Next exam", "下一場考試")
+        first.course.isExam -> text.t("首场考试", "First exam", "首場考試")
+        date == today -> text.t("下一节", "Next class", "下一節")
+        else -> text.t("首节课", "First class", "首節課")
     }
 }
 
@@ -230,11 +215,6 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
                 }
                 if (status.next.size > 1) Text(status.next.additionalLabel(text, 1, ongoing = false),
                     modifier = Modifier.fillMaxWidth().testTag("today_next_more"), style = MaterialTheme.typography.bodySmall,
-                    color = secondary)
-            } else if (status.phase in setOf(TodayCoursePhase.FINISHED, TodayCoursePhase.IN_CLASS)) {
-                Text(if (status.examCount > 0) text.t("本学期暂无后续安排", "No more events this semester", "本學期暫無後續安排")
-                    else text.t("本学期暂无后续课程", "No more classes this semester", "本學期暫無後續課程"),
-                    modifier = Modifier.fillMaxWidth().testTag("today_next_empty"), style = MaterialTheme.typography.bodyMedium,
                     color = secondary)
             }
         }

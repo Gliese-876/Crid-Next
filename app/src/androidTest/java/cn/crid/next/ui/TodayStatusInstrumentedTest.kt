@@ -98,7 +98,7 @@ class TodayStatusInstrumentedTest {
         compose.onNodeWithTag("today_current_0_name", useUnmergedTree = true).assertTextEquals("Physics")
         compose.onNodeWithTag("today_next_0").assertDoesNotExist()
         compose.runOnIdle { time = LocalTime.of(11, 40) }
-        compose.onNodeWithTag("today_status_title").assertTextEquals("Today's classes are over, time to relax")
+        compose.onNodeWithTag("today_status_title").assertTextEquals("Today’s classes have ended")
         compose.onNodeWithTag("today_current_0").assertDoesNotExist()
         compose.onNodeWithTag("today_phrase").assertDoesNotExist()
         compose.onNodeWithTag("today_phrase_source").assertDoesNotExist()
@@ -151,7 +151,7 @@ class TodayStatusInstrumentedTest {
         }
     }
 
-    @Test fun localizedRestTitlesKeepNextClassAtTwoHundredPercentText() {
+    @Test fun localizedRestTitlesFitAtTwoHundredPercentWithoutTomorrow() {
         var language by mutableStateOf(Language.ZH_CN)
         var finished by mutableStateOf(false)
         var width by mutableStateOf(280.dp)
@@ -161,7 +161,7 @@ class TodayStatusInstrumentedTest {
             compose.activity.setContent {
                 MaterialTheme(colorScheme = cridColorScheme(finished)) {
                     Column(Modifier.width(width).verticalScroll(rememberScrollState())) {
-                        val status = DayAgenda(date, if (finished) listOf(lesson) else emptyList()) { listOf(tomorrow) }
+                        val status = DayAgenda(date, if (finished) listOf(lesson, tomorrow) else listOf(tomorrow))
                             .status(date, LocalTime.of(10, 0))
                         TodayStatusCard(status, 1, UiText(language)) { _, _ -> }
                     }
@@ -173,19 +173,16 @@ class TodayStatusInstrumentedTest {
                     listOf(Language.ZH_CN, Language.ZH_TW, Language.EN).forEach { nextLanguage ->
                         compose.runOnIdle { finished = isFinished; language = nextLanguage }
                         val text = UiText(nextLanguage)
-                        val title = if (isFinished) text.t("今日课程已结束，放松一下吧", "Today's classes are over, time to relax", "今日課程已結束，放鬆一下吧")
-                            else text.t("今天，留一点时间给自己", "Today, make a little time for yourself", "今天，留一點時間給自己")
+                        val title = if (isFinished) text.t("今日课程已结束", "Today’s classes have ended", "今日課程已結束")
+                            else text.t("今日无课", "No classes today", "今日無課")
+                        val layouts = mutableListOf<TextLayoutResult>()
                         compose.onNodeWithTag("today_status_title").performScrollTo().assertTextEquals(title).assertIsDisplayed()
-                        listOf("today_status_title", "today_next_label").forEach { tag ->
-                            val layouts = mutableListOf<TextLayoutResult>()
-                            compose.onNodeWithTag(tag).performScrollTo()
-                                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-                            assertReadableText(layouts.single(), scale, "$availableWidth-$nextLanguage-$isFinished-$tag")
-                        }
+                            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                        assertReadableText(layouts.single(), scale, "$availableWidth-$nextLanguage-$isFinished-title")
                         if (nextLanguage == Language.ZH_CN) captureShortCopy("today-${if (isFinished) "finished" else "empty"}-${availableWidth.value.toInt()}-font$scale")
-                        compose.onNodeWithTag("today_next_label").assertTextEquals(text.t("下一节 · 明天", "Next class · Tomorrow", "下一節 · 明天"))
-                        compose.onNodeWithTag("today_next_0_name", useUnmergedTree = true).performScrollTo()
-                            .assertTextEquals(tomorrow.course.name).assertIsDisplayed()
+                        compose.onNodeWithTag("today_next_label").assertDoesNotExist()
+                        compose.onNodeWithTag("today_next_0_name", useUnmergedTree = true).assertDoesNotExist()
+                        compose.onNodeWithTag("today_next_empty").assertDoesNotExist()
                         compose.onNodeWithTag("today_next_wait").assertDoesNotExist()
                     }
                 }

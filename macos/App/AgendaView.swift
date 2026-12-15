@@ -4,6 +4,7 @@ struct AgendaView: View {
     @Bindable var library: TimetableLibrary
     let engine: ScheduleEngine
     @State private var rest = NapPose.random()
+    @State private var showingHistory = false
 
     private enum RowLayout {
         static let time: CGFloat = 44
@@ -18,20 +19,15 @@ struct AgendaView: View {
         let live = engine.calendar.isDate(date, inSameDayAs: now)
         let status = live ? DayAgenda(engine: engine, at: now) : nil
         let day = status?.day ?? engine.schedule(on: date).forDisplay()
+        let finished = status?.isFinished == true
+        let resting = day.lessons.isEmpty || finished
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if let status {
-                    if !status.current.isEmpty || !status.next.isEmpty {
-                        highlights(status, now: now)
-                        Divider()
-                    }
+                if let status, !resting {
+                    highlights(status, now: now)
+                    Divider()
                 }
-                if let holiday = day.status.holiday {
-                    Label(holiday.name, systemImage: "moon.zzz").foregroundStyle(.secondary)
-                } else if day.status == .makeup {
-                    Label("Make-up class", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
-                }
-                if day.lessons.isEmpty {
+                if resting {
                     VStack(spacing: 14) {
                         if live, let image = NSImage(named: rest.image) {
                             Image(nsImage: image).resizable().scaledToFit()
@@ -42,10 +38,23 @@ struct AgendaView: View {
                                 .symbolRenderingMode(.hierarchical).foregroundStyle(.secondary)
                                 .accessibilityHidden(true)
                         }
-                        Text(live ? "No classes today" : "No classes").font(.title2.weight(.semibold))
+                        Text(restTitle(day, live: live))
+                            .font(.title2.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        dayNote(day)
+                        if finished {
+                            DisclosureRow(expanded: $showingHistory) {
+                                Text("Today’s Schedule")
+                            }
+                            .fixedSize()
+                            .foregroundStyle(.secondary)
+                        }
                     }
                     .frame(maxWidth: .infinity, minHeight: 240)
                 } else {
+                    dayNote(day)
+                }
+                if !day.lessons.isEmpty && (!finished || showingHistory) {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(day.lessons.indices, id: \.self) { i in
                             let event = day.lessons[i]
@@ -64,9 +73,26 @@ struct AgendaView: View {
             .frame(maxWidth: 900, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
-        .defaultScrollAnchor(day.lessons.isEmpty && status?.next.isEmpty != false ? .center : .top, for: .alignment)
+        .defaultScrollAnchor(resting ? .center : .top, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
         .id(day.date)
+        .onChange(of: day.date) { showingHistory = false }
+        .onChange(of: library.active?.id) { showingHistory = false }
+        .onChange(of: finished) { showingHistory = false }
+    }
+
+    private func restTitle(_ day: ScheduleDay, live: Bool) -> LocalizedStringKey {
+        if !live { return "No classes" }
+        if day.lessons.isEmpty { return "No classes today" }
+        return day.lessons.contains(where: \.isExam) ? "Today’s events have ended" : "Today’s classes have ended"
+    }
+
+    @ViewBuilder private func dayNote(_ day: ScheduleDay) -> some View {
+        if let holiday = day.status.holiday {
+            Label(holiday.name, systemImage: "moon.zzz").foregroundStyle(.secondary)
+        } else if day.status == .makeup {
+            Label("Make-up class", systemImage: "arrow.triangle.2.circlepath").foregroundStyle(.secondary)
+        }
     }
 
     private func part(_ event: ScheduledLesson) -> Int { event.startMinute < 720 ? 0 : event.startMinute < 1080 ? 1 : 2 }
@@ -95,13 +121,9 @@ struct AgendaView: View {
                     if active { InProgressLabel(exam: event.isExam) }
                     else {
                         Text(event.isExam ? "Next Exam" : "Up Next").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                        if !engine.calendar.isDate(event.date, inSameDayAs: now) {
-                            Text(event.date, format: .dateTime.month().day().weekday(.abbreviated)).foregroundStyle(.secondary)
-                        } else {
-                            Text(timerInterval: now...max(now, event.start), countsDown: true, showsHours: true)
-                                .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                                .accessibilityLabel("Time until start")
-                        }
+                        Text(timerInterval: now...max(now, event.start), countsDown: true, showsHours: true)
+                            .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityLabel("Time until start")
                     }
                 }
                 HStack(spacing: 10) {

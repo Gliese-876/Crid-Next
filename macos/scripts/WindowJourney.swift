@@ -16,7 +16,7 @@ final class WindowJourney {
     static let calendar = ScheduleDate.calendar(in: .current)
     static let monday = calendar.date(byAdding: .day, value: 7,
         to: ScheduleDate.weekStart(containing: .now, calendar: calendar))!
-    static let now = calendar.date(bySettingHour: 8, minute: 35, second: 0, of: monday)!
+    static var now = calendar.date(bySettingHour: 8, minute: 35, second: 0, of: monday)!
 
     nonisolated static let directory = Bundle.main.bundleURL.deletingLastPathComponent()
     nonisolated static let snapshot = directory.appending(path: "widget.json")
@@ -77,9 +77,12 @@ final class WindowJourney {
 
     /// Send events to the test window only. The second probe is near the
     /// trailing whitespace, well outside both the label and the chevron.
-    private func verifyDisclosure(in window: NSWindow) async throws {
+    private func verifyDisclosure(in window: NSWindow, history: Bool = false) async throws {
         func probe() -> DisclosureHitProbe.Target? {
-            window.contentView?.tree.compactMap { $0 as? DisclosureHitProbe.Target }.first { $0.bounds.width > 90 }
+            window.contentView?.tree.compactMap { $0 as? DisclosureHitProbe.Target }.first { view in
+                if history { return view.convert(view.bounds, to: nil).midX > window.frame.width / 3 }
+                return view.bounds.width > 90
+            }
         }
         try await wait("Visible disclosure row") { probe() != nil }
         try await Task.sleep(for: .milliseconds(300))
@@ -100,7 +103,8 @@ final class WindowJourney {
             }
             try await Task.sleep(for: .milliseconds(190))
         }
-        print("PASS  Disclosure label and trailing whitespace in \(window.isSheet ? "editor" : "sidebar")")
+        let location = history ? "today's history" : window.isSheet ? "editor" : "sidebar"
+        print("PASS  Disclosure label and trailing whitespace in \(location)")
     }
 
     private func checkActionsMenu(in window: NSWindow) async throws {
@@ -357,6 +361,22 @@ final class WindowJourney {
         guard reopened.active?.plan.courses.first == edited, reopened.active?.plan.courses.last?.isExam == true,
               try Published.read().timetable.plan.courses.first?.name == edited.name else {
             throw Failure(reason: "Edit did not survive reopening or reach the widget")
+        }
+
+        // The exam ends before the lecture. History appears only at the last end time.
+        library.openToday()
+        try await wait("The daily agenda must replace the week board") { board == nil }
+        guard let lastEnd = library.activity.current.map(\.end).max() else {
+            throw Failure(reason: "Missing final session")
+        }
+        Self.now = lastEnd
+        library.refreshDay(checkNotices: false)
+        try await verifyDisclosure(in: window, history: true)
+        Self.now = Self.calendar.date(byAdding: .day, value: 1, to: Self.monday)!
+        library.refreshDay(checkNotices: false)
+        try await wait("An empty tomorrow must not display yesterday's history") {
+            !root.tree.compactMap { $0 as? DisclosureHitProbe.Target }
+                .contains { $0.convert($0.bounds, to: nil).midX > window.frame.width / 3 }
         }
     }
 

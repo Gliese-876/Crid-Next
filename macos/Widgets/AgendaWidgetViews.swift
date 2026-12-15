@@ -12,6 +12,16 @@ struct TodayWidgetView: View {
             WidgetMessage(title: "Day Off", detail: LocalizedStringKey(holiday.name), symbol: "moon.zzz.fill")
         } else if day.classCount == 0 {
             WidgetMessage(title: "Today's Classes", detail: "No classes scheduled today.", symbol: "sun.horizon.fill")
+        } else if day.isFinished(at: now) {
+            let title: LocalizedStringKey = day.classes.contains(where: \.isExam)
+                ? "Today’s events have ended" : "Today’s classes have ended"
+            VStack(alignment: .leading, spacing: 8) {
+                Text(day.date, format: .dateTime.month(.abbreviated).day().weekday(.abbreviated))
+                    .font(.headline).foregroundStyle(.secondary)
+                Label(title, systemImage: "checkmark.circle")
+                    .font(.title3.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {

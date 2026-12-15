@@ -13,7 +13,9 @@
 "Add a timetable in Crid Next." = "Add a timetable in Crid Next.";
 "Timetable Unavailable" = "Timetable Unavailable";
 "Open Crid Next to check your timetable." = "Open Crid Next to check your timetable.";
-"No classes scheduled today." = "No classes scheduled today.";
+"No classes scheduled today." = "No classes today";
+"Today’s classes have ended" = "Today’s classes have ended";
+"Today’s events have ended" = "Today’s events have ended";
 "No upcoming classes." = "No upcoming classes.";
 "No classes" = "No classes";
 "Week %lld" = "Week %lld";

@@ -13,7 +13,9 @@
 "Add a timetable in Crid Next." = "在 Crid Next 中添加课表。";
 "Timetable Unavailable" = "课表暂不可用";
 "Open Crid Next to check your timetable." = "打开 Crid Next 查看课表。";
-"No classes scheduled today." = "今天没有课。";
+"No classes scheduled today." = "今日无课";
+"Today’s classes have ended" = "今日课程已结束";
+"Today’s events have ended" = "今日安排已结束";
 "No upcoming classes." = "接下来没有课。";
 "No classes" = "没有课程";
 "Week %lld" = "第 %lld 周";

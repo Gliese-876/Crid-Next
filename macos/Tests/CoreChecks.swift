@@ -35,6 +35,7 @@ struct CoreChecks {
             ("Semester changes, legacy migration and atomic rollback", checkSemesters),
             ("Collision lanes and selectable meetings in narrow windows", checkLanes),
             ("Schedule display, live breaks and other weeks", checkPresentation),
+            ("Today ends at the last session and resets at local midnight", checkDayEnd),
             ("Import merge, replacement and conflicts", checkPlanImports),
             ("Full date ranges, PNG strips and searchable PDF", checkExports),
             ("Course contrast in light and dark appearances", checkTones),
@@ -1194,6 +1195,66 @@ struct CoreChecks {
         try expect(agenda.day.lessons.count == 1 && !day.lessons[1].isInProgress(at: day.lessons[1].start),
                    "Reference courses cannot appear as live events")
         try expect(DayAgenda(engine: engine, at: joined.start).current.first?.end == joined.end, "Live agenda follows the full class")
+    }
+
+    private static func checkDayEnd() throws {
+        let zone = try unwrap(TimeZone(identifier: "Asia/Shanghai"))
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-13")
+        let today = try day("2026-09-08", timeZone: zone)
+        let tomorrow = try day("2026-09-09", timeZone: zone)
+        let last = Course(name: "Studio", lessons: [
+            Lesson(date: "2026-09-08", startTime: "13:30", endTime: "15:10"),
+            Lesson(date: "2026-09-08", startTime: "15:30", endTime: "17:10")
+        ])
+        let next = Course(name: "Seminar", lessons: [
+            Lesson(date: "2026-09-09", startTime: "08:00", endTime: "09:40")
+        ])
+        let table = SavedTimetable(plan: PlanPackage(name: "Week", courses: [last, next]), term: term)
+        let settings = HolidaySettings(enabled: false)
+        let engine = ScheduleEngine(timetable: table, timeZone: zone, holidays: settings)
+        let widget = WidgetSchedule(timetable: table, timeZone: zone, holidays: settings)
+        let end = today.addingTimeInterval((17 * 60 + 10) * 60)
+        let empty = DayAgenda(engine: engine, at: today.addingTimeInterval(-1))
+        try expect(empty.day.lessons.isEmpty && !empty.isFinished && empty.next.isEmpty, "An empty day never advertises tomorrow")
+        let pause = DayAgenda(engine: engine, at: today.addingTimeInterval((15 * 60 + 10) * 60))
+        try expect(!pause.isFinished && pause.current.isEmpty && pause.next.first?.startMinute == 930,
+                   "A break still points to this afternoon's class")
+        let live = DayAgenda(engine: engine, at: end.addingTimeInterval(-1))
+        try expect(live.current.count == 1 && live.next.isEmpty && !live.isFinished, "The last class is active until its end")
+        try expect(engine.activity(at: end.addingTimeInterval(-1)).nextChange == end &&
+                   engine.activity(at: end).nextChange == tomorrow, "The view refreshes at the bell and midnight")
+        for instant in [end, tomorrow.addingTimeInterval(-1)] {
+            let done = DayAgenda(engine: engine, at: instant)
+            try expect(done.isFinished && done.current.isEmpty && done.next.isEmpty && done.day.lessons.count == 2,
+                       "History is retained without promoting a meeting on another date")
+            guard case .today(let day) = widget.snapshot(for: .today, at: instant).content,
+                  case .next(.upcoming(let upcoming)) = widget.snapshot(for: .next, at: instant).content else {
+                throw CheckFailure("Missing widget projections")
+            }
+            try expect(day.isFinished(at: instant) && upcoming.name == "Seminar", "Only Next Class looks past midnight")
+        }
+        let morning = DayAgenda(engine: engine, at: tomorrow)
+        try expect(!morning.isFinished && morning.next.first?.courseName == "Seminar", "Show tomorrow at local midnight")
+        try expect(LessonReminder.upcoming(engine: engine, after: end, minutes: 15).first?.lessons.first?.courseName == "Seminar",
+                   "Future reminders survive the end of today's agenda")
+
+        let exam = Course(name: "Exam", lessons: [
+            Lesson(date: "2026-09-08", startTime: "16:00", endTime: "16:45")
+        ], isExam: true)
+        let overlap = SavedTimetable(plan: PlanPackage(name: "Overlap", courses: [last, exam, next]), term: term)
+        let mixed = ScheduleEngine(timetable: overlap, timeZone: zone, holidays: settings)
+        let afterExam = today.addingTimeInterval((16 * 60 + 45) * 60)
+        try expect(DayAgenda(engine: mixed, at: afterExam).current.first?.courseName == "Studio",
+                   "The last meeting to start need not be the last one to end")
+        let entries = WidgetSchedule(timetable: overlap, timeZone: zone, holidays: settings)
+            .timeline(for: .today, at: afterExam).entries
+        for (instant, expected) in [(afterExam, false), (end, true), (tomorrow, false)] {
+            guard let entry = entries.first(where: { $0.date == instant }), case .today(let day) = entry.content else {
+                throw CheckFailure("Missing Today timeline boundary")
+            }
+            try expect(day.isFinished(at: instant) == expected && DayAgenda(engine: mixed, at: instant).isFinished == expected,
+                       "The app and Today widget agree at each boundary")
+        }
     }
 
     private static func checkPlanImports() throws {

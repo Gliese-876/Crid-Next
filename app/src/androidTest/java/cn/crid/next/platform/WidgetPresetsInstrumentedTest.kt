@@ -1,5 +1,6 @@
 package cn.crid.next.platform
 
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
@@ -109,6 +110,10 @@ class WidgetPresetsInstrumentedTest {
             val preset = requireNotNull(WidgetPreset.forComponent(info.provider))
             assertEquals(expected.getValue(preset), info.targetCellWidth to info.targetCellHeight)
             assertEquals(AppWidgetProviderInfo.RESIZE_BOTH, info.resizeMode)
+            assertTrue("Allow narrowing ${preset.name}", info.minResizeWidth in 1 until info.minWidth)
+            assertTrue("Allow shortening ${preset.name}", info.minResizeHeight in 1 until info.minHeight)
+            assertTrue("Allow widening ${preset.name}", info.maxResizeWidth > info.minWidth)
+            assertTrue("Allow height growth for ${preset.name}", info.maxResizeHeight > info.minHeight)
             assertEquals(preset.preview, info.previewLayout)
             val preview = inflateWidget(RemoteViews(context.packageName, preset.preview), preset.previewSize)
             assertTrue(widgetTexts(preview).any(String::isNotBlank))
@@ -147,9 +152,22 @@ class WidgetPresetsInstrumentedTest {
 
     @Test fun largerTextKeepsCompleteLinesInSmallHostsAndWideBoards() = instrumentation.runOnMainSync {
         val sizes = listOf(
+            WidgetPreset.STRIP to SizeF(104f, 48f),
             WidgetPreset.STRIP to SizeF(152f, 48f),
             WidgetPreset.STRIP to SizeF(300f, 64f),
+            WidgetPreset.NEXT to SizeF(104f, 48f),
             WidgetPreset.NEXT to SizeF(104f, 100f),
+            WidgetPreset.TODAY to SizeF(104f, 48f),
+            WidgetPreset.TODAY to SizeF(130f, 240f),
+            WidgetPreset.AGENDA to SizeF(120f, 72f),
+            WidgetPreset.AGENDA to SizeF(400f, 174f),
+            WidgetPreset.AGENDA to SizeF(640f, 260f),
+            WidgetPreset.GLANCE to SizeF(144f, 64f),
+            WidgetPreset.GLANCE to SizeF(160f, 460f),
+            WidgetPreset.WEEK to SizeF(144f, 80f),
+            WidgetPreset.BOARD to SizeF(144f, 80f),
+            WidgetPreset.BOARD to SizeF(182f, 430f),
+            WidgetPreset.BOARD to SizeF(480f, 320f),
             WidgetPreset.NEXT to SizeF(168f, 168f),
             WidgetPreset.AGENDA to SizeF(184f, 120f),
             WidgetPreset.AGENDA to SizeF(320f, 230f),
@@ -254,6 +272,162 @@ class WidgetPresetsInstrumentedTest {
                 val copy = RemoteViews.CREATOR.createFromParcel(parcel)
                 assertNotNull(inflateWidget(copy, sizes.first()))
             } finally { parcel.recycle() }
+        }
+    }
+
+    /** Resizing a single placement must reflow, including the frame already
+     * on screen. Switch back at the end to catch stale text and touch regions. */
+    @Test fun oneHostResizesAlongBothAxesAndBackForEachPreset() = instrumentation.runOnMainSync {
+        for (preset in WidgetPreset.entries) {
+            val path = when (preset) {
+                WidgetPreset.NEXT, WidgetPreset.STRIP -> listOf(SizeF(112f, 52f), SizeF(292f, 52f),
+                    SizeF(292f, 196f), SizeF(420f, 196f), SizeF(172f, 196f))
+                WidgetPreset.TODAY -> listOf(SizeF(112f, 52f), SizeF(340f, 52f), SizeF(340f, 164f),
+                    SizeF(340f, 380f), SizeF(170f, 380f))
+                WidgetPreset.AGENDA -> listOf(SizeF(120f, 80f), SizeF(304f, 80f), SizeF(304f, 238f),
+                    SizeF(412f, 238f), SizeF(620f, 238f))
+                WidgetPreset.BOARD, WidgetPreset.GLANCE, WidgetPreset.WEEK -> listOf(SizeF(144f, 80f),
+                    SizeF(320f, 80f), SizeF(320f, 145f), SizeF(320f, 320f), SizeF(690f, 320f))
+            }
+            val options = Bundle().apply {
+                putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, ArrayList(path))
+            }
+            val sizes = preset.sizes(options, 1f)
+            val frame = AppWidgetHostView(context)
+            frame.measureWidgetHost(path.first())
+            val views = RemoteViews(sizes.associateWith { draw(preset, it) })
+            frame.updateAppWidget(views)
+            var first: List<String>? = null
+            for (size in path + path.reversed()) {
+                val key = "resize-${preset.name}-${size.width.toInt()}x${size.height.toInt()}"
+                frame.measureWidgetHost(size)
+                frame.requestLayout()
+                frame.measureWidgetHost(size)
+                val root = requireNotNull(frame.getChildAt(0))
+                assertEquals(key, frame.width, root.width)
+                assertEquals(key, frame.height, root.height)
+                val texts = widgetTexts(root)
+                if (size == path.first()) {
+                    first?.let { assertEquals(key, it, texts) }
+                    first = texts
+                }
+                capture(root, key)
+                val visible = widgetDescendants(root)
+                fun count(id: Int) = visible.count { it.id == id }
+                when (preset) {
+                    WidgetPreset.STRIP, WidgetPreset.NEXT -> {
+                        assertTrue(key, "微积分" in texts && texts.any { it.contains("08:00") })
+                        assertEquals(key, size.width >= 152, count(R.id.next_room) > 0)
+                        assertTrue(key, root.hasOnClickListeners())
+                    }
+                    WidgetPreset.TODAY -> {
+                        assertTrue(key, texts.any { it.contains("微积分") })
+                        if (size.height < 140) assertEquals(key, 1, count(R.id.next_name))
+                        else assertEquals(key, size.width >= 300, count(R.id.widget_columns) > 0)
+                    }
+                    WidgetPreset.AGENDA -> {
+                        assertEquals(key, if (size.height < 120) 1 else 3, count(R.id.digest_course))
+                        val columns = visible.filter { it.id == R.id.digest_course }.map { text ->
+                            val rect = android.graphics.Rect(0, 0, text.width, text.height)
+                            frame.offsetDescendantRectToMyCoords(text, rect)
+                            assertTrue(key, rect.width() > 0 && rect.right <= frame.width && rect.bottom <= frame.height)
+                            rect.left
+                        }.distinct().size
+                        assertEquals(key, if (size.width > 600) 3 else if (size.width > 400) 2 else 1, columns)
+                    }
+                    else -> {
+                        if (preset == WidgetPreset.WEEK && size.height >= 280) {
+                            assertEquals(key, 1, count(R.id.widget_list))
+                            assertEquals(key, size.width > 440, count(R.id.widget_columns) > 0)
+                        } else {
+                            val days = root.findViewById<ViewGroup>(R.id.digest_items)
+                            assertEquals(key, 7, days.childCount)
+                            repeat(7) { assertTrue(key, days.getChildAt(it).hasOnClickListeners()) }
+                            assertEquals(key, size.width >= 480, count(R.id.digest_column) == 7)
+                            assertEquals(key, size.height >= 280 && size.width < 480, count(R.id.digest_row) == 7)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun sizeThresholdsKeepTimesVisibleAndEmptyStatesReadable() = instrumentation.runOnMainSync {
+        val base = fixture()
+        val noTimetable = AppState(settings = base.settings.copy(language = Language.EN))
+        val finished = LocalTime.of(21, 0)
+        val targets = listOf(
+            WidgetPreset.STRIP to listOf(104 to 48, 151 to 99, 152 to 59, 152 to 99, 188 to 100, 350 to 93, 840 to 340),
+            WidgetPreset.NEXT to listOf(104 to 48, 104 to 100, 108 to 125, 188 to 141, 220 to 180, 840 to 420),
+            WidgetPreset.TODAY to listOf(104 to 48, 139 to 200, 250 to 139, 488 to 104, 546 to 140, 1040 to 104),
+            WidgetPreset.AGENDA to listOf(120 to 72, 145 to 106, 220 to 108, 372 to 150, 546 to 114, 570 to 228, 1200 to 960),
+            WidgetPreset.BOARD to listOf(144 to 80, 200 to 108, 205 to 214, 280 to 228, 480 to 224, 1440 to 1100),
+            WidgetPreset.GLANCE to listOf(144 to 64, 180 to 85, 260 to 108, 306 to 140, 500 to 210, 1320 to 680),
+            WidgetPreset.WEEK to listOf(144 to 80, 176 to 386, 210 to 125, 242 to 270, 500 to 279)
+        )
+        val issues = mutableListOf<String>()
+        for (font in listOf(1f, 1.5f, 2f)) {
+            val host = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = font })
+            for ((preset, dimensions) in targets) for ((w, h) in dimensions) {
+                val size = SizeF(w.toFloat(), h.toFloat())
+                val key = "${preset.name} ${w}x$h $font"
+                val empty = inflateWidget(draw(preset, size, noTimetable, host = host), size, host)
+                val fields = widgetDescendants(empty).filterIsInstance<TextView>()
+                val message = fields.firstOrNull { it.id == R.id.digest_message || it.id == R.id.next_name || it.id == R.id.widget_empty }
+                if (message == null || message.text.isEmpty() || message.layout == null ||
+                    (0 until message.layout.lineCount).any { message.layout.getEllipsisCount(it) != 0 }) {
+                    capture(empty, "setup-${preset.name}-$w-$h-$font")
+                    issues += "$key truncated setup"
+                }
+                inspectLines(empty, "$key setup", issues)
+                for (time in listOf(morning, finished)) {
+                    val view = inflateWidget(draw(preset, size, base, time, host = host), size, host)
+                    inspectLines(view, "$key $time", issues)
+                    if (font == 1f && time == morning && w >= 480) capture(view, "edge-${preset.name}-$w-$h")
+                }
+            }
+        }
+        assertTrue(issues.take(20).joinToString("\n"), issues.isEmpty())
+    }
+
+    @Test fun compressedDayMakesUseOfExtraColumnsAndKeepsTheLastRowWhole() = instrumentation.runOnMainSync {
+        val state = fixture()
+        val compact = SizeF(304f, 104f)
+        val host = inflateWidget(draw(WidgetPreset.TODAY, compact, state), compact)
+        for ((size, expected) in listOf(compact to 1, SizeF(488f, 104f) to 2, SizeF(1040f, 104f) to 3,
+            SizeF(672f, 224f) to 3, compact to 1)) {
+            draw(WidgetPreset.TODAY, size, state).reapply(context, host)
+            (host.parent as View).measureWidgetHost(size)
+            val titles = widgetDescendants(host).filter { it.id == R.id.digest_course || it.id == R.id.next_name }
+            assertEquals("Visible classes at $size", expected, titles.size)
+            assertTrue(titles.all { it.width > 0 && it.height > 0 })
+            capture(host, "strip-${size.width.toInt()}-${size.height.toInt()}")
+        }
+        val agenda = SizeF(412f, 238f)
+        val rows = inflateWidget(draw(WidgetPreset.AGENDA, agenda, state), agenda).findViewById<ViewGroup>(R.id.digest_items)
+        assertEquals(2, rows.childCount)
+        val first = rows.getChildAt(0) as ViewGroup
+        assertEquals(2, first.childCount)
+        assertEquals(first.width, rows.getChildAt(1).width)
+        assertTrue(rows.getChildAt(1).hasOnClickListeners())
+    }
+
+    @Test fun dayOnlyAndCrossDayRulesSurviveEveryShape() = instrumentation.runOnMainSync {
+        val host = AppWidgetHostView(context)
+        val state = fixture()
+        for (preset in listOf(WidgetPreset.STRIP, WidgetPreset.NEXT, WidgetPreset.TODAY, WidgetPreset.AGENDA)) {
+            for (size in listOf(SizeF(120f, 72f), SizeF(290f, 72f), SizeF(162f, 164f), SizeF(412f, 312f))) {
+                host.measureWidgetHost(size)
+                host.updateAppWidget(draw(preset, size, state, LocalTime.of(15, 10)))
+                host.measureWidgetHost(size)
+                val words = widgetTexts(host)
+                val label = "$preset $size $words"
+                val future = preset == WidgetPreset.NEXT || preset == WidgetPreset.STRIP
+                assertEquals(label, future, "数据结构" in words)
+                assertEquals(label, !future, "今日课程已结束" in words)
+                if (future) assertTrue(label, words.any { it.contains("12/17") || it.contains("明天") })
+                assertFalse(label, "体育" in words)
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="120dp" android:minHeight="120dp" android:minResizeWidth="104dp" android:minResizeHeight="100dp"
+    android:minWidth="120dp" android:minHeight="120dp" android:minResizeWidth="104dp" android:minResizeHeight="48dp"
+    android:maxResizeWidth="840dp" android:maxResizeHeight="420dp"
     android:targetCellWidth="2" android:targetCellHeight="2" android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_courses" android:previewLayout="@layout/widget_next_card"
     android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"

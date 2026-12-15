@@ -21,7 +21,6 @@
     <string name="platform_more_courses">还有 %1$d 项 · 打开课表</string>
     <string name="platform_widget_today_description">随时查看今天的课程</string>
     <string name="platform_widget_week_description">浏览本周课程安排</string>
-    <string name="platform_widget_week_resize">请放大小组件</string>
     <string name="platform_widget_more_day_classes">另有 %1$d 项</string>
     <string name="platform_class_now">正在上课</string>
     <string name="platform_class_next">接下来</string>

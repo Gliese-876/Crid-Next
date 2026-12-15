@@ -2,6 +2,7 @@ package cn.crid.next.ui
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,6 +39,21 @@ class OverflowActionsInstrumentedTest {
     @After fun restore() {
         compose.mainClock.autoAdvance = true
         runBlocking { repository.update { previous } }
+    }
+
+    @Test fun shortChineseLabelsFitWithoutTheWideEnglishMenuGutter() {
+        runBlocking { repository.update { it.copy(settings = it.settings.copy(language = Language.ZH_CN)) } }
+        compose.waitForIdle()
+        compose.onNodeWithTag("action_more").performClick()
+        compose.waitForIdle()
+        val item = compose.onNodeWithTag("action_manage_courses").fetchSemanticsNode().boundsInRoot
+        val surface = compose.onNodeWithTag("more_menu_today").fetchSemanticsNode().boundsInRoot
+        with(compose.density) {
+            assertTrue("Keep the menu as wide as its content", surface.width <= (128 * fontScale).dp.toPx())
+            assertEquals("Use the whole menu for each action", surface.width, item.width, 1f)
+            assertTrue("Keep the full action height", item.height >= 48.dp.toPx() - 1)
+        }
+        compose.onNodeWithText("管理课程").assertIsDisplayed()
     }
 
     @Test fun importWaitsForTheMenuToFinishClosing() {

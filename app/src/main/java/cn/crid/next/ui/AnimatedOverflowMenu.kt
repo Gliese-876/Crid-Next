@@ -84,7 +84,7 @@ internal fun AnimatedOverflowMenu(
                 }
             Surface(modifier = frame, shape = MaterialTheme.shapes.large, color = MenuDefaults.containerColor,
                 tonalElevation = MenuDefaults.TonalElevation, shadowElevation = MenuDefaults.ShadowElevation) {
-                Column(Modifier.padding(4.dp).widthIn(min = 152.dp).width(IntrinsicSize.Max).verticalScroll(rememberScrollState()),
+                Column(Modifier.padding(vertical = 4.dp).width(IntrinsicSize.Max).verticalScroll(rememberScrollState()),
                     content = content)
             }
         }

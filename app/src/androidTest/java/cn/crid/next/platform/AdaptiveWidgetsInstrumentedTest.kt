@@ -47,12 +47,12 @@ class AdaptiveWidgetsInstrumentedTest {
     private val smallWeek = SizeF(245f, 280f)
     private val wideWeek = SizeF(480f, 400f)
 
-    @Test fun nearSquareTodayHostsHaveCenteredSquareBackgroundsAndVisibleCourseEssentials() = onMain {
+    @Test fun nearSquareTodayHostsUseBothDimensionsAndKeepTheCourseEssentials() = onMain {
         val hosts = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f), SizeF(180f, 200f),
             SizeF(140f, 140f), SizeF(180f, 180f))
         for (dark in listOf(false, true)) for (size in hosts) {
             val frame = inflateWidget(views(size, dark = dark), size)
-            assertSurfaceShape(frame, size, square = true)
+            assertSurfaceShape(frame, size)
             val list = widgetViewport(frame)
             val card = requireNotNull(list.getChildAt(0)).findViewById<View>(R.id.widget_course_body)
             for (id in listOf(R.id.widget_course_time, R.id.widget_course_name, R.id.widget_course_location)) {
@@ -63,7 +63,7 @@ class AdaptiveWidgetsInstrumentedTest {
         }
     }
 
-    @Test fun reportedSquareSizesAndReapplyKeepShapesAndRestoreWideAndTallLayouts() = onMain {
+    @Test fun reportedSizesAndReapplyFillTheHostAndRestoreWideAndTallLayouts() = onMain {
         val squares = listOf(SizeF(180f, 160f), SizeF(160f, 180f), SizeF(200f, 180f), SizeF(180f, 200f),
             SizeF(140f, 140f), SizeF(180f, 180f))
         val tall = SizeF(180f, 360f)
@@ -72,7 +72,9 @@ class AdaptiveWidgetsInstrumentedTest {
             putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, ArrayList(path.distinct()))
         }
         val selected = CourseWidgets.responsiveSizes(options, weekly = false)
-        assertTrue("Reported near-square host dimensions must be preserved: $selected", selected.containsAll(squares))
+        assertTrue("Each size needs a fitting layout: $selected", path.all { host ->
+            selected.any { it.width <= host.width && it.height <= host.height }
+        })
         assertTrue(selected.size <= 16)
         val frame = inflateWidget(views(path.first()), path.first())
         val host = AppWidgetHostView(context)
@@ -91,13 +93,13 @@ class AdaptiveWidgetsInstrumentedTest {
                 else -> listOf("Next course")
             }
             for ((mode, rendered) in listOf("reapply" to frame, "responsive-map" to current)) {
-                assertSurfaceShape(rendered, size, square = size in squares)
+                assertSurfaceShape(rendered, size)
                 assertEquals("$mode retained wrong content at $size", expectedNames, courseNames(widgetRows(rendered)))
                 capture(rendered, "square-$mode-${size.width.toInt()}x${size.height.toInt()}")
             }
         }
         val week = inflateWidget(views(smallWeek, weekly = true), smallWeek)
-        assertSurfaceShape(week, smallWeek, square = false)
+        assertSurfaceShape(week, smallWeek)
     }
 
     @Test fun narrowFourByTwoHostsRetainAReadableSingleColumn() = onMain {
@@ -163,16 +165,17 @@ class AdaptiveWidgetsInstrumentedTest {
         assertTrue("Course names are ellipsized: $clippedNames", clippedNames.isEmpty())
     }
 
-    @Test fun twoHundredPercentFontAtFourByTwoShowsACompleteResizePromptThenRecovers() = onMain {
+    @Test fun twoHundredPercentFontAtFourByTwoShowsCourseContentThenExpandsToTheList() = onMain {
         val large = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = 2f })
         for (size in listOf(SizeF(300f, 140f), SizeF(320f, 160f), wideToday)) {
             val root = inflateWidget(views(size, renderContext = large), size, large)
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_list).visibility)
-            val prompt = root.findViewById<TextView>(R.id.widget_empty)
-            assertEquals(View.VISIBLE, prompt.visibility)
-            assertTrue(prompt.text.isNotBlank())
-            assertTrue("Resize guidance must fit at 200% font", prompt.layout.getLineBottom(prompt.layout.lineCount - 1) <=
-                prompt.height - prompt.compoundPaddingTop - prompt.compoundPaddingBottom)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_empty).visibility)
+            val compact = root.findViewById<ViewGroup>(R.id.widget_compact)
+            assertEquals(View.VISIBLE, compact.visibility)
+            assertFullyVisible(compact, compact.findViewById(R.id.next_time))
+            assertFullyVisible(compact, compact.findViewById(R.id.next_name), allowEllipsis = true)
+            assertTrue("The large-font summary must retain the next class", "Next course" in widgetTexts(compact))
             capture(root, "today-${size.width.toInt()}x${size.height.toInt()}-font2-resize")
             val supported = SizeF(size.width, 280f)
             views(supported, renderContext = large).reapply(large, root)
@@ -294,9 +297,11 @@ class AdaptiveWidgetsInstrumentedTest {
             val root = inflateWidget(views(tallToday, dark = dark), tallToday)
             val rows = widgetRows(root)
             assertEquals(2, rows.size)
-            rows.forEach(::assertColumns)
+            assertColumns(rows.first())
             assertEquals(listOf("Finished course", "Next course", "Later course"), courseNames(rows))
-            assertEquals(0, rows.last().findViewById<ViewGroup>(R.id.widget_column_second).childCount)
+            val last = rows.last()
+            assertEquals(View.GONE, last.findViewById<ViewGroup>(R.id.widget_column_second).visibility)
+            assertEquals(last.width, last.findViewById<ViewGroup>(R.id.widget_column_first).width)
             val list = widgetViewport(root)
             assertEquals(3, widgetDescendants(list).filterIsInstance<TextView>().count { it.id == R.id.widget_course_name })
             widgetDescendants(list).filterIsInstance<TextView>().filter { it.id == R.id.widget_course_name }
@@ -623,17 +628,15 @@ class AdaptiveWidgetsInstrumentedTest {
         }
     }
 
-    private fun assertSurfaceShape(frame: View, size: SizeF, square: Boolean) {
+    private fun assertSurfaceShape(frame: View, size: SizeF) {
         assertEquals(R.id.widget_frame, frame.id)
         val surface = frame.findViewById<View>(R.id.widget_root)
         assertEquals(frame.widgetPixels(size.width), frame.width)
         assertEquals(frame.widgetPixels(size.height), frame.height)
-        val expectedWidth = if (square) minOf(frame.width, frame.height) else frame.width
-        val expectedHeight = if (square) minOf(frame.width, frame.height) else frame.height
-        assertEquals("Visible background width at $size", expectedWidth, surface.width)
-        assertEquals("Visible background height at $size", expectedHeight, surface.height)
-        assertTrue("Background must be centered horizontally at $size", kotlin.math.abs(surface.left - (frame.width - surface.width) / 2) <= 1)
-        assertTrue("Background must be centered vertically at $size", kotlin.math.abs(surface.top - (frame.height - surface.height) / 2) <= 1)
+        assertEquals("Visible background width at $size", frame.width, surface.width)
+        assertEquals("Visible background height at $size", frame.height, surface.height)
+        assertEquals(0, surface.left)
+        assertEquals(0, surface.top)
         val bitmap = Bitmap.createBitmap(frame.width, frame.height, Bitmap.Config.ARGB_8888)
         try {
             frame.draw(Canvas(bitmap))
@@ -643,10 +646,6 @@ class AdaptiveWidgetsInstrumentedTest {
                 Color.alpha(bitmap.getPixel(surface.left, surface.top)))
             assertEquals("The middle of the background edge must be opaque", 255,
                 Color.alpha(bitmap.getPixel(surface.left + 1, surface.top + surface.height / 2)))
-            if (surface.left > 0) assertEquals("Space outside the square must stay transparent", 0,
-                Color.alpha(bitmap.getPixel(surface.left - 1, surface.top + surface.height / 2)))
-            if (surface.top > 0) assertEquals("Space outside the square must stay transparent", 0,
-                Color.alpha(bitmap.getPixel(surface.left + surface.width / 2, surface.top - 1)))
         } finally { bitmap.recycle() }
     }
 

@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import androidx.core.os.BundleCompat
 import cn.crid.next.R
 import cn.crid.next.core.AppState
 import cn.crid.next.core.CourseColors
@@ -109,7 +108,9 @@ open class CourseWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
-        onUpdate(context, manager, intArrayOf(id))
+        val repository = AppRepository.get(context)
+        CourseWidgets.update(context, intArrayOf(id), repository.state.value, repository.holidays.value,
+            changedOptions = options)
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
@@ -194,11 +195,17 @@ object CourseWidgets {
 
     private fun compactToday(size: SizeF, fontScale: Float) = size.height < if (fontScale >= 1.5f) 320f else 240f
 
-    // Hosts report dp dimensions rather than grid spans. Keep only the compact, near-square
-    // Today category square; wide summaries, tall agendas and week widgets retain their shape.
-    private fun squareToday(size: SizeF, fontScale: Float, weekly: Boolean): Boolean =
+    private fun usesDigest(size: SizeF, weekly: Boolean, scale: Float) = if (weekly) {
+        size.width < WEEK_MIN_WIDTH_DP || size.height < minimumWeekHeight(scale)
+    } else {
+        size.width < TODAY_MIN_SIZE_DP || size.height < minimumTodayHeight(scale) ||
+            compactToday(size, scale) && agendaColumns(size.width, scale) == 3
+    }
+
+    // Near-square hosts have room for one clean card without the secondary footer.
+    // This selects information density only. The surface follows both host dimensions.
+    private fun singleCard(size: SizeF, fontScale: Float, weekly: Boolean): Boolean =
         !weekly && compactToday(size, fontScale) &&
-            size != SizeF(TODAY_MIN_SIZE_DP - 1f, minimumTodayHeight(fontScale) - 1f) &&
             maxOf(size.width, size.height) <= minOf(size.width, size.height) * 1.25f
 
     private fun informationLayout(size: SizeF, fontScale: Float, weekly: Boolean): SizeF {
@@ -221,9 +228,8 @@ object CourseWidgets {
             if (size.height >= fullDayHeight) fullDayHeight else 0f,
             if (size.height >= threeLineNameMinimumHeight(fontScale)) threeLineNameMinimumHeight(fontScale) else 0f,
             if (size.height >= detailsMinimumHeight(fontScale)) detailsMinimumHeight(fontScale) else 0f))
-        if (!squareToday(size, fontScale, weekly) && squareToday(canonical, fontScale, weekly)) {
-            // A rectangular compact host must not become square merely because its information
-            // breakpoint was narrower. Keep the key on the same side of the shape boundary.
+        if (!singleCard(size, fontScale, weekly) && singleCard(canonical, fontScale, weekly)) {
+            // Preserve whether there is space for an extra footer in the full-size view.
             return if (size.width > size.height) SizeF(minOf(size.width, canonical.height * 1.25f + 1f), canonical.height)
                 else SizeF(canonical.width, minOf(size.height, canonical.width * 1.25f + 1f))
         }
@@ -264,7 +270,7 @@ object CourseWidgets {
         update(context, intArrayOf(id), state, calendar)
 
     internal fun update(context: Context, ids: IntArray, state: AppState, calendar: HolidayCalendar,
-        schedule: WidgetSchedule = WidgetSchedule(state, calendar)) {
+        schedule: WidgetSchedule = WidgetSchedule(state, calendar), changedOptions: Bundle? = null) {
         if (ids.isEmpty()) return
         val manager = AppWidgetManager.getInstance(context)
         val localized = PlatformText.context(context, state.settings.language)
@@ -283,7 +289,8 @@ object CourseWidgets {
                     ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
                 }
             }
-            val sizes = preset.sizes(manager.getAppWidgetOptions(id), context.resources.configuration.fontScale)
+            val options = changedOptions ?: manager.getAppWidgetOptions(id)
+            val sizes = preset.sizes(options, context.resources.configuration.fontScale)
             val palette = palettes.getOrPut(dark) { Palette(context, dark) }
             manager.updateAppWidget(id, RemoteViews(sizes.associateWith { size ->
                 preset.render(context, localized, id, size, state, calendar, now, schedule, palette)
@@ -295,53 +302,29 @@ object CourseWidgets {
     internal fun responsiveSizes(options: Bundle, weekly: Boolean, fontScale: Float = 1f): List<SizeF> {
         val minimumWidth = if (weekly) WEEK_MIN_WIDTH_DP else TODAY_MIN_SIZE_DP
         val minimumHeight = if (weekly) minimumWeekHeight(fontScale) else minimumTodayHeight(fontScale)
-        val resizeLayout = SizeF((minimumWidth - 1).toFloat(), (minimumHeight - 1).toFloat())
-        val supplied = BundleCompat.getParcelableArrayList(options, AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java)
-            .orEmpty().filter { it.width.isFinite() && it.height.isFinite() && it.width > 0 && it.height > 0 }.distinct()
-        val sizes = supplied.ifEmpty {
-            val minWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, minimumWidth).coerceAtLeast(80)
-            val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minimumHeight).coerceAtLeast(80)
-            val maxWidth = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minWidth).coerceAtLeast(minWidth)
-            val maxHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minHeight).coerceAtLeast(minHeight)
-            listOf(SizeF(minWidth.toFloat(), maxHeight.toFloat()), SizeF(maxWidth.toFloat(), minHeight.toFloat())).distinct()
-        }
-        val supported = sizes.filter { it.width >= minimumWidth && it.height >= minimumHeight }
-        val squares = sizes.filter { squareToday(it, fontScale, weekly) }
-        // Square panels need the host's real short side, including a large-font resize prompt.
-        // Keep canonical information breakpoints first so a long list of sizes cannot remove
-        // the wide summaries or full-day layouts. Extra square sizes share the remaining slots.
-        val required = (listOfNotNull(
-            resizeLayout.takeIf { sizes.any { it !in supported && it !in squares } },
-            SizeF(minimumWidth.toFloat(), minimumHeight.toFloat()).takeIf { supported.isNotEmpty() }) +
-            supported.filterNot { it in squares }.map { informationLayout(it, fontScale, weekly) }
-                .sortedBy { it.width * it.height }).distinct().take(MAX_SIZE_VARIANTS)
-        if (weekly) return required.ifEmpty { listOf(resizeLayout) }
-        val remaining = squares.filterNot { it in required }.sortedWith(
-            compareBy<SizeF> { minOf(it.width, it.height) }.thenBy { it.width }.thenBy { it.height })
-        val regularHosts = supported.filterNot { it in squares }.sortedBy { it.width * it.height }
-        var slots = minOf(remaining.size, MAX_SIZE_VARIANTS - required.size)
-        while (true) {
-            val selectedSquares = when {
-                slots == remaining.size -> remaining
-                slots == 0 -> emptyList()
-                slots == 1 -> listOf(remaining.first())
-                else -> List(slots) { index -> remaining[index * (remaining.size - 1) / (slots - 1)] }
+        val base = SizeF(minimumWidth.toFloat(), minimumHeight.toFloat())
+        val requested = widgetHostSizes(options, base)
+        val (small, full) = requested.partition { usesDigest(it, weekly, fontScale) }
+        // Compact variants are drawn for the real aspect ratio. A landscape strip
+        // and a portrait column of equal area are not interchangeable.
+        val layouts = small.representativeSizes().toMutableList()
+        if (full.isEmpty()) return layouts
+        layouts += base
+        val anchors = full.map { informationLayout(it, fontScale, weekly) }.distinct()
+        for (anchor in anchors) if (anchor !in layouts) layouts += anchor
+        // The host picks the largest fitting area. Protect full lists from a
+        // shorter, wider compact view winning that comparison in mixed maps.
+        for (host in full) {
+            if (layouts.size >= MAX_SIZE_VARIANTS) break
+            val best = layouts.filter { it.width <= host.width && it.height <= host.height }
+                .maxByOrNull { it.width * it.height } ?: continue
+            if (usesDigest(best, weekly, fontScale) ||
+                informationLayout(best, fontScale, weekly) != informationLayout(host, fontScale, weekly) ||
+                singleCard(best, fontScale, weekly) != singleCard(host, fontScale, weekly)) {
+                if (host !in layouts) layouts += host
             }
-            val layouts = (required + selectedSquares).toMutableList()
-            regularHosts.forEach { host ->
-                val best = layouts.filter { it.width <= host.width && it.height <= host.height }
-                    .maxByOrNull { it.width * it.height }
-                if (best == null || squareToday(best, fontScale, weekly) ||
-                    informationLayout(best, fontScale, weekly) != informationLayout(host, fontScale, weekly)) {
-                    // RemoteViews picks the largest fitting area. Guard only an actual host whose
-                    // square or other information category would otherwise win that selection.
-                    if (host !in layouts) layouts.add(host)
-                }
-            }
-            if (layouts.size <= MAX_SIZE_VARIANTS) return layouts.ifEmpty { listOf(resizeLayout) }
-            if (slots == 0) return required.ifEmpty { listOf(resizeLayout) }
-            slots = (slots - (layouts.size - MAX_SIZE_VARIANTS)).coerceAtLeast(0)
         }
+        return layouts.take(MAX_SIZE_VARIANTS)
     }
 
     internal fun widgetLaunchIntent(context: Context, route: String, date: LocalDate? = null): Intent =
@@ -355,22 +338,16 @@ object CourseWidgets {
         palette: Palette = Palette(context, dark)): RemoteViews {
         val root = RemoteViews(context.packageName, R.layout.widget_courses)
         val fontScale = context.resources.configuration.fontScale
-        val square = squareToday(size, fontScale, weekly)
-        val side = minOf(size.width, size.height)
-        val contentSize = if (square) SizeF(side, side) else size
-        val bodyWidth = ((contentSize.width * context.resources.displayMetrics.density).roundToInt() - 2 * dp(context, 16)).coerceAtLeast(1)
-        root.setViewLayoutWidth(R.id.widget_root,
-            if (square) side else ViewGroup.LayoutParams.MATCH_PARENT.toFloat(),
-            if (square) TypedValue.COMPLEX_UNIT_DIP else TypedValue.COMPLEX_UNIT_PX)
-        root.setViewLayoutHeight(R.id.widget_root,
-            if (square) side else ViewGroup.LayoutParams.MATCH_PARENT.toFloat(),
-            if (square) TypedValue.COMPLEX_UNIT_DIP else TypedValue.COMPLEX_UNIT_PX)
+        val single = singleCard(size, fontScale, weekly)
+        val bodyWidth = ((size.width * context.resources.displayMetrics.density).roundToInt() - 2 * dp(context, 16)).coerceAtLeast(1)
         val foreground = palette.foreground
         val secondary = palette.secondary
         root.setInt(R.id.widget_root, "setBackgroundResource", palette.panel)
         root.setColorStateList(R.id.widget_root, "setBackgroundTintList", palette.panelTint)
         root.setTextColor(R.id.widget_title, palette.accent)
         root.setTextColor(R.id.widget_empty, foreground)
+        root.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP, 14f)
+        root.setViewPadding(R.id.widget_empty, 0, 0, 0, 0)
         root.setTextColor(R.id.widget_footer, secondary)
         root.setViewVisibility(R.id.widget_current, View.GONE)
         root.setTextViewText(R.id.widget_current, "")
@@ -382,11 +359,10 @@ object CourseWidgets {
         root.setViewVisibility(R.id.widget_empty, View.GONE)
         root.setInt(R.id.widget_empty, "setGravity", Gravity.CENTER_VERTICAL)
         val locale = textContext.resources.configuration.locales[0]
-        val undersized = if (weekly) contentSize.width < WEEK_MIN_WIDTH_DP || contentSize.height < minimumWeekHeight(fontScale)
-            else contentSize.width < TODAY_MIN_SIZE_DP || contentSize.height < minimumTodayHeight(fontScale)
-        val compact = !weekly && compactToday(contentSize, fontScale)
-        val paired = twoColumns(contentSize, fontScale, weekly)
-        val weekOverview = weekly && !paired && !undersized && contentSize.width >= 368f && contentSize.height >= 360f && fontScale < 1.5f
+        val useDigest = usesDigest(size, weekly, fontScale)
+        val compact = !weekly && compactToday(size, fontScale)
+        val paired = twoColumns(size, fontScale, weekly)
+        val weekOverview = weekly && !paired && !useDigest && size.width >= 368f && size.height >= 360f && fontScale < 1.5f
         val padding = 16
         root.setViewPadding(R.id.widget_root, dp(context, padding), dp(context, padding), dp(context, padding), dp(context, padding))
         root.setTextViewTextSize(R.id.widget_title, TypedValue.COMPLEX_UNIT_SP, if (compact) 16f else 22f)
@@ -396,7 +372,7 @@ object CourseWidgets {
         val fullDate = if (weekly) DateTimeFormatter.ofPattern("M/d EEEE", locale) else shortDate
         val dateLabel = if (weekly) "${first.format(shortDate)}–${dates.last().format(shortDate)}"
             else today.format(DateTimeFormatter.ofPattern("M/d EEE", locale))
-        val headingDate = if (!weekly && contentSize.width < twoColumnWidth(fontScale, weekly))
+        val headingDate = if (!weekly && size.width < twoColumnWidth(fontScale, weekly))
             today.format(shortDate) else dateLabel
         root.setTextViewText(R.id.widget_title, headingDate)
         val planLabel = listOfNotNull(state.semester?.name, state.plan?.name).joinToString(" · ").take(240)
@@ -413,19 +389,6 @@ object CourseWidgets {
             widgetLaunchIntent(context, route), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE))
         // ListView is supported by RemoteViews; even a single compact card can scroll at large fonts.
         val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(false).setViewTypeCount(4)
-        if (undersized) {
-            root.setRemoteAdapter(R.id.widget_list, items.build())
-            val message = textContext.getString(R.string.platform_widget_week_resize)
-            root.setTextViewText(R.id.widget_empty, message)
-            alignEmptyText(context, root, message, bodyWidth,
-                (contentSize.height * context.resources.displayMetrics.density).roundToInt() - 2 * dp(context, 16), Gravity.CENTER_VERTICAL)
-            root.setViewVisibility(R.id.widget_list, View.GONE)
-            root.setViewVisibility(R.id.widget_empty, View.VISIBLE)
-            root.setViewVisibility(R.id.widget_heading, View.GONE)
-            root.setViewVisibility(R.id.widget_subtitle, View.GONE)
-            root.setViewVisibility(R.id.widget_footer, View.GONE)
-            return root
-        }
         var rowIndex = 0L
         val semester = state.semester
         val plan = state.plan
@@ -440,6 +403,41 @@ object CourseWidgets {
         val agenda = schedule.at(today, now)
         // Resizing a Today widget must not bring back completed meetings.
         val todayFinished = !weekly && actual > 0 && agenda.focus(1).isEmpty()
+        val emptyMessage = when {
+            semester == null -> R.string.platform_no_semester
+            plan == null -> R.string.platform_no_plan
+            todayFinished ->
+                if (coursesByDay.getValue(today).any { it.isActual && it.course.isExam }) R.string.platform_events_finished
+                else R.string.platform_classes_finished
+            total == 0 && weekly -> R.string.platform_no_week_classes
+            total == 0 -> R.string.platform_no_today_classes
+            else -> null
+        }
+        if (useDigest) {
+            // A stable outer root lets the launcher reapply a layout across
+            // the list / summary boundary without retaining rows or hit regions.
+            root.setRemoteAdapter(R.id.widget_list, items.build())
+            root.setViewVisibility(R.id.widget_list, View.GONE)
+            root.setViewVisibility(R.id.widget_heading, View.GONE)
+            root.setViewVisibility(R.id.widget_footer, View.GONE)
+            if (emptyMessage != null) {
+                val message = textContext.getString(emptyMessage)
+                val inset = dp(context, 8)
+                root.setViewPadding(R.id.widget_root, inset, inset, inset, inset)
+                root.setTextViewText(R.id.widget_empty, message)
+                root.setTextViewTextSize(R.id.widget_empty, TypedValue.COMPLEX_UNIT_SP,
+                    widgetMessageSize(context, message, size.width - 16, size.height - 16, 14f))
+                root.setInt(R.id.widget_empty, "setGravity", Gravity.CENTER)
+                root.setViewVisibility(R.id.widget_empty, View.VISIBLE)
+            } else {
+                val digest = WidgetDigest(context, textContext, id, size, state, today.atTime(now), schedule, palette)
+                root.setViewPadding(R.id.widget_root, 0, 0, 0, 0)
+                root.setInt(R.id.widget_root, "setBackgroundResource", 0)
+                root.addView(R.id.widget_compact, if (weekly) digest.week(board = true) else digest.today())
+                root.setViewVisibility(R.id.widget_compact, View.VISIBLE)
+            }
+            return root
+        }
         val focusedCourses = if (summary) agenda.focus(if (paired) 2 else 1) else emptyList()
         val focus = focusedCourses.firstOrNull()
         val active = agenda.primary
@@ -472,23 +470,13 @@ object CourseWidgets {
             }
         }
         val headingHeight = alignWidgetHeading(context, root, bodyWidth, headingDate, if (compact) 16f else 22f, subtitle)
-        val emptyMessage = when {
-            semester == null -> R.string.platform_no_semester
-            plan == null -> R.string.platform_no_plan
-            todayFinished ->
-                if (coursesByDay.getValue(today).any { it.isActual && it.course.isExam }) R.string.platform_events_finished
-                else R.string.platform_classes_finished
-            total == 0 && weekly -> R.string.platform_no_week_classes
-            total == 0 -> R.string.platform_no_today_classes
-            else -> null
-        }
         root.setContentDescription(R.id.widget_heading, listOfNotNull(defaultSubtitle, dateLabel, planLabel,
             subtitle.takeIf { it != defaultSubtitle }, headline).filter(String::isNotBlank).joinToString(" · "))
         if (emptyMessage != null) {
             root.setRemoteAdapter(R.id.widget_list, items.build())
             root.setViewVisibility(R.id.widget_list, View.GONE)
             root.setViewVisibility(R.id.widget_footer, View.GONE)
-            showEmptyScene(context, root, contentSize, headingHeight,
+            showEmptyScene(context, root, size, headingHeight,
                 textContext.getString(emptyMessage), foreground, dark, open,
                 when {
                     !ready -> EmptyScene.PREPARE
@@ -501,13 +489,13 @@ object CourseWidgets {
         var compactCardsVisible = false
         if (summary) {
             if (focus != null) {
-                val fillBody = (paired || square) && fontScale <= 1.3f
-                val card = if (paired) coursePair(context, textContext, focusedCourses, palette, agenda, contentSize,
+                val fillBody = (paired || single) && fontScale <= 1.3f
+                val card = if (paired) coursePair(context, textContext, focusedCourses, palette, agenda, size,
                     compactWidgetId = id.takeIf { fillBody })
-                    else courseRow(context, textContext, focus, palette, agenda, contentSize,
-                        essentialsOnly = contentSize.height < detailsMinimumHeight(fontScale),
+                    else courseRow(context, textContext, focus, palette, agenda, size,
+                        essentialsOnly = size.height < detailsMinimumHeight(fontScale),
                         nested = fillBody, fillHeight = fillBody, standalone = fullBleed,
-                        maximumNameLines = 2.takeIf { square && fillBody && contentSize.height < detailsMinimumHeight(fontScale) })
+                        maximumNameLines = 2.takeIf { single && fillBody && size.height < detailsMinimumHeight(fontScale) })
                 if (fillBody) {
                     if (!paired) card.setOnClickPendingIntent(R.id.widget_course_body,
                         openPendingIntent(context, id, "today", focus.date))
@@ -525,8 +513,8 @@ object CourseWidgets {
         } else if (ready && paired) {
             if (weekly) {
                 val perDay = when {
-                    contentSize.height >= 640f -> 5
-                    contentSize.height >= 480f -> 4
+                    size.height >= 640f -> 5
+                    size.height >= 480f -> 4
                     else -> 3
                 }
                 dates.chunked(2).forEach { days ->
@@ -547,7 +535,7 @@ object CourseWidgets {
                         agenda.visible(courses, perDay).forEach { course ->
                             val courseId = courseViewIds[displayed++]
                             val card = courseRow(context, textContext, course, palette, agenda,
-                                SizeF((contentSize.width - 40f) / 2f, contentSize.height), rootId = courseId, nested = true)
+                                SizeF((size.width - 40f) / 2f, size.height), rootId = courseId, nested = true)
                             pair.addView(columnViewIds[column], card)
                             // API 31 only marks the top-level collection item as a collection child.
                             pair.setOnClickFillInIntent(courseId, Intent().putExtra("date", date.toString()))
@@ -566,7 +554,7 @@ object CourseWidgets {
             } else {
                 val courses = agenda.visible(coursesByDay.getValue(today), MAX_VISIBLE_CLASSES)
                 courses.chunked(2).forEach { pair ->
-                    items.addItem(rowIndex++, coursePair(context, textContext, pair, palette, agenda, contentSize))
+                    items.addItem(rowIndex++, coursePair(context, textContext, pair, palette, agenda, size))
                 }
                 displayed = courses.size
                 root.setTextViewText(R.id.widget_footer, textContext.widgetCount(actual, total, false, displayed))
@@ -619,7 +607,7 @@ object CourseWidgets {
                 }
                 val visible = agenda.visible(courses, limits?.getValue(date) ?: MAX_VISIBLE_CLASSES)
                 for (course in visible) {
-                    items.addItem(rowIndex++, courseRow(context, textContext, course, palette, agenda, contentSize))
+                    items.addItem(rowIndex++, courseRow(context, textContext, course, palette, agenda, size))
                 }
                 displayed += visible.size
             }
@@ -628,9 +616,9 @@ object CourseWidgets {
         root.setRemoteAdapter(R.id.widget_list, items.build())
         val showList = ready && !compactCardsVisible
         root.setViewVisibility(R.id.widget_list, if (showList) View.VISIBLE else View.GONE)
-        val footerFits = if (weekly) contentSize.height >= 320f else !compact ||
-            contentSize.height >= (if (paired) 220f else 180f) + 100f * (fontScale - 1f).coerceAtLeast(0f)
-        root.setViewVisibility(R.id.widget_footer, if (ready && footerFits && !square) View.VISIBLE else View.GONE)
+        val footerFits = if (weekly) size.height >= 320f else !compact ||
+            size.height >= (if (paired) 220f else 180f) + 100f * (fontScale - 1f).coerceAtLeast(0f)
+        root.setViewVisibility(R.id.widget_footer, if (ready && footerFits && !single) View.VISIBLE else View.GONE)
         return root
     }
 
@@ -756,15 +744,14 @@ object CourseWidgets {
             listOf(R.id.widget_columns, *columnViewIds.toTypedArray()).forEach {
                 setViewLayoutHeight(it, ViewGroup.LayoutParams.MATCH_PARENT.toFloat(), TypedValue.COMPLEX_UNIT_PX)
             }
-            if (courses.size == 1) {
-                setViewVisibility(R.id.widget_column_second, View.GONE)
-                setViewLayoutMargin(R.id.widget_column_first, RemoteViews.MARGIN_END, 0f, TypedValue.COMPLEX_UNIT_DIP)
-            }
         }
+        val single = courses.size == 1
+        setViewVisibility(R.id.widget_column_second, if (single) View.GONE else View.VISIBLE)
+        setViewLayoutMargin(R.id.widget_column_first, RemoteViews.MARGIN_END, if (single) 0f else 8f, TypedValue.COMPLEX_UNIT_DIP)
         courses.forEachIndexed { index, course ->
             val courseId = courseViewIds[index]
             addView(columnViewIds[index], courseRow(context, textContext, course, palette, agenda,
-                SizeF(if (compactWidgetId != null && courses.size == 1) size.width - 32f else (size.width - 40f) / 2f, size.height),
+                SizeF(if (single) size.width - 32f else (size.width - 40f) / 2f, size.height),
                 essentialsOnly = size.height < detailsMinimumHeight(context.resources.configuration.fontScale),
                 rootId = courseId, nested = true, fillHeight = compactWidgetId != null))
             if (compactWidgetId == null) {
@@ -850,9 +837,11 @@ object CourseWidgets {
             if (outOfWeek) add(textContext.getString(R.string.platform_out_of_week))
             if (holiday) add(textContext.getString(R.string.platform_no_class))
         }.joinToString(" · ")
-        val name = courseNameSpacing(occurrence.course.name).take(240)
-        val teacher = courseTextSpacing(occurrence.lesson.teacher).take(160)
-        val location = courseLocationSpacing(occurrence.lesson.location).take(160)
+        // Every string is also included in the spoken description for each
+        // size. Bound unusually long imports by the space for three text lines.
+        val name = courseNameSpacing(occurrence.course.name).widgetExcerpt(128)
+        val teacher = courseTextSpacing(occurrence.lesson.teacher).widgetExcerpt(64)
+        val location = courseLocationSpacing(occurrence.lesson.location).widgetExcerpt(96)
         val detail = listOf(location, teacher, status).filter { it.isNotBlank() }.joinToString("\n")
         val exam = occurrence.course.isExam
         val label = when {

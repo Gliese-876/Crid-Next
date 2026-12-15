@@ -184,30 +184,23 @@ class CourseWidgetsRenderingInstrumentedTest {
         }
     }
 
-    @Test fun minimumTodayAtDoubleFontKeepsCoreContentOrAnEntireResizePromptVisible() = onMain {
+    @Test fun minimumTodayAtDoubleFontKeepsStartTimeAndCourseNameVisible() = onMain {
         val large = context.createConfigurationContext(Configuration(context.resources.configuration).apply { fontScale = 2f })
         val size = SizeF(140f, 140f)
         val root = inflateWidget(views(size, renderContext = large), size, large)
         capture(root, "today-140x140dp-font2-first-screen")
         val list = widgetViewport(root)
-        if (list.visibility == View.GONE) {
-            val prompt = root.findViewById<TextView>(R.id.widget_empty)
-            assertEquals(View.VISIBLE, prompt.visibility)
-            assertTrue(prompt.text.isNotBlank())
-            assertTrue(prompt.layout.lineCount > 0)
-            assertTrue("The entire resize instruction must fit at 200% font",
-                prompt.layout.getLineBottom(prompt.layout.lineCount - 1) <=
-                    prompt.height - prompt.compoundPaddingTop - prompt.compoundPaddingBottom)
-        } else {
-            val card = requireNotNull(list.getChildAt(0)).findViewById<ViewGroup>(R.id.widget_course_body)
-            for (id in listOf(R.id.widget_course_time, R.id.widget_course_name)) {
-                val text = card.findViewById<TextView>(id)
-                val bounds = android.graphics.Rect(0, 0, text.width, text.height)
-                list.offsetDescendantRectToMyCoords(text, bounds)
-                assertTrue("Core content must remain on the first screen at 200% font: ${text.text}, $bounds / ${list.height}",
-                    bounds.top >= 0 && bounds.bottom <= list.height)
-            }
+        assertEquals(View.VISIBLE, list.visibility)
+        for (id in listOf(R.id.next_time, R.id.next_name)) {
+            val text = list.findViewById<TextView>(id)
+            val bounds = android.graphics.Rect(0, 0, text.width, text.height)
+            list.offsetDescendantRectToMyCoords(text, bounds)
+            assertTrue("Core content must fit at 200% font: ${text.text}, $bounds / ${list.height}",
+                bounds.top >= 0 && bounds.bottom <= list.height && !bounds.isEmpty)
+            assertTrue(text.layout.lineCount > 0)
+            if (id == R.id.next_time) assertEquals(0, text.layout.getEllipsisCount(0))
         }
+        assertTrue("Next course" in widgetTexts(root))
     }
 
     @Test fun supportedWeekShowsAgendaAndRoomySingleColumnAddsAccessibleDayShortcuts() = onMain {
@@ -246,18 +239,18 @@ class CourseWidgetsRenderingInstrumentedTest {
         }
     }
 
-    @Test fun oldUndersizedWeekPlacementsShowResizeMessageAndRecoverWithoutStaleRows() = onMain {
+    @Test fun shortWeekPlacementsShowSevenDatesAndRecoverWithoutStaleRows() = onMain {
         val state = state(everyDay = true)
         val root = inflateWidget(views(weekSquare, weekly = true, state = state), weekSquare)
         for (size in listOf(square, wide, tall, SizeF(244f, 400f), SizeF(400f, 279f))) {
             views(size, weekly = true, state = state).reapply(context, root)
             measure(root, size)
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_list).visibility)
-            assertEquals(0, widgetRows(root).size)
-            val message = root.findViewById<TextView>(R.id.widget_empty)
-            assertEquals(View.VISIBLE, message.visibility)
-            assertEquals(PlatformText.context(context, Language.EN).getString(R.string.platform_widget_week_resize),
-                message.text.toString())
+            assertEquals(0, root.findViewById<android.widget.ListView>(R.id.widget_list).adapter.count)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_empty).visibility)
+            val days = root.findViewById<ViewGroup>(R.id.digest_items)
+            assertEquals(7, days.childCount)
+            repeat(7) { assertTrue(days.getChildAt(it).hasOnClickListeners()) }
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_footer).visibility)
             capture(root, "week-resize-${size.width.toInt()}x${size.height.toInt()}dp")
             views(minimumWeek, weekly = true, state = state).reapply(context, root)
@@ -306,7 +299,7 @@ class CourseWidgetsRenderingInstrumentedTest {
         }
     }
 
-    @Test fun providerUsesReadableWeekMinimumAndDefaultWhileTodayRemainsTwoByTwo() {
+    @Test fun providerKeepsDefaultCellsAndAllowsCompactResizingOnEitherAxis() {
         val providers = AppWidgetManager.getInstance(context).installedProviders
         val week = providers.single { it.provider.className == WeekWidgetProvider::class.java.name }
         val today = providers.single { it.provider.className == TodayWidgetProvider::class.java.name }
@@ -316,27 +309,29 @@ class CourseWidgetsRenderingInstrumentedTest {
         val minHeight = CourseWidgets.WEEK_MIN_HEIGHT_DP * context.resources.displayMetrics.density
         assertTrue(week.minWidth >= minWidth - 1)
         assertTrue(week.minHeight >= minHeight - 1)
-        assertTrue(week.minResizeWidth >= minWidth - 1)
-        assertTrue(week.minResizeHeight >= minHeight - 1)
+        assertTrue(week.minResizeWidth in 1 until week.minWidth)
+        assertTrue(week.minResizeHeight in 1 until week.minHeight)
         assertEquals(2, today.targetCellWidth)
         assertEquals(2, today.targetCellHeight)
         val todayMinimum = CourseWidgets.TODAY_MIN_SIZE_DP * context.resources.displayMetrics.density
         assertTrue(today.minWidth >= todayMinimum - 1)
         assertTrue(today.minHeight >= todayMinimum - 1)
-        assertTrue(today.minResizeWidth >= todayMinimum - 1)
-        assertTrue(today.minResizeHeight >= todayMinimum - 1)
+        assertTrue(today.minResizeWidth in 1 until today.minWidth)
+        assertTrue(today.minResizeHeight in 1 until today.minHeight)
         assertEquals(listOf(minimumWeek), CourseWidgets.responsiveSizes(Bundle(), weekly = true))
     }
 
-    @Test fun oldTodayPlacementsBelowReadableMinimumAskToEnlargeAndRecover() = onMain {
+    @Test fun smallTodayPlacementsShowTheNextClassAndRecover() = onMain {
         val minimum = SizeF(140f, 140f)
         val root = inflateWidget(views(minimum), minimum)
         for (size in listOf(SizeF(110f, 110f), SizeF(139f, 180f), SizeF(180f, 139f))) {
             views(size).reapply(context, root)
             measure(root, size)
             assertEquals(View.GONE, root.findViewById<View>(R.id.widget_list).visibility)
-            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_empty).visibility)
-            assertEquals(0, widgetRows(root).size)
+            assertEquals(View.GONE, root.findViewById<View>(R.id.widget_empty).visibility)
+            assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_compact).visibility)
+            val labels = widgetTexts(root)
+            assertTrue(labels.toString(), "Next course" in labels && labels.any { it.startsWith("11:00") })
             views(minimum).reapply(context, root)
             measure(root, minimum)
             assertEquals(View.VISIBLE, widgetViewport(root).visibility)
@@ -351,7 +346,9 @@ class CourseWidgetsRenderingInstrumentedTest {
         val supported = SizeF(400f, 560f)
         val root = inflateWidget(views(tooShort, weekly = true, state = state(everyDay = true), renderContext = large), tooShort, large)
         assertEquals(View.GONE, root.findViewById<View>(R.id.widget_list).visibility)
-        assertEquals(View.VISIBLE, root.findViewById<View>(R.id.widget_empty).visibility)
+        assertEquals(View.GONE, root.findViewById<View>(R.id.widget_empty).visibility)
+        assertEquals(7, root.findViewById<ViewGroup>(R.id.digest_items).childCount)
+        assertTrue("Monday course" in widgetTexts(root))
         views(supported, weekly = true, state = state(everyDay = true), renderContext = large).reapply(large, root)
         measure(root, supported)
         assertEquals(View.VISIBLE, widgetViewport(root).visibility)
@@ -584,7 +581,7 @@ class CourseWidgetsRenderingInstrumentedTest {
         val supplied = Bundle().apply { putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes) }
         val selected = CourseWidgets.responsiveSizes(supplied, weekly = false)
         assertTrue(selected.size in 1..16)
-        assertTrue(selected.contains(SizeF(139f, 139f)))
+        assertTrue(selected.containsAll(listOf(SizeF(120f, 120f), SizeF(600f, 100f), SizeF(100f, 600f))))
         assertTrue(selected.contains(SizeF(140f, 140f)))
         assertTrue(selected.contains(SizeF(140f, 180f)))
         assertTrue(selected.any { it.width <= 180f && it.height >= 240f })
@@ -611,7 +608,7 @@ class CourseWidgetsRenderingInstrumentedTest {
         val supplied = Bundle().apply { putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes) }
         val selected = CourseWidgets.responsiveSizes(supplied, weekly = true)
         assertTrue(selected.size in 1..16)
-        assertTrue(selected.contains(SizeF(244f, 279f)))
+        assertTrue(selected.containsAll(listOf(square, wide, tall)))
         assertTrue(selected.contains(minimumWeek))
         assertTrue(selected.any { it.width >= 440f && it.height in 480f..600f })
         val narrowTall = ArrayList(listOf(SizeF(100f, 100f), SizeF(245f, 1000f), SizeF(600f, 300f), SizeF(700f, 700f)) +
@@ -627,8 +624,7 @@ class CourseWidgetsRenderingInstrumentedTest {
             putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES,
                 arrayListOf(SizeF(2000f, 100f), SizeF(2000f, 500f)))
         }, weekly = false)
-        assertTrue(veryWideInvalid.contains(SizeF(139f, 139f)))
-        assertFalse(veryWideInvalid.contains(SizeF(2000f, 100f)))
+        assertTrue(veryWideInvalid.contains(SizeF(2000f, 100f)))
         assertTrue(veryWideInvalid.any { it.width == 300f && it.height >= 240f })
     }
 

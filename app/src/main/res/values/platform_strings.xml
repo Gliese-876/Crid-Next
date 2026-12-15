@@ -21,7 +21,6 @@
     <string name="platform_more_courses">%1$d more · Open timetable</string>
     <string name="platform_widget_today_description">Your classes today, at a glance</string>
     <string name="platform_widget_week_description">Browse your classes for the week</string>
-    <string name="platform_widget_week_resize">Enlarge widget</string>
     <string name="platform_widget_more_day_classes">+%1$d</string>
     <string name="platform_class_now">In class</string>
     <string name="platform_class_next">Up next</string>

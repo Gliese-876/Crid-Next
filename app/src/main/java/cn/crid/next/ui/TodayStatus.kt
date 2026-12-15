@@ -203,8 +203,9 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
                 color = secondary)
             if (status.next.isNotEmpty()) {
                 if (live != null) HorizontalDivider(color = ink.copy(alpha = .16f))
-                // Keep the label and the course name in one typographic group.
-                Column(Modifier.fillMaxWidth()) {
+                // The headline has slightly more leading above its ink. The row
+                // already contributes 2 dp, so 1 dp here balances the time below.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     if (!status.next.first().course.isExam || status.phase !in listOf(TodayCoursePhase.BEFORE_CLASS, TodayCoursePhase.BREAK)) {
                         Text(status.nextLabel(text), modifier = Modifier.fillMaxWidth().testTag("today_next_label"),
                             style = MaterialTheme.typography.labelLarge, color = secondary)
@@ -232,7 +233,7 @@ private fun StatusCourse(occurrence: Occurrence, tag: String, text: UiText, prim
     val largeType = LocalDensity.current.fontScale > 1.3f
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).modalOrigin(origin).clip(MaterialTheme.shapes.small)
         .clickable(onClick = hapticClick { origin.capture(); onSelect(occurrence, origin) }).testTag(tag)
-        .padding(vertical = if (active) 2.dp else 0.dp),
+        .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

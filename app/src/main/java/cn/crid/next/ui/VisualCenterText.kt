@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.AlignmentLine
@@ -36,23 +37,30 @@ import kotlin.math.roundToInt
 private val InkTop = HorizontalAlignmentLine { first, second -> minOf(first, second) }
 private val InkBottom = HorizontalAlignmentLine { first, second -> maxOf(first, second) }
 
-/** Align a text group by its visible glyphs; non-text controls retain their geometric center. */
-internal fun RowScope.alignByVisualCenter(modifier: Modifier = Modifier): Modifier = modifier.alignBy { measured ->
-    val top = measured[InkTop]
-    val bottom = measured[InkBottom]
-    if (top == AlignmentLine.Unspecified || bottom == AlignmentLine.Unspecified) measured.measuredHeight / 2
-    else ((top + bottom) / 2f).roundToInt()
-}
+/**
+ * Row.alignBy groups siblings at the top when a minimum height leaves free space.
+ * Center each slot in the actual row, then center the visible ink inside the slot.
+ * An icon without text keeps its native bounds and its full touch target.
+ */
+internal fun RowScope.alignByVisualCenter(modifier: Modifier = Modifier): Modifier =
+    modifier.align(Alignment.CenterVertically).centerVisualText(rowSlot = true)
 
 /** Center a label inside an existing native control slot without changing that slot's size. */
-internal fun Modifier.centerVisualText(): Modifier = layout { measurable, constraints ->
+internal fun Modifier.centerVisualText(rowSlot: Boolean = false): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val top = placeable[InkTop]
     val bottom = placeable[InkBottom]
-    val offset = if (top == AlignmentLine.Unspecified || bottom == AlignmentLine.Unspecified) 0
-        else ((placeable.height - top - bottom) / 2f).roundToInt()
-    // Inherited alignment lines follow the child's placement, including the native baselines.
-    layout(placeable.width, placeable.height) { placeable.placeRelative(0, offset) }
+    val hasInk = top != AlignmentLine.Unspecified && bottom != AlignmentLine.Unspecified
+    // Mixed odd and even heights otherwise round once inside a label, then again
+    // in Row. A spare pixel gives siblings one common integer center.
+    val height = if (rowSlot && hasInk && placeable.height < constraints.maxHeight)
+        placeable.height + (placeable.height and 1) else placeable.height
+    val offset = when {
+        !hasInk -> 0
+        rowSlot -> height / 2 - ((top + bottom) / 2f).roundToInt()
+        else -> ((height - top - bottom) / 2f).roundToInt()
+    }
+    layout(placeable.width, height) { placeable.placeRelative(0, offset) }
 }
 
 // The two moving week pages share numbers and times. Keep only small ink rectangles

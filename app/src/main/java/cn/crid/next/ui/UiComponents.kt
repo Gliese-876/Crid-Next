@@ -135,7 +135,7 @@ internal fun <T> ChoiceGroup(choices: List<Choice<T>>, selected: T, onSelect: (T
                     Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                         option.glyph?.let { AppGlyph(it, LocalContentColor.current, Modifier.size(18.dp)) }
-                        Text(option.label, style = style, textAlign = TextAlign.Center)
+                        VisualCenterText(option.label, Modifier.centerVisualText(), style = style, textAlign = TextAlign.Center)
                     }
                 }
             }

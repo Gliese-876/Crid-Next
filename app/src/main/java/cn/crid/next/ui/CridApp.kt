@@ -379,7 +379,7 @@ fun CridApp(repository: AppRepository, incomingUri: Uri? = null, onIncomingConsu
                     val actionColors = MaterialTheme.colorScheme
                     if (pageRoute in listOf("today", "week") && pending.isNotEmpty()) PageToolbarButton(
                         onClick = { if (pageInteractive) { pendingOrigin.capture(); pendingOpen = true } },
-                        modifier = Modifier.alignBy { it.measuredHeight / 2 }.size(48.dp)
+                        modifier = Modifier.align(Alignment.CenterVertically).size(48.dp)
                             .drawBehind { drawCircle(actionColors.primaryContainer.copy(alpha = pendingHighlight.value.coerceIn(0f, 1f))) }
                             .modalOrigin(pendingOrigin)
                             .testTag(if (pageActive) "pending_lessons" else "pending_lessons_$pageRoute")
@@ -668,7 +668,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                 WeekArrow(false, text) { onWeek(-1) }
                 val range = remember(first, text) { text.weekRange(first, last) }
                 val label: @Composable RowScope.() -> Unit = {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.centerVisualText(), horizontalAlignment = Alignment.CenterHorizontally) {
                         VisualCenterText(if (week != null) text.t("第 $week 周", "Week $week") else text.t("回到本周", "This week"),
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         VisualCenterText(range, style = MaterialTheme.typography.labelSmall,

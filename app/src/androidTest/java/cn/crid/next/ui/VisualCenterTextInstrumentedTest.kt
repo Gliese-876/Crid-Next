@@ -82,6 +82,37 @@ class VisualCenterTextInstrumentedTest {
         }
     }
 
+    @Test fun minimumHeightCentersTheWholeGroupEvenWithShortLabels() {
+        for (dark in listOf(false, true)) {
+            install(dark) {
+                Column {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("group-slot"),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(alignByVisualCenter(Modifier.size(20.dp)).testTag("group-icon")
+                            .background(MaterialTheme.colorScheme.primary, CircleShape))
+                        Column(alignByVisualCenter(Modifier.weight(1f)).testTag("group-text"),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            VisualCenterText("示例课表", style = MaterialTheme.typography.titleMedium)
+                            VisualCenterText("3 courses · 4 lessons", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Box(Modifier.size(48.dp).align(Alignment.CenterVertically).testTag("group-action"))
+                    }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("choice-slot")) {
+                        Box(alignByVisualCenter(Modifier.size(20.dp)).testTag("choice-icon"))
+                        VisualCenterText("按节次", alignByVisualCenter().testTag("choice-text"))
+                    }
+                }
+            }
+            for (name in listOf("group", "choice")) {
+                val expected = node("$name-slot").fetchSemanticsNode().boundsInRoot.center.y
+                assertEquals("Icon in $name", expected, node("$name-icon").fetchSemanticsNode().boundsInRoot.center.y, 1f)
+                assertEquals("Ink in $name", expected, inkBounds("$name-text").center.y, 1.5f)
+            }
+            assertEquals(node("group-icon").fetchSemanticsNode().boundsInRoot.center.y,
+                node("group-action").fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        }
+    }
+
     @Test fun aMultilineColumnPropagatesItsCombinedInkBoundsToAnAdjacentControl() {
         for (dark in listOf(false, true)) {
             install(dark) {

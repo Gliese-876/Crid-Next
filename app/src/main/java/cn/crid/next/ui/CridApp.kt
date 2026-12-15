@@ -912,8 +912,8 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                         Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
                             if (live != null && course.occurrences.any { live.current.includes(it) }) InProgressBadge(text, item.course.isExam)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                item.mark?.let { EventSymbol(it, text, MaterialTheme.colorScheme.primary) }
-                                Text(courseNameSpacing(item.course.name), style = MaterialTheme.typography.titleMedium)
+                                EventTitle(courseNameSpacing(item.course.name), item.mark, text, MaterialTheme.typography.titleMedium,
+                                    symbolColor = MaterialTheme.colorScheme.primary)
                             }
                             Text("${item.start}–${item.end}",style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
                             if(item.lesson.location.isNotBlank())Text(courseLocationSpacing(item.lesson.location),style=MaterialTheme.typography.bodyMedium)

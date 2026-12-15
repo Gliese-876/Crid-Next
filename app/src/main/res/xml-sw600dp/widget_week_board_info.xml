@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="414dp" android:minHeight="248dp" android:minResizeWidth="224dp" android:minResizeHeight="216dp"
+    android:targetCellWidth="6" android:targetCellHeight="4" android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_courses" android:previewLayout="@layout/widget_preview_board"
+    android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"
+    android:description="@string/widget_week_board_description"
+    android:configure="cn.crid.next.platform.WidgetConfigurationActivity" android:widgetFeatures="reconfigurable|configuration_optional" />

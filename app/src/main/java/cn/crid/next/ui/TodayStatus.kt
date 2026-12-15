@@ -203,12 +203,15 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
                 color = secondary)
             if (status.next.isNotEmpty()) {
                 if (live != null) HorizontalDivider(color = ink.copy(alpha = .16f))
-                if (!status.next.first().course.isExam || status.phase !in listOf(TodayCoursePhase.BEFORE_CLASS, TodayCoursePhase.BREAK)) {
-                    Text(status.nextLabel(text), modifier = Modifier.fillMaxWidth().testTag("today_next_label"),
-                        style = MaterialTheme.typography.labelLarge, color = secondary)
+                // Keep the label and the course name in one typographic group.
+                Column(Modifier.fillMaxWidth()) {
+                    if (!status.next.first().course.isExam || status.phase !in listOf(TodayCoursePhase.BEFORE_CLASS, TodayCoursePhase.BREAK)) {
+                        Text(status.nextLabel(text), modifier = Modifier.fillMaxWidth().testTag("today_next_label"),
+                            style = MaterialTheme.typography.labelLarge, color = secondary)
+                    }
+                    StatusCourse(status.next.first(), "today_next_0", text,
+                        primary = live == null && status.minutesToNext != null, active = false, onSelect = onSelect)
                 }
-                StatusCourse(status.next.first(), "today_next_0", text,
-                    primary = live == null && status.minutesToNext != null, active = false, onSelect = onSelect)
                 status.minutesToNext?.let { minutes ->
                     Text(todayWaitLabel(minutes, text), modifier = Modifier.fillMaxWidth().testTag("today_next_wait"),
                         style = MaterialTheme.typography.titleSmall, color = ink)
@@ -229,12 +232,12 @@ private fun StatusCourse(occurrence: Occurrence, tag: String, text: UiText, prim
     val largeType = LocalDensity.current.fontScale > 1.3f
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).modalOrigin(origin).clip(MaterialTheme.shapes.small)
         .clickable(onClick = hapticClick { origin.capture(); onSelect(occurrence, origin) }).testTag(tag)
-        .padding(vertical = 2.dp),
+        .padding(vertical = if (active) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                occurrence.mark?.let { EventSymbol(it, text) }
-                Text(courseNameSpacing(occurrence.course.name), modifier = Modifier.weight(1f).testTag("${tag}_name"),
+                EventTitle(courseNameSpacing(occurrence.course.name), occurrence.mark, text,
+                    modifier = Modifier.weight(1f).testTag("${tag}_name"),
                     style = if (primary && !largeType) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = if (largeType) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)

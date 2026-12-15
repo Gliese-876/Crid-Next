@@ -84,6 +84,10 @@ class TodayStatusInstrumentedTest {
         }
         compose.onNodeWithTag("today_status_title").assertTextEquals("Classes haven't started yet")
         compose.onNodeWithTag("today_next_0_name", useUnmergedTree = true).assertTextEquals("Mathematics")
+        val label = compose.onNodeWithTag("today_next_label", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val name = compose.onNodeWithTag("today_next_0_name", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertEquals("Keep the next class with its label before the first period", label.bottom, name.top, 1f)
+        compose.onNodeWithTag("today_next_0").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("today_next_wait").assertTextEquals("In 1 min")
         compose.runOnIdle { time = LocalTime.of(8, 0) }
         compose.onNodeWithTag("today_status_title").assertTextEquals("In class")

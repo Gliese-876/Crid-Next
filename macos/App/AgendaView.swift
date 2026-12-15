@@ -156,17 +156,20 @@ struct AgendaView: View {
                     Text(ScheduleTime.format(event.endMinute)).foregroundStyle(.secondary)
                 }
                 .monospacedDigit().frame(width: RowLayout.time, alignment: .leading)
-                if event.isExam { ExamSymbol().frame(width: RowLayout.marker) }
-                else {
-                    Circle().fill(CourseColor.tint(event.color, position: event.courseIndex))
-                        .frame(width: 10, height: 10).frame(width: RowLayout.marker)
-                }
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(event.courseName).font(.title3.weight(.medium))
-                    let secondary = [event.lesson.location, event.lesson.teacher,
-                                     event.isExam && !event.lesson.examSeat.isEmpty ? String(crid: "Seat \(event.lesson.examSeat)") : ""]
-                        .filter { !$0.isEmpty }
-                    if !secondary.isEmpty { Text(secondary.joined(separator: " · ")).foregroundStyle(.secondary) }
+                HStack(alignment: .firstLineInk, spacing: RowLayout.gap) {
+                    if event.isExam { ExamSymbol().frame(width: RowLayout.marker) }
+                    else {
+                        Circle().fill(CourseColor.tint(event.color, position: event.courseIndex))
+                            .frame(width: 10, height: 10).frame(width: RowLayout.marker)
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(event.courseName).font(.title3.weight(.medium))
+                            .firstLineInk(event.courseName, size: NSFont.preferredFont(forTextStyle: .title3).pointSize, weight: .medium)
+                        let secondary = [event.lesson.location, event.lesson.teacher,
+                                         event.isExam && !event.lesson.examSeat.isEmpty ? String(crid: "Seat \(event.lesson.examSeat)") : ""]
+                            .filter { !$0.isEmpty }
+                        if !secondary.isEmpty { Text(secondary.joined(separator: " · ")).foregroundStyle(.secondary) }
+                    }
                 }
                 Spacer(minLength: 0)
                 if active { InProgressLabel(exam: event.isExam) }

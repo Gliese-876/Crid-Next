@@ -259,6 +259,10 @@ struct Field {
         return sqrt(sq(r)+sq(y-t))-bottom-slope*t;
     }
 
+    float earSlant(bool near) const {
+        return cat.posture == 2 ? (near ? .66f : .32f) : cat.posture == 1 ? .56f : (near ? .132f : .908f);
+    }
+
     inline float ear(V q, float& opening) const {
         const bool near = q.x > 0;
         const float h = near ? .422f : .456f;
@@ -266,7 +270,7 @@ struct Field {
         float t = (q.y-base)/h;
         float x = abs(q.x) - (.403f + (near ? .242f : .198f)*t);
         float z = q.z + .149f + (near ? .161f : .093f)*t;
-        float a = cat.posture == 2 ? (near ? .66f : .32f) : cat.posture == 1 ? .56f : (near ? .132f : .908f);
+        float a = earSlant(near);
         float b = sqrt(1.f-a*a);
         float u = b*x - a*z;
         float v = a*x + b*z;
@@ -355,14 +359,16 @@ struct Field {
         return smooth(flank,chest,.098f);
     }
 
-    inline Hit sample(V p, bool includeBody = true) const {
+    inline Hit sample(V p, bool includeBody = true, bool includeEars = true, bool includeHead = true) const {
         Hit hit{includeBody ? body(p) : 10.f,Trunk};
         hit.add(distance<Near>(p),Near);
         hit.add(distance<Far>(p),Far);
-        hit.add(distance<Head>(p),Head);
-        float opening=0;
-        float shell=ear(cat.local(p),opening);
-        hit.add(shell,Ear,opening);
+        if (includeHead) hit.add(distance<Head>(p),Head);
+        if (includeEars) {
+            float opening=0;
+            float shell=ear(cat.local(p),opening);
+            hit.add(shell,Ear,opening);
+        }
         hit.add(distance<Nose>(p),Nose);
         float arc=0;
         float tailDistance=tailField(p,arc);
@@ -476,14 +482,22 @@ struct Field {
         return simd_length_squared(n) < 1e-14f ? V{0,0,1} : unit(n);
     }
 
-    float exposure(V p,V n,Part receiver) const {
+    static constexpr std::array<float,5> probeSteps{.026f,.062f,.125f,.24f,.46f};
+
+    float exposure(V p,V n,Part receiver,float *fixedDistances = nullptr) const {
         // A thigh, chest and back share continuous skin. Sampling that same
         // skin as an occluder would paint a dark halo around its tangent.
         // Keep the real contact shadows from the head, paws and tail.
         bool includeBody = receiver != Trunk;
         float obscured=0, weight=.38f;
-        for (float step : {.026f,.062f,.125f,.24f,.46f}) {
-            float d=sample(p+n*step,includeBody).distance;
+        for (float step : probeSteps) {
+            const V probe=p+n*step;
+            // Only the fixed occluders can be cached. A moving ear also needs
+            // the distance back to the skull at its new position.
+            float d=sample(probe,includeBody,false,receiver!=Ear).distance;
+            if (fixedDistances) *fixedDistances++=d;
+            if (receiver==Ear) d=min(d,distance<Head>(probe));
+            d=min(d,distance<Ear>(probe));
             obscured+=weight*sat(1.f-d/step);
             weight*=.81f;
         }

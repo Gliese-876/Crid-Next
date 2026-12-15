@@ -92,7 +92,7 @@ final class CourseButtonGrid: NSView {
     }
 }
 
-@MainActor private enum CourseTileInk {
+@MainActor enum CourseTileInk {
     private static let titleFont = NSFont.systemFont(ofSize: 13, weight: .semibold)
     private static let compactFont = NSFont.systemFont(ofSize: 11, weight: .semibold)
     private static let timeFont = NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
@@ -116,24 +116,13 @@ final class CourseButtonGrid: NSView {
         let leading: CGFloat = rect.width < 82 ? 5 : 8
         let textWidth = max(1, rect.width - leading * 2)
         let textX = rect.minX + leading
-        let symbolWidth: CGFloat = lesson.isExam && textWidth > 24 ? 16 : 0
+        let symbolWidth: CGFloat = lesson.isExam && textWidth > 24 ? TimetablePage.examSymbolAdvance : 0
         let titleFont = rect.height < 32 || rect.width < 82 ? Self.compactFont : Self.titleFont
         let lineHeight = ceil(titleFont.pointSize * 1.50)
         let titleY = rect.minY + (rect.height < 34 ? 3 : 6)
         let bottom = rect.maxY - (tile.isInClass ? 11 : 4)
         let titleLimit = bottom - titleY >= 2 * lineHeight + 16 ? 2 * lineHeight : lineHeight
         let titleText = tile.summary ?? lesson.courseName
-        if symbolWidth > 0, let symbol = examSymbol, let cg = NSGraphicsContext.current?.cgContext {
-            let h: CGFloat = 13
-            let mask = CGRect(x: 0, y: 0, width: h * CGFloat(symbol.width) / CGFloat(symbol.height), height: h)
-            cg.saveGState()
-            cg.translateBy(x: textX, y: titleY + h + 0.5)
-            cg.scaleBy(x: 1, y: -1)
-            cg.clip(to: mask, mask: symbol)
-            cg.setFillColor(gray: 0, alpha: 1)
-            cg.fill(mask)
-            cg.restoreGState()
-        }
         let title = NSAttributedString(string: titleText, attributes: [
             .font: titleFont, .foregroundColor: NSColor.black,
             .paragraphStyle: Self.titleStyle,
@@ -145,6 +134,15 @@ final class CourseButtonGrid: NSView {
             options: [.usesLineFragmentOrigin]
         ).height))
         let titleRect = NSRect(x: textX + symbolWidth, y: titleY, width: textWidth - symbolWidth, height: titleHeight)
+        if symbolWidth > 0, let symbol = examSymbol, let cg = NSGraphicsContext.current?.cgContext {
+            let center = OpticalAlignment.firstLineCenter(title, width: titleRect.width, font: titleFont)
+            cg.saveGState()
+            cg.translateBy(x: textX, y: titleY + center)
+            cg.scaleBy(x: 1, y: -1)
+            cg.setFillColor(gray: 0, alpha: 1)
+            TimetablePage.drawExamSymbol(symbol, in: cg, centerY: 0)
+            cg.restoreGState()
+        }
         title.draw(with: titleRect, options: options)
         var nextLine = titleRect.maxY + 2
         let secondary = tile.summary == nil ? lesson.lesson.location : lesson.courseName

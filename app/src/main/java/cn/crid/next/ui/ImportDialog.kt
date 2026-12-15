@@ -210,9 +210,8 @@ import kotlinx.coroutines.withContext
                                 }
                                 SoftCard(Modifier.fillMaxWidth()) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        EventSymbol(EventMark.EXAM, text)
-                                        Text(text.t("从剪贴板导入", "Import from clipboard", "從剪貼簿匯入"),
-                                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        EventTitle(text.t("从剪贴板导入", "Import from clipboard", "從剪貼簿匯入"),
+                                            EventMark.EXAM, text, MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                                     }
                                     Text(text.t("复制考试安排表时，请保留课程、考试时间和考试地点等表头。",
                                         "Copy the exam table with the course, time and room headings.",
@@ -373,8 +372,8 @@ import kotlinx.coroutines.withContext
     SoftCard(card.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (course.isExam) EventSymbol(EventMark.EXAM, text)
-            Text(course.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            EventTitle(course.name, if (course.isExam) EventMark.EXAM else null, text,
+                MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
         if(course.credits.isNotBlank())Text(text.t("学分：","Credits: ")+course.credits,style=MaterialTheme.typography.bodySmall)
         course.lessons.drop(page*20).take(20).forEachIndexed {index,lesson ->

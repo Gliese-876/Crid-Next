@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cn.crid.next.MainActivity
+import cn.crid.next.core.Language
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -178,6 +179,37 @@ class VisualCenterTextInstrumentedTest {
         }
     }
 
+    @Test fun inlineMarksFollowOnlyTheFirstVisibleLine() {
+        val text = UiText(Language.ZH_CN)
+        val titles = listOf("代数学基础 III", "Python 程序设计", "Physics", "大学物理实验\n下一行", "补课安排\n第二行")
+        for (dark in listOf(false, true)) {
+            install(dark) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    titles.forEachIndexed { index, title ->
+                        Row(Modifier.fillMaxWidth().testTag("row-$index"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            EventTitle(title, if (index == 4) EventMark.MAKEUP else EventMark.EXAM, text,
+                                if (index == 0) MaterialTheme.typography.headlineMediumEmphasized
+                                else MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f).testTag("name-$index"), trailing = index % 2 == 1,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            titles.indices.forEach { index ->
+                val title = "name-$index"
+                val layout = textLayout(title)
+                if (index >= 3) assertTrue(layout.lineCount > 1)
+                val mark = if (index == 4) "makeup_symbol" else "exam_symbol"
+                val icon = compose.onNode(hasTestTag(mark) and hasAnyAncestor(hasTestTag("row-$index")),
+                    useUnmergedTree = true)
+                val line = inkBounds(title, firstLineBottom = layout.getLineBottom(0).toInt())
+                assertEquals("The mark tracks the first line for $title", line.center.y, inkBounds(icon, mark).center.y, 1.5f)
+            }
+        }
+    }
+
     private fun install(dark: Boolean, content: @Composable () -> Unit) {
         compose.runOnUiThread {
             compose.activity.setContent {
@@ -200,8 +232,10 @@ class VisualCenterTextInstrumentedTest {
     }
 
     /** Independent screenshot oracle: no font metrics or production alignment-line values. */
-    private fun inkBounds(tag: String): Rect {
-        val text = node(tag)
+    private fun inkBounds(tag: String, firstLineBottom: Int = Int.MAX_VALUE): Rect =
+        inkBounds(node(tag), tag, firstLineBottom)
+
+    private fun inkBounds(text: SemanticsNodeInteraction, tag: String, firstLineBottom: Int = Int.MAX_VALUE): Rect {
         val bitmap = text.captureToImage().asAndroidBitmap()
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -213,7 +247,7 @@ class VisualCenterTextInstrumentedTest {
         pixels.forEachIndexed { index, color ->
             val difference = maxOf(abs(PixelColor.red(color) - PixelColor.red(background)),
                 abs(PixelColor.green(color) - PixelColor.green(background)), abs(PixelColor.blue(color) - PixelColor.blue(background)))
-            if (difference >= 48) {
+            if (difference >= 48 && index / bitmap.width < firstLineBottom) {
                 left = minOf(left, index % bitmap.width)
                 right = maxOf(right, index % bitmap.width)
                 top = minOf(top, index / bitmap.width)

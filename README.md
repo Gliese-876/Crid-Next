@@ -6,7 +6,7 @@ Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导
 
 ## 2.3.0 下载与系统要求
 
-当前为 2.3.0 构建 34。最后一节课或考试结束后，「今天」会显示结束状态。点按「今日安排」可以回看当天的课程和考试。
+2.3.0 构建 35 为 Android 增加了五种桌面小组件。手机上可用一行查看下一节课，平板上可按天分栏查看整周课表。Mac 的侧栏菜单和提醒时间控件也调整了布局。
 
 [![下载 Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![下载 macOS Apple 芯片 DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
 
@@ -46,7 +46,7 @@ Android 12 设备推荐使用 2.1.0，该版本不支持考试导入。
 
 ### Android 13 及以上
 
-多数手机和平板适用 [ARM64 安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk)。若不确定设备架构，请使用[通用安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk)。从 2.2.0 正式版升级时可直接覆盖安装。其他架构见[安装包选择说明](docs/releases/v2.3.0.md)。
+多数手机和平板适用 [ARM64 安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk)。若不确定设备架构，请使用[通用安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk)。已安装 2.2.0 或较早构建的 2.3.0 时，可直接覆盖安装。其他架构见[安装包选择说明](docs/releases/v2.3.0.md)。
 
 Android 12 设备请继续使用 [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) 或 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。该版本不支持考试导入。
 
@@ -75,7 +75,7 @@ Android 课表页上，单指横向短滑切换教学周，长滑或双指同向
 1. 在 Android 的「方案 → 新建学期」中设置起止日期、周起始日和节次时间。使用[示例课表](examples/timetable.json)时，学期应至少包含 16 周，并定义前四个节次。完整的 18 周示例见[使用指南](docs/使用指南.md)。
 2. 打开「方案 → 导入课表」，选择本地文件，或从[北京校区](https://ss.bnu.edu.cn/)或[珠海校区](https://jwxt.bnuzh.edu.cn/caslogin)教务系统下载。其他学校的课表可按[课表交换格式](docs/课表格式.md)转换。
 3. 首次导入请选择「新建方案」，核对预览后确认。已知周次但未确定上课时间的记录列于「更多 → 管理课程」。
-4. [桌面小组件](docs/小组件设计.md)可显示今日或本周安排。如需课前通知，请在设置中启用「上课前提醒」，并核对[通知和后台权限](docs/提醒送达设计.md)。
+4. [桌面小组件](docs/小组件设计.md)可显示下一节课、今日或本周安排。如需课前通知，请在设置中启用「上课前提醒」，并核对[通知和后台权限](docs/提醒送达设计.md)。
 
 ## 考试、调休与备份
 

@@ -63,14 +63,17 @@ struct TodayWidgetView: View {
                 if large { Text(ScheduleTime.format(lesson.endMinute)).font(.caption).opacity(0.82) }
             }
             .monospacedDigit().frame(width: 44, alignment: .trailing)
-            if lesson.isExam || lesson.isMakeup { WidgetEventSymbol(lesson: lesson).frame(width: 14) }
-            else {
-                Circle().fill(mode != .fullColor ? Color.primary : Color(widgetRGB: active ? tone.ink : tone.base))
-                    .frame(width: 7, height: 7).frame(width: 14).accessibilityHidden(true)
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(verbatim: lesson.name).font(.body.weight(.semibold)).lineLimit(1).layoutPriority(1)
-                if large && !lesson.location.isEmpty { Text(lesson.location).font(.caption).lineLimit(1).opacity(0.82) }
+            HStack(alignment: .firstLineInk, spacing: 9) {
+                if lesson.isExam || lesson.isMakeup { WidgetEventSymbol(lesson: lesson).frame(width: 14) }
+                else {
+                    Circle().fill(mode != .fullColor ? Color.primary : Color(widgetRGB: active ? tone.ink : tone.base))
+                        .frame(width: 7, height: 7).frame(width: 14).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: lesson.name).font(.body.weight(.semibold)).lineLimit(1).layoutPriority(1)
+                        .firstLineInk(lesson.name, weight: .semibold)
+                    if large && !lesson.location.isEmpty { Text(lesson.location).font(.caption).lineLimit(1).opacity(0.82) }
+                }
             }
             Spacer(minLength: 2)
             if !large && !lesson.location.isEmpty { Text(lesson.location).font(.caption).lineLimit(1).opacity(0.8) }

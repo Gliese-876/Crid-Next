@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -67,7 +69,7 @@ internal fun AnimatedOverflowMenu(
     val marginPixels = with(LocalDensity.current) { margin.roundToPx() }
     val origin = remember { mutableStateOf(TransformOrigin.Center) }
     val position = remember(marginPixels) {
-        OverflowMenuPositionProvider(marginPixels) { origin.value = it }
+        OverflowMenuPositionProvider(marginPixels, anchorGap = marginPixels / 2) { origin.value = it }
     }
     Popup(popupPositionProvider = position, onDismissRequest = { if (expanded) latestDismiss() },
         properties = PopupProperties(focusable = true)) {
@@ -80,9 +82,9 @@ internal fun AnimatedOverflowMenu(
                     alpha = (progress.value / .35f).coerceIn(0f, 1f)
                     transformOrigin = origin.value
                 }
-            Surface(modifier = frame, shape = MenuDefaults.shape, color = MenuDefaults.containerColor,
+            Surface(modifier = frame, shape = MaterialTheme.shapes.large, color = MenuDefaults.containerColor,
                 tonalElevation = MenuDefaults.TonalElevation, shadowElevation = MenuDefaults.ShadowElevation) {
-                Column(Modifier.padding(vertical = 8.dp).width(IntrinsicSize.Max).verticalScroll(rememberScrollState()),
+                Column(Modifier.padding(4.dp).widthIn(min = 152.dp).width(IntrinsicSize.Max).verticalScroll(rememberScrollState()),
                     content = content)
             }
         }
@@ -96,13 +98,15 @@ internal fun <T> OverflowMenuOptions(options: List<OverflowOption<T>>, onSelect:
     options.forEach { option ->
         DropdownMenuItem(text = { VisualCenterText(option.label, Modifier.centerVisualText()) },
             leadingIcon = { AppGlyph(option.glyph) }, enabled = option.enabled,
-            onClick = hapticClick { onSelect(option.value) }, modifier = Modifier.testTag(option.tag))
+            onClick = hapticClick { onSelect(option.value) },
+            modifier = Modifier.clip(MaterialTheme.shapes.medium).testTag(option.tag))
     }
 }
 
 /** Prefer the anchor's lower trailing corner, then the space above, and stay inside the window. */
 internal class OverflowMenuPositionProvider(
     private val margin: Int,
+    private val anchorGap: Int = 0,
     private val onOrigin: (TransformOrigin) -> Unit = {},
 ) : PopupPositionProvider {
     override fun calculatePosition(
@@ -118,8 +122,8 @@ internal class OverflowMenuPositionProvider(
         val width = popupContentSize.width.coerceAtLeast(1)
         val height = popupContentSize.height.coerceAtLeast(1)
         val desiredX = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - width else anchorBounds.left
-        val below = anchorBounds.bottom
-        val above = anchorBounds.top - height
+        val below = anchorBounds.bottom + anchorGap
+        val above = anchorBounds.top - height - anchorGap
         val desiredY = when {
             below + height <= windowSize.height - margin -> below
             above >= margin -> above

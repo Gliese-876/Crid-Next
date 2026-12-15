@@ -125,9 +125,10 @@ internal fun CourseDetailsSheet(
                         val title: @Composable (Modifier) -> Unit = { modifier ->
                             Row(modifier, verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (exam) EventSymbol(EventMark.EXAM, text, MaterialTheme.colorScheme.primary)
-                                VisualCenterText(courseName, modifier = Modifier.testTag("course_details_title").semantics { heading() },
-                                    style = titleStyle)
+                                val label = Modifier.testTag("course_details_title").semantics { heading() }
+                                if (exam) EventTitle(courseName, EventMark.EXAM, text, titleStyle, label,
+                                    symbolColor = MaterialTheme.colorScheme.primary)
+                                else VisualCenterText(courseName, label, style = titleStyle)
                             }
                         }
                         val edit: @Composable (Modifier) -> Unit = { modifier ->
@@ -442,8 +443,8 @@ internal fun CourseManagerSheet(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (active.isNotEmpty()) InProgressBadge(text, first.isExam)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (first.isExam) EventSymbol(EventMark.EXAM, text, MaterialTheme.colorScheme.primary)
-                                Text(courseNameSpacing(first.name), style = MaterialTheme.typography.titleMedium,
+                                EventTitle(courseNameSpacing(first.name), if (first.isExam) EventMark.EXAM else null,
+                                    text, MaterialTheme.typography.titleMedium, symbolColor = MaterialTheme.colorScheme.primary,
                                     fontWeight = if (active.isNotEmpty()) FontWeight.Bold else FontWeight.SemiBold)
                             }
                             previews.take(2).forEachIndexed { previewIndex, preview ->

@@ -49,6 +49,11 @@ struct LibrarySidebar: View {
     @Bindable var library: TimetableLibrary
     @Binding var removal: LibraryRemoval?
     @State private var collapsed = Set<UUID>()
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var semesterInk: Color {
+        Color.primary.opacity(contrast == .increased ? 1 : 0.68)
+    }
 
     var body: some View {
         List(selection: Binding<LibraryPage?>(get: { library.page }, set: { page in
@@ -105,9 +110,9 @@ struct LibrarySidebar: View {
         HStack(spacing: 4) {
             DisclosureRow(expanded: Binding(get: { !collapsed.contains(term.id) }, set: { expand in
                 if expand { collapsed.remove(term.id) } else { collapsed.insert(term.id) }
-            }), symbolWidth: SidebarMetrics.icon) {
+            }), symbolWidth: SidebarMetrics.icon, symbolColor: semesterInk) {
                 Text(term.name).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(term.name)
+                    .foregroundStyle(semesterInk).lineLimit(1).truncationMode(.middle).help(term.name)
             }
             Menu {
                 Button("New Timetable…", systemImage: "plus") { library.sheet = .plan(term, nil) }
@@ -118,11 +123,13 @@ struct LibrarySidebar: View {
                 }
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(semesterInk)
                     .frame(width: SidebarMetrics.action, height: SidebarMetrics.action)
                     .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .frame(width: SidebarMetrics.action, height: SidebarMetrics.action)
             .accessibilityLabel("Semester Options")
@@ -159,22 +166,14 @@ struct LibrarySidebar: View {
 
     private var sidebarActions: some View {
         HStack(spacing: 4) {
-            Menu {
+            Menu("New or Import") {
                 Button("New Semester…", systemImage: "calendar.badge.plus", action: library.createSemester)
                 Button("New Timetable…", systemImage: "plus", action: library.createTimetable)
                 Divider()
                 Button("Import Timetable…", systemImage: "square.and.arrow.down") { library.showingImporter = true }
                 Button("Get BNU Timetable…", systemImage: "building.columns") { library.sheet = .campus(exams: false) }
-            } label: {
-                HStack(spacing: SidebarMetrics.gap) {
-                    SidebarIcon(name: "plus")
-                    Text("New")
-                    Image(systemName: "chevron.down").font(.caption2).foregroundStyle(.secondary)
-                }
-                .frame(minHeight: SidebarMetrics.row)
-                .contentShape(Rectangle())
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden)
             .fixedSize().disabled(!library.canChange)
             Spacer()
             SettingsLink {

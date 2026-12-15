@@ -293,7 +293,7 @@ private struct WeekPage: View, Equatable {
                                 openedGroup = nil
                                 library.inspect(lesson.courseIndex, meeting: lesson)
                             } label: {
-                                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                                HStack(alignment: .firstLineInk, spacing: 9) {
                                     if lesson.isExam { ExamSymbol() }
                                     else {
                                         Circle().fill(CourseColor.tint(lesson.color, position: lesson.courseIndex))
@@ -304,6 +304,7 @@ private struct WeekPage: View, Equatable {
                                             Text(lesson.courseName)
                                                 .fontWeight(ongoing ? .bold : .medium)
                                                 .strikethrough(lesson.status.holiday != nil)
+                                                .firstLineInk(lesson.courseName, weight: ongoing ? .bold : .medium)
                                             if ongoing { InProgressLabel(exam: lesson.isExam) }
                                         }
                                         Text(lesson.timeRange)

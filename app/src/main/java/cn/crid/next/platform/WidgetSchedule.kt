@@ -33,6 +33,21 @@ internal class WidgetSchedule(state: AppState, calendar: HolidayCalendar) {
 
     fun courses(date: LocalDate): List<Occurrence> = day(date).courses
 
+    private var following: Pair<LocalDate, Occurrence?>? = null
+
+    /** Only the dedicated next-class presets look beyond midnight. The result,
+     * including the end of the term, is shared across sizes in one refresh. */
+    fun nextClass(date: LocalDate, now: LocalTime): Occurrence? {
+        at(date, now).focus(1).firstOrNull()?.let { return it }
+        val previous = following
+        if (previous?.first == date) return previous.second
+        val future = displayCourses(schedule?.nextTeachingDayAfter(date).orEmpty())
+            .minWithOrNull(compareBy<DisplayCourse> { it.representative.start }
+                .thenBy { !it.representative.course.isExam })?.representative
+        following = date to future
+        return future
+    }
+
     private var current: WidgetAgenda? = null
 
     fun at(date: LocalDate, now: LocalTime): WidgetAgenda =
@@ -42,7 +57,7 @@ internal class WidgetSchedule(state: AppState, calendar: HolidayCalendar) {
 
 /** The active rows and compact previews use the same raw period boundaries as the app. */
 internal class WidgetAgenda(
-    groups: List<DisplayCourse>, val date: LocalDate, val now: LocalTime,
+    private val groups: List<DisplayCourse>, val date: LocalDate, val now: LocalTime,
 ) {
     private val active = buildList {
         for (group in groups) {
@@ -67,6 +82,12 @@ internal class WidgetAgenda(
             } else if (slots.size < 2) slots.add(next)
         }
         slots
+    }
+    // A joined card can cover a recess. During that recess its next real period
+    // starts later than the card and possibly later than a different event.
+    val remaining by lazy(LazyThreadSafetyMode.NONE) {
+        active + groups.mapNotNull { it.upcoming(date, now) }
+            .sortedWith(compareBy<Occurrence> { it.start }.thenBy { !it.course.isExam })
     }
     val primary: Occurrence? get() = active.firstOrNull()
 

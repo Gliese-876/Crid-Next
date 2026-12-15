@@ -43,4 +43,26 @@
     <string name="preview_location">主樓 216</string>
     <string name="preview_monday">週一</string>
     <string name="preview_tuesday">週二</string>
+    <string name="widget_next">下一節課</string>
+    <string name="widget_next_description">查看目前或下一次上課的時間和地點，可跨日顯示</string>
+    <string name="widget_next_strip">課前橫列</string>
+    <string name="widget_next_strip_description">單列高度，顯示目前或下一次上課的時間、課名和地點</string>
+    <string name="widget_day_list">今日安排</string>
+    <string name="widget_day_list_description">依時間列出今天的課程和考試，優先顯示接下來的安排</string>
+    <string name="widget_week_glance">一週概覽</string>
+    <string name="widget_week_glance_description">查看每天的安排數量，點選日期開啟當天課表</string>
+    <string name="widget_week_board">七日課表</string>
+    <string name="widget_week_board_description">一頁查看七天的安排，拉寬後按天分欄</string>
+    <string name="widget_tomorrow">明天</string>
+    <string name="widget_week_number">第 %1$d 週</string>
+    <string name="widget_no_upcoming">本學期暫無後續安排</string>
+    <plurals name="widget_more_count">
+        <item quantity="other">另有 %1$d 項</item>
+    </plurals>
+    <string name="widget_short_count">%1$d 項</string>
+    <string name="preview_wednesday">週三</string>
+    <string name="preview_thursday">週四</string>
+    <string name="preview_friday">週五</string>
+    <string name="preview_saturday">週六</string>
+    <string name="preview_sunday">週日</string>
 </resources>

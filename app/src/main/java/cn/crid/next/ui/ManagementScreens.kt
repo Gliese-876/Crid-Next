@@ -463,7 +463,7 @@ private fun SettingsHeading(glyph: String, label: String) {
 @Composable
 internal fun GlyphAction(glyph: String, label: String, onClick: () -> Unit, enabled: Boolean = true,
     tint: Color = Color.Unspecified, modifier: Modifier = Modifier, toolbar: Boolean = false) {
-    TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+    TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
         val control = modifier.size(48.dp).semantics { contentDescription = label }
         val icon: @Composable () -> Unit = {
@@ -477,7 +477,7 @@ internal fun GlyphAction(glyph: String, label: String, onClick: () -> Unit, enab
 
 @Composable
 internal fun ActionLabel(glyph: String, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AppGlyph(glyph, tint = LocalContentColor.current, modifier = alignByVisualCenter(Modifier.size(20.dp)))
         VisualCenterText(label, modifier = alignByVisualCenter(Modifier.weight(1f, fill = false)), textAlign = TextAlign.Start)
     }

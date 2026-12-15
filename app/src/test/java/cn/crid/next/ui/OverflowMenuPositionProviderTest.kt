@@ -30,6 +30,18 @@ class OverflowMenuPositionProviderTest {
         }
     }
 
+    @Test fun aGapSeparatesThePopupFromTheToolbarOnEitherSide() {
+        val provider = OverflowMenuPositionProvider(8, anchorGap = 4) {}
+        val window = IntSize(360, 800)
+        val menu = IntSize(160, 152)
+        for (direction in LayoutDirection.entries) {
+            val top = IntRect(294, 28, 342, 76)
+            val bottom = IntRect(294, 708, 342, 756)
+            assertEquals(top.bottom + 4, provider.calculatePosition(top, window, direction, menu).y)
+            assertEquals(bottom.top - 4 - menu.height, provider.calculatePosition(bottom, window, direction, menu).y)
+        }
+    }
+
     @Test fun placementsStayInsideMarginsWhenNeitherVerticalSideHasEnoughSpace() {
         var origin = TransformOrigin.Center
         val provider = OverflowMenuPositionProvider(margin = 8, onOrigin = { origin = it })

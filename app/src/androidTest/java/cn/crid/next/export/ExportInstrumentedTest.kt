@@ -123,7 +123,9 @@ class ExportInstrumentedTest {
             for (format in ExportFormat.entries) {
                 val uri = exporter.export(request.copy(format = format), tree).single()
                 val name = "preview-${theme.name.lowercase()}.${format.name.lowercase()}"
-                assertTrue(copy(uri, name).length() > 0)
+                val file = copy(uri, name)
+                assertTrue(file.length() > 0)
+                if (format == ExportFormat.PNG) assertExamAlignment(file, page)
             }
             instrumentation.runOnMainSync {
                 val local = PlatformText.context(context, Language.ZH_CN)
@@ -140,6 +142,37 @@ class ExportInstrumentedTest {
                 }
             }
         }
+    }
+
+    /** Compare visible marks with the adjacent first line, independent of line-box padding. */
+    private fun assertExamAlignment(file: File, page: TimetableExporter.PageInspection) {
+        val image = requireNotNull(BitmapRegionDecoder.newInstance(file.absolutePath, false))
+        val scale = image.width / page.width
+        fun checkLine(left: Int, top: Int, width: Int, height: Int) {
+            val bounds = Rect(left * scale, top * scale, (left + width) * scale, (top + height) * scale)
+            val band = requireNotNull(image.decodeRegion(bounds, null))
+            try {
+                val background = band.getPixel(0, 0)
+                fun center(start: Int, end: Int): Float {
+                    val ink = (0 until band.height).filter { y ->
+                        (start * scale until end * scale).any { x ->
+                            val sample = band.getPixel(x, y)
+                            abs(Color.red(sample) - Color.red(background)) +
+                                abs(Color.green(sample) - Color.green(background)) +
+                                abs(Color.blue(sample) - Color.blue(background)) > 180
+                        }
+                    }
+                    assertTrue("Missing ink at $bounds", ink.isNotEmpty())
+                    return (ink.first() + ink.last()) / 2f
+                }
+                assertEquals("Exam symbol at $bounds", center(30, width), center(0, 26), scale.toFloat())
+            } finally { band.recycle() }
+        }
+        try {
+            val card = page.cardBounds[page.cardTexts.indexOfFirst { it.startsWith("线性代数") }]
+            checkLine(card.left.toInt() + 14, card.top.toInt() + 11, 138, 34)
+            checkLine(48 + 144, page.height - 61, 110, 33)
+        } finally { image.recycle() }
     }
 
     @Test fun overlappingExamAndClassKeepTheirOwnLabelsAndRoomsInSharedExports() = runBlocking<Unit> {

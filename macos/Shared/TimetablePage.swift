@@ -5,6 +5,19 @@ import Foundation
 
 /// Geometry is measured once and reused for preview, bitmap strips and selectable PDF text.
 struct TimetablePage {
+    static let examSymbolAdvance: CGFloat = 16
+
+    /// The caller supplies the current fill and a baseline-up coordinate system.
+    static func drawExamSymbol(_ symbol: CGImage, in context: CGContext, centerY: CGFloat) {
+        let height: CGFloat = 13
+        let width = height * CGFloat(symbol.width) / CGFloat(symbol.height)
+        let rect = CGRect(x: 0, y: centerY - height / 2, width: width, height: height)
+        context.saveGState()
+        context.clip(to: rect, mask: symbol)
+        context.fill(rect)
+        context.restoreGState()
+    }
+
     private enum Alignment { case left, center, right }
     private struct Line {
         let content: CTLine
@@ -12,7 +25,7 @@ struct TimetablePage {
         let ascent: CGFloat
         let height: CGFloat
         let ink: UInt32
-        let mark: Bool
+        let symbolCenter: CGFloat?
         let gap: CGFloat
     }
     private enum Item {
@@ -117,15 +130,17 @@ struct TimetablePage {
         var offset = 0
         while offset < string.length {
             let symbol = marked && offset == 0
-            let available = max(1, width - (symbol ? 16 : 0))
+            let inset = symbol ? Self.examSymbolAdvance : 0
+            let available = max(1, width - inset)
             let length = CTTypesetterSuggestLineBreak(typesetter, offset, available)
             let count = length > 0 ? length : (value as NSString).rangeOfComposedCharacterSequence(at: offset).length
             let run = CTTypesetterCreateLine(typesetter, CFRange(location: offset, length: count))
             var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
             let measured = CGFloat(CTLineGetTypographicBounds(run, &ascent, &descent, &leading))
-            output.append(Line(content: run, width: measured + (symbol ? 16 : 0), ascent: ascent,
+            let center = symbol ? OpticalAlignment.inkCenterAboveBaseline(run, font: font) : nil
+            output.append(Line(content: run, width: measured + inset, ascent: ascent,
                                height: max(ceil(ascent + descent + leading), pointSize * 1.38),
-                               ink: color, mark: symbol, gap: offset == 0 ? gap : 0))
+                               ink: color, symbolCenter: center, gap: offset == 0 ? gap : 0))
             offset += count
         }
         return output
@@ -333,14 +348,10 @@ struct TimetablePage {
                 context.scaleBy(x: 1, y: -1)
                 context.textMatrix = .identity
                 context.setFillColor(color(line.ink))
-                if line.mark, let symbol {
-                    context.saveGState()
-                    let ratio = CGFloat(symbol.width) / CGFloat(symbol.height)
-                    context.clip(to: CGRect(x: 0, y: -1, width: 13 * ratio, height: 13), mask: symbol)
-                    context.fill(CGRect(x: 0, y: -1, width: 15, height: 14))
-                    context.restoreGState()
+                if let center = line.symbolCenter, let symbol {
+                    Self.drawExamSymbol(symbol, in: context, centerY: center)
                 }
-                context.textPosition = CGPoint(x: line.mark ? 16 : 0, y: 0)
+                context.textPosition = CGPoint(x: line.symbolCenter == nil ? 0 : Self.examSymbolAdvance, y: 0)
                 CTLineDraw(line.content, context)
                 context.restoreGState()
             }

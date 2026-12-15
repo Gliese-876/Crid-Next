@@ -233,8 +233,8 @@ private fun TodayCourseRow(occurrence: Occurrence, labels: AgendaLabels, index: 
         .padding(horizontal = 12.dp, vertical = verticalPadding), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(labels.title, modifier = Modifier.weight(1f).testTag("agenda_name_$index"), style = titleStyle, color = palette.content)
-            occurrence.mark?.let { EventSymbol(it, text, palette.content) }
+            EventTitle(labels.title, occurrence.mark, text, titleStyle, Modifier.weight(1f).testTag("agenda_name_$index"),
+                color = palette.content, trailing = true)
         }
         if (labels.room != null) Text(labels.room, Modifier.fillMaxWidth().testTag("course_location"),
             style = detailStyle, color = palette.content)

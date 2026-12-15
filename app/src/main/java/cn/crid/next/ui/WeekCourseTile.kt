@@ -212,7 +212,7 @@ private fun TileContent(
         lineCount(labels.teacher, detail) else 0
     val lines = courseTileLines(titleLines, roomLines, teacherLines, titleHeight, detailHeight, available)
     Column(modifier.padding(horizontal = inset, vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        if (mark != null) EventSymbol(mark, text, color, compactMark)
+        if (mark != null) EventSymbol(mark, text, tint = color, compact = compactMark)
         BasicText(labels.title, Modifier.testTag("course_name"), style = title, maxLines = lines.title, overflow = TextOverflow.Ellipsis, color = { color })
         if (lines.location > 0) BasicText(labels.room, Modifier.testTag("course_location"), style = detail,
             maxLines = lines.location, overflow = TextOverflow.Ellipsis, color = { color })

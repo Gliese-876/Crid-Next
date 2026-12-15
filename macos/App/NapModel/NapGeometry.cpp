@@ -14,12 +14,13 @@ struct Vertex {
 };
 
 struct Geometry {
-    std::array<V, 4> basis;
+    std::array<F4, 4> basis;
     std::vector<Vertex> points;
+    std::vector<float> fixedDistances;
     std::vector<uint32_t> indices;
 };
 static_assert(sizeof(Vertex) == 48);
-static_assert(sizeof(std::array<V, 4>) == 64);
+static_assert(sizeof(std::array<F4, 4>) == 64);
 
 struct Surface {
     const Field& field;
@@ -34,8 +35,11 @@ struct Surface {
         } else if (part == Field::Nose || part == Field::Near || part == Field::Far) {
             tint = field.pigment(p, {0, part, parameter});
         }
+        const size_t offset=result.fixedDistances.size();
+        result.fixedDistances.resize(offset+Field::probeSteps.size());
+        float exposure=field.exposure(p,n,part,result.fixedDistances.data()+offset);
         result.points.push_back(Vertex{
-            {p.x,p.y,p.z,float(part)}, {n.x,n.y,n.z,field.exposure(p,n,part)},
+            {p.x,p.y,p.z,float(part)}, {n.x,n.y,n.z,exposure},
             {tint.x,tint.y,tint.z,parameter}
         });
     }
@@ -226,16 +230,20 @@ extern "C" CridNapGeometry CridCreateNap(int posture) {
         indices+=piece.indices.size();
     }
     geometry->points.reserve(points);
+    geometry->fixedDistances.reserve(points*Field::probeSteps.size());
     geometry->indices.reserve(indices);
     for(const auto& piece:job.pieces) {
         uint32_t offset=uint32_t(geometry->points.size());
         geometry->points.insert(geometry->points.end(),piece.points.begin(),piece.points.end());
+        geometry->fixedDistances.insert(geometry->fixedDistances.end(),piece.fixedDistances.begin(),piece.fixedDistances.end());
         for(auto i:piece.indices) geometry->indices.push_back(i+offset);
     }
     const auto& c=job.field.cat;
-    geometry->basis={c.head,c.lateral/1.092f,c.crown/1.092f,c.forward/1.092f};
-    return {geometry->basis.data(),geometry->points.data(),geometry->indices.data(),geometry,
-            uint32_t(points),uint32_t(indices)};
+    geometry->basis={simd_make_float4(c.head,job.field.earSlant(true)),
+                     simd_make_float4(c.lateral/1.092f,job.field.earSlant(false)),
+                     simd_make_float4(c.crown/1.092f,0),simd_make_float4(c.forward/1.092f,0)};
+    return {geometry->basis.data(),geometry->points.data(),geometry->fixedDistances.data(),
+            geometry->indices.data(),geometry,uint32_t(points),uint32_t(indices),uint32_t(Field::probeSteps.size())};
 }
 
 extern "C" void CridReleaseNap(CridNapGeometry mesh) {

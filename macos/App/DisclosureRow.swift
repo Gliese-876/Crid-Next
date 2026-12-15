@@ -5,6 +5,7 @@ import SwiftUI
 struct DisclosureRow<Label: View>: View {
     @Binding var expanded: Bool
     var symbolWidth: CGFloat = 12
+    var symbolColor: Color = .secondary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewBuilder let label: () -> Label
 
@@ -13,7 +14,7 @@ struct DisclosureRow<Label: View>: View {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(symbolColor)
                     .frame(width: symbolWidth, height: 18)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
                     .accessibilityHidden(true)

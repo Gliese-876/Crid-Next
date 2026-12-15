@@ -76,9 +76,11 @@ struct WeekWidgetView: View {
             }
             .accessibilityAddTraits(.isHeader)
             if let active {
-                HStack(spacing: 5) {
+                let summary = [active.timeRange, active.name, active.location].filter { !$0.isEmpty }.joined(separator: " · ")
+                HStack(alignment: .firstLineInk, spacing: 5) {
                     WidgetEventSymbol(lesson: active)
-                    Text([active.timeRange, active.name, active.location].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text(summary)
+                        .firstLineInk(summary, size: NSFont.preferredFont(forTextStyle: .caption1).pointSize)
                 }
                 .font(.caption.monospacedDigit()).lineLimit(1).privacySensitive()
             }
@@ -113,12 +115,13 @@ struct WeekWidgetView: View {
         let active = lesson.isInClass(at: now)
         return WidgetEvent(lesson: lesson, now: now, inset: compact ? 6 : 5) {
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 3) {
+                HStack(alignment: .firstLineInk, spacing: 3) {
                     WidgetEventSymbol(lesson: lesson)
                     if active { Circle().frame(width: 4, height: 4) }
                     Text(verbatim: lesson.name)
                         .font(.system(size: 11, weight: .semibold)).lineLimit(compact ? 1 : 2)
                         .minimumScaleFactor(0.85)
+                        .firstLineInk(lesson.name, size: 11, weight: .semibold)
                 }
                 Text(verbatim: compact ? lesson.timeRange : ScheduleTime.format(lesson.startMinute))
                     .font(.system(size: 10).monospacedDigit()).opacity(0.84).lineLimit(1).minimumScaleFactor(0.8)

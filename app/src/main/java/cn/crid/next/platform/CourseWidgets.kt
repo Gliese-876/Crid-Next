@@ -77,6 +77,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+class NextWidgetProvider : CourseWidgetProvider()
+class NextStripWidgetProvider : CourseWidgetProvider()
+class DayListWidgetProvider : CourseWidgetProvider()
+class WeekGlanceWidgetProvider : CourseWidgetProvider()
+class WeekBoardWidgetProvider : CourseWidgetProvider()
 class TodayWidgetProvider : CourseWidgetProvider()
 class WeekWidgetProvider : CourseWidgetProvider()
 
@@ -230,27 +235,26 @@ object CourseWidgets {
         if (Build.VERSION.SDK_INT < 35) return
         val manager = AppWidgetManager.getInstance(context)
         val home = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-        val previews = mapOf(
-            TodayWidgetProvider::class.java.name to R.layout.widget_preview_today,
-            WeekWidgetProvider::class.java.name to R.layout.widget_preview_week,
-        )
         val formatter = DateTimeFormatter.ofPattern("M/d", context.resources.configuration.locales[0])
         val date = LocalDate.now()
         val monday = ScheduleEngine.weekStart(date)
         manager.getInstalledProvidersForPackage(context.packageName, android.os.Process.myUserHandle()).forEach { info ->
-            val resource = previews[info.provider.className] ?: return@forEach
+            val preset = WidgetPreset.forComponent(info.provider) ?: return@forEach
             if (info.generatedPreviewCategories and home != 0) return@forEach
-            val views = RemoteViews(context.packageName, resource)
-            views.setTextViewText(R.id.preview_date, if (resource == R.layout.widget_preview_today) date.format(formatter)
-                else "${monday.format(formatter)}–${monday.plusDays(6).format(formatter)}")
+            val views = RemoteViews(context.packageName, preset.preview)
+            if (preset == WidgetPreset.TODAY || preset == WidgetPreset.WEEK) {
+                views.setTextViewText(R.id.preview_date, if (preset == WidgetPreset.TODAY) date.format(formatter)
+                    else "${monday.format(formatter)}–${monday.plusDays(6).format(formatter)}")
+            }
             manager.setWidgetPreview(info.provider, home, views)
         }
     }
 
     internal fun activeIds(context: Context): IntArray {
         val manager = AppWidgetManager.getInstance(context)
-        return manager.getAppWidgetIds(ComponentName(context, TodayWidgetProvider::class.java)) +
-            manager.getAppWidgetIds(ComponentName(context, WeekWidgetProvider::class.java))
+        return WidgetPreset.entries.flatMap { preset ->
+            manager.getAppWidgetIds(ComponentName(context, preset.provider)).asList()
+        }.toIntArray()
     }
 
     fun updateAll(context: Context, state: AppState, calendar: HolidayCalendar) =
@@ -269,7 +273,7 @@ object CourseWidgets {
         val now = LocalDateTime.now()
         ids.forEach { id ->
             val info = manager.getAppWidgetInfo(id) ?: return@forEach
-            val weekly = info.provider.className == WeekWidgetProvider::class.java.name
+            val preset = WidgetPreset.forComponent(info.provider) ?: return@forEach
             val dark = when (preferences.getString("theme:$id", "APP")) {
                 "LIGHT" -> false
                 "DARK" -> true
@@ -279,11 +283,10 @@ object CourseWidgets {
                     ThemeMode.SYSTEM -> context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
                 }
             }
-            val sizes = responsiveSizes(manager.getAppWidgetOptions(id), weekly, context.resources.configuration.fontScale)
+            val sizes = preset.sizes(manager.getAppWidgetOptions(id), context.resources.configuration.fontScale)
             val palette = palettes.getOrPut(dark) { Palette(context, dark) }
             manager.updateAppWidget(id, RemoteViews(sizes.associateWith { size ->
-                layout(context, localized, id, weekly, size, state, calendar, dark,
-                    now.toLocalDate(), now.toLocalTime(), schedule, palette)
+                preset.render(context, localized, id, size, state, calendar, now, schedule, palette)
             }))
         }
     }
@@ -631,16 +634,16 @@ object CourseWidgets {
         return root
     }
 
-    private fun setCenteredDayLabel(
+    internal fun setCenteredDayLabel(
         views: RemoteViews, context: Context, id: Int, text: String, size: Float,
-        top: Int = 0, bold: Boolean = false,
+        top: Int = 0, bold: Boolean = false, bottom: Int = 0,
     ) {
         val font = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, context.resources.displayMetrics)
         // A centered TextView moves by half the difference of its edge insets.
         val inset = (OpticalAlignment.shift(text, font, px) * 2f).roundToInt()
         views.setTextViewText(id, text)
-        views.setViewPadding(id, inset.coerceAtLeast(0), dp(context, top), (-inset).coerceAtLeast(0), 0)
+        views.setViewPadding(id, inset.coerceAtLeast(0), dp(context, top), (-inset).coerceAtLeast(0), dp(context, bottom))
     }
 
     // Match the launcher's XML dimensions and RemoteViews layout sizes at fractional densities.
@@ -734,7 +737,7 @@ object CourseWidgets {
         root.setViewVisibility(R.id.widget_empty_panel, View.VISIBLE)
     }
 
-    private fun openPendingIntent(context: Context, id: Int, route: String, date: LocalDate): PendingIntent =
+    internal fun openPendingIntent(context: Context, id: Int, route: String, date: LocalDate): PendingIntent =
         PendingIntent.getActivity(context, id, widgetLaunchIntent(context, route, date),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
@@ -896,7 +899,7 @@ object CourseWidgets {
 
 }
 
-/** The same configuration activity serves both providers and each widget stores its own theme. */
+/** Each preset uses the same configuration activity and stores its own theme per instance. */
 @OptIn(ExperimentalMaterial3Api::class)
 class WidgetConfigurationActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -936,8 +939,9 @@ class WidgetConfigurationActivity : ComponentActivity() {
         val text = remember(state.settings.language, configuration.locales) {
             UiText(state.settings.language, configuration.locales[0])
         }
-        val weekly = remember(id) {
-            AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.className == WeekWidgetProvider::class.java.name
+        val preset = remember(id) {
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.let(WidgetPreset::forComponent)
+                ?: WidgetPreset.TODAY
         }
         var mode by rememberSaveable(id) {
             mutableStateOf(preferences.getString("theme:$id", "APP").takeIf { it in modes } ?: "APP")
@@ -968,17 +972,16 @@ class WidgetConfigurationActivity : ComponentActivity() {
                                 Text(textContext.getString(R.string.platform_widget_theme),
                                     style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.testTag("widget_configuration_title"))
-                                androidx.compose.runtime.key(dark, textContext, weekly) {
+                                androidx.compose.runtime.key(dark, textContext, preset) {
                                     androidx.compose.ui.viewinterop.AndroidView(
                                         modifier = Modifier.align(Alignment.CenterHorizontally).testTag("widget_preview")
-                                            .width(if (weekly) 288.dp else 176.dp).height(if (weekly) 300.dp else 176.dp),
+                                            .width(preset.previewSize.width.dp).height(preset.previewSize.height.dp),
                                         factory = {
                                             val ui = Configuration(textContext.resources.configuration)
                                             ui.uiMode = (ui.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                                                 if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
                                             val preview = textContext.createConfigurationContext(ui)
-                                            val layout = if (weekly) R.layout.widget_preview_week else R.layout.widget_preview_today
-                                            LayoutInflater.from(preview).inflate(layout, null).apply {
+                                            LayoutInflater.from(preview).inflate(preset.preview, null).apply {
                                                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                             }
                                         },

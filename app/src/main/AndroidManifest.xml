@@ -38,6 +38,26 @@
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
         </activity>
+        <receiver android:name=".platform.NextWidgetProvider" android:exported="false" android:label="@string/widget_next">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_info"/>
+        </receiver>
+        <receiver android:name=".platform.NextStripWidgetProvider" android:exported="false" android:label="@string/widget_next_strip">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next_strip_info"/>
+        </receiver>
+        <receiver android:name=".platform.DayListWidgetProvider" android:exported="false" android:label="@string/widget_day_list">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_day_list_info"/>
+        </receiver>
+        <receiver android:name=".platform.WeekGlanceWidgetProvider" android:exported="false" android:label="@string/widget_week_glance">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_week_glance_info"/>
+        </receiver>
+        <receiver android:name=".platform.WeekBoardWidgetProvider" android:exported="false" android:label="@string/widget_week_board">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_week_board_info"/>
+        </receiver>
         <receiver android:name=".platform.TodayWidgetProvider" android:exported="false" android:label="@string/platform_today">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info"/>

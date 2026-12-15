@@ -12,6 +12,26 @@ enum OpticalAlignment {
         return cache
     }()
 
+    /// Core Text measures upwards from the baseline. Ignore line spacing and
+    /// empty advances, including those in the last word of a wrapped line.
+    static func inkCenterAboveBaseline(_ line: CTLine, font: NSFont) -> CGFloat {
+        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        return bounds.isEmpty || !bounds.midY.isFinite ? font.capHeight / 2 : bounds.midY
+    }
+
+    /// SwiftUI supplies the real baseline. AppKit draws the first line at
+    /// the rounded ascent. Subsequent lines must never shift a leading icon.
+    static func firstLineCenter(_ title: NSAttributedString, width: CGFloat, font: NSFont,
+                                baseline: CGFloat? = nil) -> CGFloat {
+        let typesetter = CTTypesetterCreateWithAttributedString(title)
+        let length = CTTypesetterSuggestLineBreak(typesetter, 0, width)
+        guard length > 0 else { return (baseline ?? ceil(font.ascender)) - font.capHeight / 2 }
+        let line = CTTypesetterCreateLine(typesetter, CFRange(location: 0, length: length))
+        var ascent: CGFloat = 0
+        if baseline == nil { CTLineGetTypographicBounds(line, &ascent, nil, nil) }
+        return (baseline ?? ceil(ascent)) - inkCenterAboveBaseline(line, font: font)
+    }
+
     static func shift(_ value: String, font: NSFont) -> CGFloat {
         guard !value.isEmpty, value.utf16.count <= 4, !value.contains(":") else { return 0 }
         let label = NSAttributedString(string: value, attributes: [.font: font])
@@ -64,6 +84,28 @@ enum OpticalAlignment {
         let center = bounds.midX + (centroid - bounds.midX) * (digits ? 0.60 : 0.30)
         let limit = size * (digits ? 0.085 : 0.045)
         return min(limit, max(-limit, advance / 2 - center))
+    }
+}
+
+extension VerticalAlignment {
+    private enum FirstLineInk: AlignmentID {
+        static func defaultValue(in dimensions: ViewDimensions) -> CGFloat { dimensions[VerticalAlignment.center] }
+    }
+
+    static let firstLineInk = VerticalAlignment(FirstLineInk.self)
+}
+
+extension View {
+    /// Give the title an explicit guide, leaving the icon at its native center.
+    /// In a stack with a subtitle this guide propagates from the title alone.
+    func firstLineInk(_ value: String, size: CGFloat = NSFont.systemFontSize,
+                      weight: NSFont.Weight = .regular) -> some View {
+        alignmentGuide(.firstLineInk) { dimensions in
+            let font = NSFont.systemFont(ofSize: size, weight: weight)
+            let title = NSAttributedString(string: value, attributes: [.font: font])
+            return OpticalAlignment.firstLineCenter(title, width: dimensions.width, font: font,
+                                                    baseline: dimensions[.firstTextBaseline])
+        }
     }
 }
 

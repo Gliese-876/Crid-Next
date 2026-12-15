@@ -101,6 +101,7 @@ private final class NapMesh: @unchecked Sendable {
     let depth: MTLDepthStencilState
     let vertices: MTLBuffer
     let basis: MTLBuffer
+    let fixedDistances: MTLBuffer
     let indices: MTLBuffer
     let indexCount: Int
     let samples: Int
@@ -111,8 +112,12 @@ private final class NapMesh: @unchecked Sendable {
         let geometry = CridCreateNap(Int32(pose.rawValue))
         defer { CridReleaseNap(geometry) }
         guard let vertexBytes = geometry.vertices, let axes = geometry.basis, let triangles = geometry.indices,
+              let probes = geometry.fixedDistances, geometry.distancesPerVertex == 5,
               let vertices = device.makeBuffer(bytes: vertexBytes, length: Int(geometry.vertexCount) * 48, options: .storageModeShared),
               let basis = device.makeBuffer(bytes: axes, length: 64, options: .storageModeShared),
+              let fixedDistances = device.makeBuffer(bytes: probes,
+                  length: Int(geometry.vertexCount) * Int(geometry.distancesPerVertex) * MemoryLayout<Float>.stride,
+                  options: .storageModeShared),
               let indices = device.makeBuffer(bytes: triangles, length: Int(geometry.indexCount) * 4, options: .storageModeShared)
         else { return nil }
         let descriptor = MTLRenderPipelineDescriptor()
@@ -139,6 +144,7 @@ private final class NapMesh: @unchecked Sendable {
         self.queue = queue
         self.vertices = vertices
         self.basis = basis
+        self.fixedDistances = fixedDistances
         self.indices = indices
         self.indexCount = Int(geometry.indexCount)
         self.depth = depth
@@ -166,12 +172,85 @@ private final class NapMesh: @unchecked Sendable {
         float ambient;
     };
 
+    float3 headVector(float3 p, constant Basis &axes) {
+        return float3(dot(p,axes.lateral.xyz),dot(p,axes.crown.xyz),dot(p,axes.forward.xyz));
+    }
+
+    // Match the two rounded shells in NapField. The two ear angles live in
+    // the unused fourth components of the pose's origin and lateral axis.
+    float coneDistance(float r,float y,float h,float bottom,float tip) {
+        float slope=(tip-bottom)/h;
+        float t=clamp(y+r*slope*rsqrt(1-slope*slope),0.0f,h);
+        return length(float2(r,y-t))-bottom-slope*t;
+    }
+
+    float earDistance(float3 p,constant Basis &axes) {
+        bool right=p.x>0;
+        float h=right ? 0.422f : 0.456f;
+        float y=p.y-0.249f, t=y/h;
+        float x=abs(p.x)-0.403f-(right ? 0.242f : 0.198f)*t;
+        float z=p.z+0.149f+(right ? 0.161f : 0.093f)*t;
+        float a=right ? axes.origin.w : axes.lateral.w;
+        float b=sqrt(1-a*a);
+        float u=b*x-a*z, v=a*x+b*z;
+        float shell=coneDistance(length(float2(u,2.16f*v)),y,h,0.373f,0.122f);
+        float opening=max(coneDistance(abs(u),y-0.055f,h-0.1f,0.218f,0.081f),0.015f-v);
+        return max(0.081f-abs(p.x),shell*0.47f+0.028f*(1-smoothstep(-0.09f,0.022f,opening)));
+    }
+
+    float ovalDistance(float3 p, float3 radii) {
+        float3 a=p/radii;
+        float k=length(a);
+        return k*(k-1)/max(0.00001f,length(a/radii));
+    }
+
+    float joinDistance(float a,float b,float k) {
+        float t=saturate(0.5f+0.5f*(b-a)/k);
+        return mix(b,a,t)-k*t*(1-t);
+    }
+
+    float skullDistance(float3 p) {
+        float head=ovalDistance(p-float3(0,0.022f,-0.041f),float3(0.670f,0.595f,0.657f));
+        float cheek=ovalDistance(p-float3(0,-0.20f,0.191f),float3(0.581f,0.37f,0.479f));
+        p.x=abs(p.x);
+        float muzzle=ovalDistance(p-float3(0.113f,-0.196f,0.568f),float3(0.227f,0.187f,0.201f));
+        return joinDistance(joinDistance(head,cheek,0.17f),muzzle,0.094f);
+    }
+
+    float bend(float y) { return smoothstep(0.373f,0.772f,y); }
+    float earSide(float x) { return x>0 ? 1.0f : -0.45f; }
+
+    // Invert the same deformation that moves the ear vertices. The crown
+    // component changes y slightly, so refine the weight in rest space.
+    float3 unbend(float3 point,float3 travel) {
+        float3 d=travel*earSide(point.x);
+        float t=bend(point.y);
+        t=bend(point.y-d.y*t);
+        t=bend(point.y-d.y*t);
+        return point-d*t;
+    }
+
+    float movingExposure(float3 q,float3 normal,float3 travel,bool ear,
+                         constant Basis &axes,device const float *fixedDistances) {
+        constexpr float steps[] = {0.026f,0.062f,0.125f,0.24f,0.46f};
+        float shadow=0,weight=0.38f;
+        for(int i=0;i<5;i++) {
+            float3 probe=q+normal*steps[i];
+            float nearest=min(fixedDistances[i],earDistance(unbend(probe,travel),axes));
+            if(ear) nearest=min(nearest,skullDistance(probe));
+            shadow+=weight*saturate(1-nearest/steps[i]);
+            weight*=0.81f;
+        }
+        return 1-0.60f*saturate(shadow);
+    }
+
     vertex Vertex catPose(uint id [[vertex_id]], device const Point *points [[buffer(0)]],
-                          constant Basis &axes [[buffer(1)]], constant Frame &frame [[buffer(2)]]) {
+                          constant Basis &axes [[buffer(1)]], constant Frame &frame [[buffer(2)]],
+                          device const float *fixedDistances [[buffer(3)]]) {
         Point item=points[id];
         float3 p=item.p.xyz;
-        float3 local=(p-axes.origin.xyz);
-        float3 q=float3(dot(local,axes.lateral.xyz),dot(local,axes.crown.xyz),dot(local,axes.forward.xyz));
+        float3 q=headVector(p-axes.origin.xyz,axes);
+        float3 earAxis=axes.lateral.xyz+axes.forward.xyz*0.36f-axes.crown.xyz*0.22f;
         int part=int(item.p.w);
         float3 n=normalize(float3(item.n.xyz));
         float lungs=smoothstep(0.30f,1.4f,p.z)*(1.0f-smoothstep(0.25f,0.84f,abs(p.x-0.035f)));
@@ -184,10 +263,22 @@ private final class NapMesh: @unchecked Sendable {
             p.y-=frame.motion.z*0.49f*weight;
             n.y-=frame.motion.z*0.27f*weight;
         } else if (part==6) {
-            float weight=smoothstep(0.373f,0.772f,q.y);
-            float tilt=frame.motion.y*weight*(q.x>0?1.0f:-0.45f);
-            p+=tilt*(axes.lateral.xyz + axes.forward.xyz*0.36f - axes.crown.xyz*0.22f);
-            n+=tilt*axes.forward.xyz;
+            float amplitude=frame.motion.y*earSide(q.x);
+            p+=amplitude*bend(q.y)*earAxis;
+            // Inverse-transpose of the bend Jacobian, including the anchored root.
+            float t=saturate((q.y-0.373f)/0.399f);
+            float3 gradient=axes.crown.xyz*(amplitude*6*t*(1-t)/0.399f);
+            n=normalize(n-gradient*(dot(n,earAxis)/(1+dot(gradient,earAxis))));
+        }
+        float ambient=item.n.w;
+        if(frame.motion.y!=0 && q.y > -0.10f) {
+            float3 receiver=part==6 ? headVector(p-axes.origin.xyz,axes) : q;
+            float3 direction=headVector(part==6 ? n : item.n.xyz,axes);
+            // Points whose entire probe ray is below the hinge cannot change.
+            if(part==6 || receiver.y+max(0.0f,direction.y)*0.46f>0.373f) {
+                float3 travel=headVector(earAxis,axes)*frame.motion.y;
+                ambient=movingExposure(receiver,direction,travel,part==6,axes,fixedDistances+5*id);
+            }
         }
         float a=frame.orbit.x, b=frame.orbit.y;
         float3 eye=float3(sin(a)*cos(b),-cos(a)*cos(b),sin(b));
@@ -203,7 +294,7 @@ private final class NapMesh: @unchecked Sendable {
         v.coat=float4(item.p.xyz,item.color.w);
         v.part=part;
         v.tumble=frame.motion.w>0.5f;
-        v.ambient=item.n.w;
+        v.ambient=ambient;
         return v;
     }
 
@@ -517,6 +608,7 @@ private final class CatViewport: MTKView, MTKViewDelegate {
         encoder.setVertexBuffer(scene.vertices, offset: 0, index: 0)
         encoder.setVertexBuffer(scene.basis, offset: 0, index: 1)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout.size(ofValue: uniforms), index: 2)
+        encoder.setVertexBuffer(scene.fixedDistances, offset: 0, index: 3)
         encoder.drawIndexedPrimitives(type: .triangle, indexCount: scene.indexCount, indexType: .uint32,
                                       indexBuffer: scene.indices, indexBufferOffset: 0)
         encoder.endEncoding()

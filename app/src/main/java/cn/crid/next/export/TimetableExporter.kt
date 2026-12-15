@@ -8,6 +8,7 @@ import android.graphics.drawable.Drawable
 import cn.crid.next.R
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -522,9 +523,8 @@ class TimetableExporter(context: Context) {
         val baseline = page.height - 56f
         drawLine(canvas, paint, Line("Crid Next", 19f, true), MARGIN, baseline, palette.primary)
         if (examMark != null) {
-            val left = MARGIN + 144f
-            drawSymbol(canvas, examMark, left, baseline, 24f, palette.secondary)
-            line(Line(document.words.examLegend(page.exams), 18f, secondary = true), left + 32f, baseline)
+            drawLine(canvas, paint, Line(document.words.examLegend(page.exams), 18f, secondary = true),
+                MARGIN + 144f, baseline, palette.secondary, examMark, markSize = 24f)
         }
         right(Line("${pageIndex + 1}  /  $totalPages", 18f, secondary = true), rightEdge, baseline)
     }
@@ -554,19 +554,29 @@ class TimetableExporter(context: Context) {
             y += line.gapBefore
             val left = x + horizontalPadding
             val mark = if (line.examSymbol) examMark else null
-            if (mark != null) drawSymbol(canvas, mark, left, y + line.size * .12f, line.size, swatch.content)
-            val inset = if (mark == null) 0f else line.size * 1.3f
             val color = if (line.secondary) androidx.core.graphics.ColorUtils.blendARGB(swatch.content, swatch.fill, .12f)
                 else swatch.content
-            y = drawLine(canvas, paint, line, left + inset, y, color)
+            y = drawLine(canvas, paint, line, left, y, color, mark)
         }
     }
 
-    private fun drawLine(canvas: Canvas, paint: Paint, line: Line, x: Float, top: Float, foreground: Int): Float {
+    private fun drawLine(canvas: Canvas, paint: Paint, line: Line, x: Float, top: Float, foreground: Int,
+        mark: Drawable? = null, markSize: Float = line.size): Float {
         paint.style = Paint.Style.FILL; paint.pathEffect = null; paint.color = foreground
         paint.textSize = line.size
         paint.typeface = if (line.bold) BOLD_TYPEFACE else REGULAR_TYPEFACE
-        canvas.drawText(line.text, x, top - paint.fontMetrics.ascent, paint)
+        val baseline = top - paint.fontMetrics.ascent
+        var origin = x
+        if (mark != null) {
+            // Use the ink in this first line, including the actual typeface and
+            // script. The legend uses a larger symbol than its label.
+            val ink = Rect()
+            paint.getTextBounds(line.text, 0, line.text.length, ink)
+            val center = if (ink.isEmpty) top + line.height / 2 else baseline + ink.exactCenterY()
+            drawSymbol(canvas, mark, x, center - markSize / 2, markSize, foreground)
+            origin += markSize * 1.3f
+        }
+        canvas.drawText(line.text, origin, baseline, paint)
         return top + line.height
     }
 

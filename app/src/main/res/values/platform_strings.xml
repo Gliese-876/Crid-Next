@@ -44,4 +44,27 @@
     <string name="preview_location">Main Hall 216</string>
     <string name="preview_monday">Mon</string>
     <string name="preview_tuesday">Tue</string>
+    <string name="widget_next">Next class</string>
+    <string name="widget_next_description">See the current or next class, even on a later day</string>
+    <string name="widget_next_strip">Next class strip</string>
+    <string name="widget_next_strip_description">Keep the next time, class and room in one row</string>
+    <string name="widget_day_list">Daily agenda</string>
+    <string name="widget_day_list_description">See today’s remaining classes and exams in order</string>
+    <string name="widget_week_glance">Week at a glance</string>
+    <string name="widget_week_glance_description">See each day’s event count and tap a date to open it</string>
+    <string name="widget_week_board">Seven-day timetable</string>
+    <string name="widget_week_board_description">Fit seven days in one view, with columns on wide screens</string>
+    <string name="widget_tomorrow">Tomorrow</string>
+    <string name="widget_week_number">Week %1$d</string>
+    <string name="widget_no_upcoming">No more events this term</string>
+    <plurals name="widget_more_count">
+        <item quantity="one">%1$d more</item>
+        <item quantity="other">%1$d more</item>
+    </plurals>
+    <string name="widget_short_count">%1$d</string>
+    <string name="preview_wednesday">Wed</string>
+    <string name="preview_thursday">Thu</string>
+    <string name="preview_friday">Fri</string>
+    <string name="preview_saturday">Sat</string>
+    <string name="preview_sunday">Sun</string>
 </resources>

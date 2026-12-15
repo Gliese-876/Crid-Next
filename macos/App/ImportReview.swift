@@ -125,9 +125,9 @@ struct ImportReview: View {
                                 .padding(.vertical, 3).textSelection(.enabled)
                             }
                         } label: {
-                            HStack {
+                            HStack(alignment: .firstLineInk) {
                                 if course.isExam { ExamSymbol() }
-                                Text(course.name).lineLimit(3)
+                                Text(course.name).lineLimit(3).firstLineInk(course.name)
                                 Spacer()
                                 Text("\(course.lessons.count)").foregroundStyle(.secondary).monospacedDigit()
                             }

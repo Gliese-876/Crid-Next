@@ -20,7 +20,7 @@ android {
         applicationId = "cn.crid.next"
         minSdk = 33
         targetSdk = 37
-        versionCode = 34
+        versionCode = 35
         versionName = "2.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

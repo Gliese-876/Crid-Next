@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/digest_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="14dp" android:background="@drawable/widget_background"
+    android:backgroundTint="@color/widget_preview_background">
+    <LinearLayout android:id="@+id/digest_heading" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:baselineAligned="false" android:orientation="horizontal">
+        <TextView android:id="@+id/digest_title" style="@style/WidgetReading.Title" android:layout_width="0dp"
+            android:layout_weight="1" android:textColor="@color/widget_preview_accent" />
+        <TextView android:id="@+id/digest_subtitle" style="@style/WidgetReading.Time" android:layout_width="wrap_content"
+            android:gravity="end" android:paddingStart="6dp" android:paddingEnd="0dp" android:maxEms="14" />
+    </LinearLayout>
+    <FrameLayout android:id="@+id/digest_content" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" />
+    <TextView android:id="@+id/digest_message" style="@style/WidgetReading" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center_vertical" android:maxLines="3" android:visibility="gone" />
+</LinearLayout>

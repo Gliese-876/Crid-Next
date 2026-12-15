@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import kotlin.math.roundToInt
 
+internal val FirstLineInkCenter = HorizontalAlignmentLine { a, b -> minOf(a, b) }
 private val InkTop = HorizontalAlignmentLine { first, second -> minOf(first, second) }
 private val InkBottom = HorizontalAlignmentLine { first, second -> maxOf(first, second) }
 
@@ -125,7 +126,8 @@ internal fun VisualCenterText(
         Text(text, modifier.layout { measurable, constraints ->
             val label = measurable.measure(constraints)
             val baseline = label[FirstBaseline]
-            val lines = mapOf<AlignmentLine, Int>(InkTop to baseline + bounds.top, InkBottom to baseline + bounds.bottom)
+            val lines = mapOf<AlignmentLine, Int>(InkTop to baseline + bounds.top, InkBottom to baseline + bounds.bottom,
+                FirstLineInkCenter to baseline + bounds.exactCenterY().roundToInt())
             layout(label.width, label.height, lines) { label.place(shift, 0) }
         }, style = effectiveStyle, softWrap = softWrap, maxLines = 1, minLines = minLines)
         return
@@ -139,6 +141,7 @@ internal fun VisualCenterText(
     Text(text, modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val lines: Map<AlignmentLine, Int> = if (ink.hasInk) mapOf(
+            FirstLineInkCenter to (placeable[FirstBaseline] + ink.firstCenterOffset).roundToInt(),
             InkTop to (placeable[FirstBaseline] + ink.topOffset).roundToInt(),
             InkBottom to (placeable[LastBaseline] + ink.bottomOffset).roundToInt(),
         ) else emptyMap()
@@ -150,6 +153,8 @@ internal fun VisualCenterText(
 private class TextInkBounds(private val text: String, private val paint: Paint) {
     private val bounds = Rect().also { paint.getTextBounds(text, 0, text.length, it) }
     var hasInk by mutableStateOf(text.isNotBlank())
+        private set
+    var firstCenterOffset by mutableFloatStateOf(bounds.exactCenterY())
         private set
     var topOffset by mutableFloatStateOf(bounds.top.toFloat())
         private set
@@ -167,7 +172,9 @@ private class TextInkBounds(private val text: String, private val paint: Paint) 
         var last = layout.lineCount - 1
         while (last > first && !hasVisibleInk(last)) last--
         measureLine(layout, first)
-        topOffset = layout.getLineBaseline(first) + bounds.top - layout.firstBaseline
+        val baselineOffset = layout.getLineBaseline(first) - layout.firstBaseline
+        firstCenterOffset = baselineOffset + bounds.exactCenterY()
+        topOffset = baselineOffset + bounds.top
         if (last != first) measureLine(layout, last)
         bottomOffset = layout.getLineBaseline(last) + bounds.bottom - layout.lastBaseline
     }

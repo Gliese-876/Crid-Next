@@ -222,7 +222,55 @@ final class WindowJourney {
         print("PASS  Exam page, missing table, seat and cancellation")
     }
 
+    /// Read the same grayscale stencil as the live grid. Measure only the first
+    /// line of text, without consulting the alignment helper under test.
+    private func verifyExamInk() throws {
+        for scale: CGFloat in [1, 2] {
+            for (name, width, height) in [("代数学基础 III", 196, 96), ("马克思主义基本原理", 95, 96),
+                                          ("Python 程序设计", 95, 96), ("Physics", 156, 96),
+                                          ("大学物理实验", 61, 96), ("代数学基础 III", 140, 29)] {
+                let rect = CGRect(x: 0, y: 0, width: width, height: height)
+                let lesson = ScheduledLesson(courseName: name, courseIndex: 0, lessonIndex: 0, color: 0,
+                    lesson: Lesson(), date: Self.monday, start: Self.now, end: Self.now.addingTimeInterval(6000),
+                    startMinute: 480, endMinute: 580, isExam: true)
+                let tile = BoardTile(lesson: lesson, frame: rect, isInClass: false, highContrast: false,
+                                     progress: 0, choices: [], summary: nil)
+                guard let buffer = CGContext(data: nil, width: width * Int(scale), height: height * Int(scale),
+                    bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(),
+                    bitmapInfo: CGImageAlphaInfo.none.rawValue) else { throw Failure(reason: "Missing stencil") }
+                buffer.setFillColor(gray: 1, alpha: 1)
+                buffer.fill(CGRect(x: 0, y: 0, width: buffer.width, height: buffer.height))
+                buffer.translateBy(x: 0, y: CGFloat(buffer.height))
+                buffer.scaleBy(x: scale, y: -scale)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: buffer, flipped: true)
+                CourseTileInk.draw(tile, in: rect)
+                NSGraphicsContext.restoreGraphicsState()
+                let inset = width < 82 ? 5 : 8
+                let top = height < 34 ? 3 : 6
+                let lineHeight = width < 82 || height < 32 ? 13 : 16
+                func middle(_ x: Range<Int>) throws -> CGFloat {
+                    guard let bytes = buffer.data?.assumingMemoryBound(to: UInt8.self) else {
+                        throw Failure(reason: "Missing stencil data")
+                    }
+                    let rows = (top * Int(scale)..<(top + lineHeight) * Int(scale)).filter { y in
+                        x.contains { bytes[y * buffer.bytesPerRow + $0] < 200 }
+                    }
+                    guard let first = rows.first, let last = rows.last else {
+                        throw Failure(reason: "Missing exam symbol or title for \(name)")
+                    }
+                    return CGFloat(first + last + 1) / 2
+                }
+                let split = (inset + 16) * Int(scale)
+                let error = try middle(0..<split) - middle(split..<buffer.width)
+                guard abs(error) <= 1 else { throw Failure(reason: "First-line drift \(error) px for \(name) at \(scale)x") }
+            }
+        }
+        print("PASS  First-line exam symbols at both display scales")
+    }
+
     private func exercise(_ library: TimetableLibrary) async throws {
+        try verifyExamInk()
         let date = ScheduleDate.format(Self.monday, calendar: Self.calendar)
         let course = Course(name: "Physics", lessons: [Lesson(weekday: 1, startPeriod: 1, endPeriod: 2,
                                                             date: date, location: "Room A", teacher: "Private teacher")])

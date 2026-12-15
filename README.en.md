@@ -6,7 +6,7 @@ Crid Next stores timetables locally on Android and macOS. It imports class and e
 
 ## Version 2.3.0 downloads and requirements
 
-Version 2.3.0 (build 34) keeps Today focused on the current day. After the last class or exam ends, select Today’s Schedule to review the day’s events.
+Version 2.3.0 (build 35) adds five Android home screen widgets, including a single row for the next class and a seven-column timetable for wide screens. On Mac, the sidebar menu and reminder controls are easier to read.
 
 [![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
 
@@ -46,7 +46,7 @@ App bundles are intended for store distribution. For direct installation, use an
 
 ### Android 13 or later
 
-The [ARM64 APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) is suitable for most phones and tablets. If the device architecture is unknown, use the [universal APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk). The update installs over the official 2.2.0 release. See the [package guide](docs/releases/v2.3.0.md) for other architectures.
+The [ARM64 APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) is suitable for most phones and tablets. If the device architecture is unknown, use the [universal APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk). You can install the update over version 2.2.0 or an earlier build of 2.3.0. See the [package guide](docs/releases/v2.3.0.md) for other architectures.
 
 Android 12 devices can use [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) or its [Gitee mirror](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0). This version predates exam imports.
 
@@ -75,7 +75,7 @@ A paper-and-pencil icon identifies an exam, while a progress indicator marks a c
 1. In **Plans → New term**, set the dates, teaching weeks and class periods. The [sample timetable](examples/timetable.json) requires at least 16 weeks and four defined periods. The [user guide](docs/使用指南.md) includes an 18-week example.
 2. Choose **Import** and open a local file, or download the timetable through the [Beijing](https://ss.bnu.edu.cn/) or [Zhuhai](https://jwxt.bnuzh.edu.cn/caslogin) portal. For another school, use the [JSON conversion guide](docs/课表格式.md#english).
 3. Choose **New plan** and review the preview before saving. If a course only lists teaching weeks, check **More → Manage courses** for meetings without an assigned time.
-4. Add a [home screen widget](docs/小组件设计.md) for today or the week. For advance alerts, enable class reminders in Settings and check [notification and background permissions](docs/提醒送达设计.md).
+4. Add a [home screen widget](docs/小组件设计.md) for your next class, today’s schedule or the week. For advance alerts, enable class reminders in Settings and check [notification and background permissions](docs/提醒送达设计.md).
 
 ## Exams, holidays and backups
 

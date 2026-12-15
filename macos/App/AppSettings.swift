@@ -74,13 +74,9 @@ private struct ReminderPreferences: View {
                 }))
                 .disabled(reminders.requesting)
                 if reminders.enabled {
-                    Stepper(value: Binding(get: { reminders.minutes }, set: reminders.setMinutes), in: 0...1440) {
-                        LabeledContent("Minutes before class") {
-                            TextField("Minutes", value: Binding(get: { reminders.minutes }, set: reminders.setMinutes),
-                                      format: .number.grouping(.never))
-                            .labelsHidden().monospacedDigit().frame(width: 60).multilineTextAlignment(.trailing)
-                        }
-                    }
+                    QuantityStepper(title: "Reminder lead time",
+                                    value: Binding(get: { reminders.minutes }, set: reminders.setMinutes),
+                                    range: 0...1440, unit: "min")
                     if let next = reminders.nextDelivery {
                         LabeledContent("Next Reminder") {
                             Text(next, format: .dateTime.month().day().hour().minute())

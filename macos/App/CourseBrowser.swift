@@ -72,13 +72,14 @@ struct CourseBrowser: View {
             library.inspected = index
         }), sortOrder: $sort) {
             TableColumn("Course Name", value: \.name) { item in
-                HStack(spacing: 8) {
+                HStack(alignment: .firstLineInk, spacing: 8) {
                     if item.course.isExam { ExamSymbol() }
                     else {
                         Circle().fill(CourseColor.tint(item.course.color, position: item.id))
                             .frame(width: 9, height: 9)
                     }
                     Text(item.name).fontWeight(.medium).lineLimit(1)
+                        .firstLineInk(item.name, weight: .medium)
                     if active.contains(item.id) { InProgressLabel(exam: item.course.isExam) }
                 }
                 .padding(.vertical, 5)
@@ -171,12 +172,13 @@ struct CourseInspector: View {
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
-                HStack(spacing: 8) {
+                HStack(alignment: .firstLineInk, spacing: 8) {
                     if course.isExam { ExamSymbol() }
                     else {
                         Circle().fill(CourseColor.tint(course.color, position: index)).frame(width: 10, height: 10)
                     }
                     Text("Course Details").font(.headline)
+                        .firstLineInk(String(crid: "Course Details"), weight: .semibold)
                 }
                 .padding(.leading, 11)
             }

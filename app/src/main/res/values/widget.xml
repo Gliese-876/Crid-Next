@@ -11,4 +11,39 @@
     <string name="preview_early_class" translatable="false">08:00–09:40</string>
     <string name="preview_next_class" translatable="false">10:00–11:40</string>
     <string name="preview_afternoon_class" translatable="false">14:00–15:40</string>
+    <style name="WidgetReading">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/widget_preview_ink</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+    <style name="WidgetReading.Title">
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">16sp</item>
+    </style>
+    <style name="WidgetReading.Time">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+    <string name="widget_sample_start" translatable="false">10:00</string>
+    <string name="widget_sample_morning" translatable="false">08:00</string>
+    <string name="widget_sample_evening" translatable="false">14:00</string>
+    <string name="sample_day_0" translatable="false">7</string>
+    <string name="sample_day_1" translatable="false">8</string>
+    <string name="sample_day_2" translatable="false">9</string>
+    <string name="sample_day_3" translatable="false">10</string>
+    <string name="sample_day_4" translatable="false">11</string>
+    <string name="sample_day_5" translatable="false">12</string>
+    <string name="sample_day_6" translatable="false">13</string>
+    <string name="sample_count_one" translatable="false">1</string>
+    <string name="sample_count_two" translatable="false">2</string>
+    <string name="sample_count_three" translatable="false">3</string>
+    <string name="sample_count_none" translatable="false">—</string>
+    <string name="sample_room_a" translatable="false">A 204</string>
+    <string name="sample_room_b" translatable="false">B 302</string>
 </resources>

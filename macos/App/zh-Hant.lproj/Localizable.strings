@@ -321,11 +321,14 @@
 "MIT License…" = "MIT 授權條款…";
 "Merge" = "合併到已有課表";
 "Minutes" = "分鐘";
-"Minutes before class" = "提前分鐘數";
+"Reminder lead time" = "提前提醒";
+"min" = "分鐘";
+"week" = "週";
+"weeks" = "週";
 "Month" = "月";
 "Monthly Timetable" = "月課表";
 "Morning" = "上午";
-"New" = "新建";
+"New or Import" = "新增或匯入";
 "New Semester" = "新建學期";
 "New Semester…" = "新建學期…";
 "Next Day" = "後一天";

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:background="@drawable/widget_background" android:backgroundTint="@color/widget_preview_background"
+    android:padding="14dp">
+    <TextView style="@style/WidgetReading.Title" android:text="@string/preview_week_sample"
+        android:textColor="@color/widget_preview_accent" android:paddingBottom="6dp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
+        android:orientation="horizontal" android:baselineAligned="false">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_monday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_0" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_two" android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical"
+            android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_primary">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_tuesday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_1" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_three" android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_wednesday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_2" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_one" android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_thursday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_3" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_none" android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_friday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_4" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_two" android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_saturday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_5" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_one" android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:gravity="center" android:orientation="vertical">
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/preview_sunday" android:textSize="11sp" />
+            <TextView style="@style/WidgetReading.Title" android:gravity="center" android:text="@string/sample_day_6" />
+            <TextView style="@style/WidgetReading.Time" android:gravity="center" android:text="@string/sample_count_none" android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

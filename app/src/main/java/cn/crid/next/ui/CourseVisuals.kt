@@ -9,6 +9,7 @@ import java.time.LocalTime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import cn.crid.next.core.Course
@@ -114,12 +118,35 @@ internal val Occurrence.mark: EventMark?
     }
 
 @Composable
-internal fun EventSymbol(mark: EventMark, text: UiText, tint: Color = LocalContentColor.current, compact: Boolean = false) {
+internal fun EventSymbol(mark: EventMark, text: UiText, modifier: Modifier = Modifier,
+                         tint: Color = LocalContentColor.current, compact: Boolean = false) {
     val exam = mark == EventMark.EXAM
     val label = if (exam) text.examLabel() else text.t("补课", "Make-up", "補課")
     AppGlyph(if (exam) "exam" else "makeup", tint,
-        Modifier.size(if (compact) 14.dp else 18.dp).testTag(if (exam) "exam_symbol" else "makeup_symbol")
+        modifier.size(if (compact) 14.dp else 18.dp).testTag(if (exam) "exam_symbol" else "makeup_symbol")
             .semantics { contentDescription = label })
+}
+
+/** The symbol belongs to the first visible line, even when a title wraps.
+ * Whole-title ink bounds remain available to adjacent native buttons. */
+@Composable
+internal fun RowScope.EventTitle(
+    name: String, mark: EventMark?, text: UiText, style: TextStyle,
+    modifier: Modifier = Modifier, color: Color = LocalContentColor.current, symbolColor: Color = color,
+    fontWeight: FontWeight? = null, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip,
+    trailing: Boolean = false,
+) {
+    if (mark == null) {
+        // Ordinary timetable rows need no extra font lookup or glyph measurement.
+        Text(name, modifier, color = color, style = style, fontWeight = fontWeight,
+            maxLines = maxLines, overflow = overflow)
+        return
+    }
+    val icon = Modifier.alignBy { (it.measuredHeight + 1) / 2 }
+    if (!trailing) EventSymbol(mark, text, modifier = icon, tint = symbolColor)
+    VisualCenterText(name, modifier.alignBy(FirstLineInkCenter), color = color, style = style,
+        fontWeight = fontWeight, maxLines = maxLines, overflow = overflow)
+    if (trailing) EventSymbol(mark, text, modifier = icon, tint = symbolColor)
 }
 
 internal data class CourseTilePalette(

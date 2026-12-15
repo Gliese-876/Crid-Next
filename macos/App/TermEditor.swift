@@ -23,12 +23,8 @@ struct TermCalendarFields: View {
             TextField("Semester Name", text: $semester.name)
             DatePicker("First Teaching Day", selection: date(.start), displayedComponents: .date)
             DatePicker("Last Teaching Day", selection: date(.end), displayedComponents: .date)
-            Stepper(value: weeks, in: 1...366) {
-                LabeledContent("Teaching Week Count") {
-                    TextField("Weeks", value: weeks, format: .number.grouping(.never))
-                        .labelsHidden().multilineTextAlignment(.trailing).monospacedDigit().frame(width: 55)
-                }
-            }
+            QuantityStepper(title: "Teaching Week Count", value: weeks, range: 1...366,
+                            unit: weeks.wrappedValue == 1 ? "week" : "weeks")
             Picker("Week Starts On", selection: $semester.schedule.weekStartsSunday) {
                 Text("Monday").tag(false)
                 Text("Sunday").tag(true)

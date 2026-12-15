@@ -19,7 +19,7 @@ let package = Package(
                 "Widgets/AgendaWidgetViews.swift", "Widgets/CridNextWidgets.swift",
                 "Widgets/WeekWidgetView.swift", "Widgets/Resources", "Widgets/CridNextWidget.icns"
             ] + buildDirectories,
-            sources: ["Shared", "Import", "Paging", "Tests", "Widgets/ScheduleWidgetTimeline.swift"]
+            sources: ["Shared", "Import", "Paging", "Tests", "Widgets/ScheduleWidgetTimeline.swift", "Widgets/WeekGrid.swift"]
         )
     ]
 )

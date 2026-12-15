@@ -188,6 +188,8 @@ struct WidgetExamDots: View {
 }
 
 struct WidgetCourseCard<Details: View>: View {
+    enum Badge { case regular, compact, inline }
+
     @Environment(\.widgetRenderingMode) private var mode
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityShowBorders) private var showBorders
@@ -196,20 +198,20 @@ struct WidgetCourseCard<Details: View>: View {
     var isInClass = false
     var inset: CGFloat = 5
     var verticalInset: CGFloat = 2
-    var compactBadge = false
+    var badge: Badge = .regular
     @ViewBuilder let details: () -> Details
 
     var body: some View {
         let tint = mode == .fullColor ? lesson.swatch : Color.primary
         let shape = RoundedRectangle(cornerRadius: inset + 2, style: .continuous)
         let needsBorder = showBorders || contrast == .increased
-        HStack(spacing: 3) {
+        HStack(spacing: badge == .regular ? 3 : 2) {
             if lesson.isExam || lesson.isMakeup {
-                WidgetEventBadge(exam: lesson.isExam, compact: compactBadge)
+                if badge != .inline { WidgetEventBadge(exam: lesson.isExam, compact: badge == .compact) }
             } else if mode == .fullColor || isInClass {
                 Capsule()
                     .fill(tint)
-                    .frame(width: isInClass ? 4 : 2)
+                    .frame(width: isInClass && badge == .regular ? 4 : 2)
                     .widgetAccentable()
                     .accessibilityHidden(true)
             }

@@ -12,8 +12,8 @@ extension WeekLayout {
     }
 }
 
-// macOS 27.2 can pass the default AppEnum to the provider even when the saved
-// value is "columns". Preserve the same identifiers and localize only the menu.
+// macOS 27.2 can resolve a saved AppEnum to its default when delivering a
+// timeline. Keep the original identifiers and localize only the menu labels.
 struct WeekLayoutOptions: DynamicOptionsProvider {
     func results() async throws -> IntentItemCollection<String> {
         let items = WeekLayout.allCases.map { IntentItem($0.rawValue, title: $0.title) }
@@ -21,13 +21,25 @@ struct WeekLayoutOptions: DynamicOptionsProvider {
     }
 }
 
-enum WidgetAppearance: String, AppEnum {
+enum WidgetAppearance: String, CaseIterable {
     case automatic, app, light, dark
 
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Appearance"
-    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .automatic: "Follow System", .app: "Follow App", .light: "Light", .dark: "Dark"
-    ]
+    var title: LocalizedStringResource {
+        let bundle = LocalizedStringResource.BundleDescription.atURL(Bundle.main.bundleURL)
+        switch self {
+        case .automatic: return LocalizedStringResource("Follow System", bundle: bundle)
+        case .app: return LocalizedStringResource("Follow App", bundle: bundle)
+        case .light: return LocalizedStringResource("Light", bundle: bundle)
+        case .dark: return LocalizedStringResource("Dark", bundle: bundle)
+        }
+    }
+}
+
+struct WidgetAppearanceOptions: DynamicOptionsProvider {
+    func results() async throws -> IntentItemCollection<String> {
+        let items = WidgetAppearance.allCases.map { IntentItem($0.rawValue, title: $0.title) }
+        return IntentItemCollection(sections: [IntentItemSection(items: items)])
+    }
 }
 
 // All three widgets shipped with this intent in 2.3.0. Changing its identity
@@ -35,8 +47,8 @@ enum WidgetAppearance: String, AppEnum {
 @available(macOS 26, *)
 struct ScheduleConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Timetable Appearance"
-    @Parameter(title: "Appearance", default: .automatic)
-    var appearance: WidgetAppearance
+    @Parameter(title: "Appearance", default: "automatic", optionsProvider: WidgetAppearanceOptions())
+    var appearance: String
 
     // Existing widgets have no layout field. A missing value must be valid.
     @Parameter(title: "Week Layout", default: "automatic", optionsProvider: WeekLayoutOptions())
@@ -61,7 +73,7 @@ struct ScheduleConfiguration: WidgetConfigurationIntent {
 
     func effective(_ source: WidgetInterface) -> WidgetInterface {
         var result = source
-        switch appearance {
+        switch WidgetAppearance(rawValue: appearance) ?? .automatic {
         case .automatic: result.appearance = .system
         case .app: break
         case .light: result.appearance = .light

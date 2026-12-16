@@ -338,6 +338,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = cn.crid.next.macos.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				WRAPPER_NAME = "$(TARGET_NAME)-$(CURRENT_PROJECT_VERSION).appex";
 			};
 			name = Debug;
 		};
@@ -352,6 +353,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = cn.crid.next.macos.widgets;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
+				WRAPPER_NAME = "$(TARGET_NAME)-$(CURRENT_PROJECT_VERSION).appex";
 			};
 			name = Release;
 		};

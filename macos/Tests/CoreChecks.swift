@@ -953,15 +953,20 @@ struct CoreChecks {
         let preferences = ScheduleConfiguration()
         try expect(preferences.weekLayout(for: .week) == .automatic, "A new week widget uses the automatic layout")
         preferences.layout = nil
-        let source = WidgetInterface(appearance: .dark, language: .simplified)
-        let appearances: [(WidgetAppearance, AppAppearance)] = [
-            (.automatic, .system), (.app, .dark), (.light, .light), (.dark, .dark)
-        ]
-        for (saved, expected) in appearances {
-            preferences.appearance = saved
-            try expect(preferences.weekLayout(for: .week) == .automatic &&
-                       preferences.effective(source) == WidgetInterface(appearance: expected, language: .simplified),
-                       "A 2.3.0 widget with no layout keeps its appearance and language")
+        try expect(preferences.appearance == "automatic" &&
+                   WidgetAppearance.allCases.map(\.rawValue) == ["automatic", "app", "light", "dark"],
+                   "The editor retains the stored appearance identifiers and default")
+        for app in [AppAppearance.system, .light, .dark] {
+            let source = WidgetInterface(appearance: app, language: .simplified)
+            let appearances: [(String, AppAppearance)] = [
+                ("automatic", .system), ("app", app), ("light", .light), ("dark", .dark), ("unknown", .system)
+            ]
+            for (saved, expected) in appearances {
+                preferences.appearance = saved
+                try expect(preferences.weekLayout(for: .week) == .automatic &&
+                           preferences.effective(source) == WidgetInterface(appearance: expected, language: .simplified),
+                           "A 2.3.0 widget with no layout keeps its appearance and language")
+            }
         }
         let second = ScheduleConfiguration()
         second.layout = "rows"

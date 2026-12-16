@@ -26,6 +26,8 @@ setting() {
 }
 
 minimum_os="$(setting MACOSX_DEPLOYMENT_TARGET)"
+build_number="$(setting CURRENT_PROJECT_VERSION)"
+[[ "$build_number" =~ ^[0-9]+$ ]] || { echo "Invalid macOS build number" >&2; exit 1; }
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 host_arch="$(uname -m)"
 architectures=("$host_arch")
@@ -74,7 +76,7 @@ compile_target() {
             model_options=(-import-objc-header "$project_dir/App/NapModel/NapGeometry.h" "$staging/NapGeometry-$arch.o" -lc++)
         fi
         if [[ "$executable" == CridNextWidgets ]]; then
-            printf '%s\n' '["AppIntent","AppEnum","WidgetConfigurationIntent","AppEntity","AppIntentsPackage"]' > "$staging/protocols.json"
+            printf '%s\n' '["AppIntent","AppEnum","WidgetConfigurationIntent","AppEntity","AppIntentsPackage","DynamicOptionsProvider"]' > "$staging/protocols.json"
             printf '%s\n' "${sources[@]}" > "$staging/widget-sources"
             printf '%s\n' "$staging/$arch.swiftconstvalues" > "$staging/values-$arch"
             metadata_options=(-emit-const-values -emit-const-values-path "$staging/$arch.swiftconstvalues"
@@ -102,7 +104,7 @@ compile_widget_configuration() {
         --bundle-identifier cn.crid.next.macos.widgets --binary-file "$contents/MacOS/CridNextWidgets" \
         --source-file-list "$staging/widget-sources" "${inputs[@]}" --compile-time-extraction \
         --deployment-aware-processing --no-app-shortcuts-localization
-    test -d "$contents/Resources/Metadata.appintents"
+    test -s "$contents/Resources/Metadata.appintents/extract.actionsdata"
 }
 
 copy_localizations() {
@@ -119,7 +121,7 @@ write_standalone_info() {
     plutil -replace CFBundleIdentifier -string "$bundle_id" "$info"
     plutil -replace CFBundleExecutable -string "$executable_name" "$info"
     plutil -replace CFBundleShortVersionString -string "$(setting MARKETING_VERSION)" "$info"
-    plutil -replace CFBundleVersion -string "$(setting CURRENT_PROJECT_VERSION)" "$info"
+    plutil -replace CFBundleVersion -string "$build_number" "$info"
     plutil -replace LSMinimumSystemVersion -string "$minimum_os" "$info"
     plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$info"
     plutil -remove CridNextAppGroup "$info"
@@ -149,7 +151,9 @@ place_executable() {
 assemble_bundle() {
     local arch="$1" destination="$2" bundle_name="Crid Next.app"
     local app="$staging/$arch/$bundle_name/Contents"
-    local widgets="$app/PlugIns/CridNextWidgets.appex/Contents"
+    # A new bundle path lets macOS retire the previous extension on upgrade.
+    # Keep the bundle identifier, executable, Swift module and widget kinds stable.
+    local widgets="$app/PlugIns/CridNextWidgets-$build_number.appex/Contents"
     mkdir -p "$app/MacOS" "$app/Resources" "$widgets/MacOS" "$widgets/Resources" "$destination"
     place_executable "$arch" "$app/MacOS/CridNext"
     place_executable "$arch" "$widgets/MacOS/CridNextWidgets"

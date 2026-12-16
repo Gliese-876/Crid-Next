@@ -12,7 +12,6 @@ import tempfile
 MAC = Path(__file__).resolve().parents[1]
 ARCHITECTURES = {"arm64": {"arm64"}, "x86_64": {"x86_64"}, "universal": {"arm64", "x86_64"}}
 SNAPSHOT = "/Library/Application Support/Crid Next Widget/"
-EXTENSION = "Contents/PlugIns/CridNextWidgets.appex"
 
 
 def check(condition, message):
@@ -22,9 +21,14 @@ def check(condition, message):
 
 def verify_app(app, flavor, version, build):
     subprocess.run(["codesign", "--verify", "--all-architectures", "--deep", "--strict", app], check=True)
+    plugins = app / "Contents/PlugIns"
+    widget = plugins / f"CridNextWidgets-{build}.appex"
+    check(list(plugins.glob("*.appex")) == [widget], "Expected one widget extension for this build")
+    metadata = widget / "Contents/Resources/Metadata.appintents/extract.actionsdata"
+    check(metadata.is_file() and metadata.stat().st_size > 0, "Missing widget configuration metadata")
     for bundle, identifier, permission, path in (
         (app, "cn.crid.next.macos", "read-write", SNAPSHOT),
-        (app / EXTENSION, "cn.crid.next.macos.widgets", "read-only", SNAPSHOT + "active.json"),
+        (widget, "cn.crid.next.macos.widgets", "read-only", SNAPSHOT + "active.json"),
     ):
         contents = bundle / "Contents"
         info = plistlib.loads((contents / "Info.plist").read_bytes())

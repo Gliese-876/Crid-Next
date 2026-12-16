@@ -11,6 +11,10 @@ struct WeekGrid {
         var id: WidgetClass.ID { lesson.id }
     }
 
+    static let compactColumnWidth: CGFloat = 40
+    static let wideColumnWidth: CGFloat = 64
+    static let twoLineHeight: CGFloat = 42
+
     // All seven days use this same width, including empty weekends.
     let columnWidth: CGFloat
     let columnSpacing: CGFloat
@@ -28,7 +32,10 @@ struct WeekGrid {
         available = max(0, size.height - headerHeight - rowSpacing)
         let height = available + rowSpacing
         capacity = max(1, Int(height / (22 + rowSpacing)))
-        starts = Self.sharedStarts(days, limit: Int(height / (28 + rowSpacing)))
+        // On the smallest widgets even the time barely fits across a
+        // column. Reclaim empty vertical slots before reducing title lines.
+        let slotHeight: CGFloat = columnWidth < Self.compactColumnWidth ? Self.twoLineHeight : 28
+        starts = Self.sharedStarts(days, limit: Int(height / (slotHeight + rowSpacing)))
         let busiest = days.lazy.map(\.classCount).max() ?? 0
         let rows = max(1, starts?.count ?? min(busiest, capacity))
         rowHeight = max(0, min(64, height / CGFloat(rows) - rowSpacing))
@@ -82,14 +89,25 @@ struct WeekGrid {
         guard count >= 3 else { return name }
         let first = name.prefix(count)
         let rest = name.dropFirst(count)
-        guard let next = rest.first,
-              first.allSatisfy({ $0.unicodeScalars.first?.properties.isIdeographic == true })
-        else { return name }
-        if next.isNumber && rest.dropFirst().isEmpty {
-            return String(first.dropLast(2)) + "\n" + String(name.suffix(3))
+        guard let next = rest.first else { return name }
+        func isIdeograph(_ c: Character) -> Bool {
+            c.unicodeScalars.first?.properties.isIdeographic == true
         }
-        if "，：、".contains(next), !rest.dropFirst().isEmpty {
-            return String(first) + "\n" + String(rest.dropFirst())
+        // Balance four ideographs as two pairs, including after a Latin prefix.
+        if count == 3, name.suffix(4).allSatisfy(isIdeograph), name.dropLast(4).last?.isASCII ?? true {
+            return String(name.dropLast(2)) + "\n" + String(name.suffix(2))
+        }
+        guard first.allSatisfy(isIdeograph) else { return name }
+        let tail = rest.dropFirst()
+        if next.isNumber && tail.isEmpty {
+            let split = max(2, count - 2)
+            return String(name.prefix(split)) + "\n" + String(name.dropFirst(split))
+        }
+        if count == 3, isIdeograph(next), tail.first?.isNumber == true, tail.dropFirst().isEmpty {
+            return String(name.prefix(2)) + "\n" + String(name.dropFirst(2))
+        }
+        if "，：、".contains(next), !tail.isEmpty {
+            return String(first) + "\n" + String(tail)
         }
         return name
     }

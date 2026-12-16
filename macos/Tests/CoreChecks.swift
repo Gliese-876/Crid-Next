@@ -961,6 +961,12 @@ struct CoreChecks {
             }
             try expect(ScheduleConfiguration().weekLayout == .automatic, "Agenda widgets do not inherit week choices")
         }
+        try expect(WeekGrid.title("数据结构", charactersPerLine: 3) == "数据\n结构",
+                   "Balance four ideographs when only three fit per line")
+        try expect(WeekGrid.title("Web应用开发", charactersPerLine: 3) == "Web应用\n开发",
+                   "Keep the last two characters of a mixed title together")
+        try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 3) == "基础\n物理Ⅱ",
+                   "A compact column keeps the level with the course name")
         try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 4) == "基础\n物理Ⅱ",
                    "A level marker should not be left on a line of its own")
         try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 6) == "基础物理Ⅱ", "Short names remain intact")
@@ -1016,6 +1022,10 @@ struct CoreChecks {
         try expect(emptyWeekend.columnWidth == weekendClasses.columnWidth &&
                    abs(7 * emptyWeekend.columnWidth + 6 * emptyWeekend.columnSpacing - square.width) < 0.001,
                    "Weekends keep the same share of the grid even without classes")
+
+        let compact = WeekGrid(size: CGSize(width: 266, height: 226), days: weekdays)
+        try expect(compact.rowHeight >= 42 && compact.tiles(for: weekdays[4], at: monday).count == 4,
+                   "Use empty time slots for wrapping before hiding classes on a small square widget")
 
         let overlap = day(0, [480, 480, 900], longAt: 0)
         let conflict = WeekGrid(size: CGSize(width: 308, height: 264), days: [overlap] + days.dropFirst())

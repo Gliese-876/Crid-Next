@@ -9,6 +9,11 @@ struct WeekWidgetView: View {
     let now: Date
     let layout: WeekLayout
 
+    // Both layouts use the same type. Narrow columns wrap first.
+    private static let courseSize: CGFloat = 11
+    private static let courseFont = Font.system(size: courseSize, weight: .semibold)
+    private static let timeFont = Font.system(size: 10).monospacedDigit()
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading
@@ -155,12 +160,12 @@ struct WeekWidgetView: View {
                     WidgetEventSymbol(lesson: lesson)
                     if active { Circle().frame(width: 4, height: 4) }
                     Text(verbatim: lesson.name)
-                        .font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                        .font(Self.courseFont).lineLimit(1)
                         .minimumScaleFactor(0.85)
-                        .firstLineInk(lesson.name, size: 11, weight: .semibold)
+                        .firstLineInk(lesson.name, size: Self.courseSize, weight: .semibold)
                 }
                 Text(verbatim: lesson.timeRange)
-                    .font(.system(size: 10).monospacedDigit()).opacity(0.84).lineLimit(1).minimumScaleFactor(0.8)
+                    .font(Self.timeFont).opacity(0.84).lineLimit(1).minimumScaleFactor(0.8)
             }
         }
     }
@@ -168,56 +173,50 @@ struct WeekWidgetView: View {
     private func columnCell(_ tile: WeekGrid.Tile, width: CGFloat) -> some View {
         let lesson = tile.lesson
         let active = lesson.isInClass(at: now)
-        let wide = width >= 64
-        let inset: CGFloat = wide ? 5 : 2
-        // Fit four ideographs when possible. Every title in the grid uses
-        // the same half-point step regardless of its length or duration.
-        let contentWidth = width - 2 * inset
-        let fourCharacters = (contentWidth / 4 * 2).rounded(.down) / 2
-        let size: CGFloat = wide ? 11 : min(10, max(9, fourCharacters))
-        let timeSize: CGFloat = wide ? 10 : 9
-        let showTime = tile.height >= 26
-        let showRoom = wide && tile.height >= 54 && !lesson.location.isEmpty
+        let wide = width >= WeekGrid.wideColumnWidth
+        let inset: CGFloat = wide ? 5 : (width < 42 ? 1.25 : 2)
+        let showTime = tile.height >= 28
+        let showRoom = wide && tile.height >= 58 && !lesson.location.isEmpty
         let showEnd = !wide && lesson.isLongBlock && tile.height >= 58
+        // Keep the time readable even when an exam symbol is present.
+        let symbolInTitle = !showTime || !wide
         let lines: Int
-        if !wide && tile.height >= 54 && !showEnd { lines = 3 }
-        else { lines = tile.height >= 36 || !showTime ? 2 : 1 }
+        if !wide && tile.height >= (showEnd ? 67 : 56) { lines = 3 }
+        else { lines = tile.height >= WeekGrid.twoLineHeight || !showTime ? 2 : 1 }
         let title = wide || lines == 1
             ? lesson.name
-            : WeekGrid.title(lesson.name, charactersPerLine: Int(contentWidth / size))
+            : WeekGrid.title(lesson.name, charactersPerLine: Int((width - 2 * inset) / Self.courseSize))
         return WidgetEvent(lesson: lesson, now: now, inset: inset) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 1) {
-                    if !showTime {
-                        WidgetEventSymbol(lesson: lesson)
-                        if active { Circle().frame(width: 3, height: 3) }
-                    }
+                    if symbolInTitle { WidgetEventSymbol(lesson: lesson) }
+                    if active && !showTime { Circle().frame(width: 3, height: 3) }
                     Text(verbatim: title)
                         .lineLimit(lines)
                         .truncationMode(.tail)
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.system(size: size, weight: .semibold))
+                .font(Self.courseFont)
                 if showTime {
                     Spacer(minLength: 0)
-                    HStack(spacing: 2) {
-                        WidgetEventSymbol(lesson: lesson)
+                    HStack(spacing: 1) {
+                        if !symbolInTitle { WidgetEventSymbol(lesson: lesson) }
                         if active { Circle().frame(width: 3, height: 3) }
                         Text(verbatim: wide ? lesson.timeRange : ScheduleTime.format(lesson.startMinute))
-                            .monospacedDigit().lineLimit(1)
+                            .lineLimit(1)
                     }
-                    .font(.system(size: timeSize)).opacity(0.84).layoutPriority(1)
+                    .font(Self.timeFont).opacity(0.84).layoutPriority(1)
                     if showEnd {
-                        Text(verbatim: "–\(ScheduleTime.format(lesson.endMinute))")
-                            .font(.system(size: timeSize).monospacedDigit()).opacity(0.84).lineLimit(1)
+                        Text(verbatim: (width < WeekGrid.compactColumnWidth ? "" : "–") + ScheduleTime.format(lesson.endMinute))
+                            .font(Self.timeFont).opacity(0.84).lineLimit(1)
                     }
                 }
                 if showRoom {
                     Text(verbatim: lesson.location).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
-            .padding(.vertical, tile.height >= (wide ? 50 : 42) ? 3.5 : 1)
+            .padding(.vertical, lines == 3 && showEnd ? 0 : tile.height >= 60 ? 3 : 1)
         }
     }
 }

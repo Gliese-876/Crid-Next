@@ -4,13 +4,13 @@
 
 Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导入北京师范大学北京校区和珠海校区的教务课表与考试安排。周课表按实际授课日期显示单双周课程、连堂课和补课，「今天」页面提供当前课程和下一项安排的时间与地点。
 
-## 2.3.1 · 构建 46
+## 2.3.2 · 构建 47
 
-[2.3.1 版本说明](docs/releases/v2.3.1.md)介绍了两端的学期进度和重叠课程排版。Mac 新增课表月历、空闲时段和考试倒计时等桌面小组件，Android 的七日课表可按天分行或分列。
+[2.3.2](docs/releases/v2.3.2.md) 在 Android 和 Mac 上按本周实际课时显示进度。课程、补课和考试都计入，重叠时间只算一次，课间和空档暂停。Mac 的周课表和倒计时小组件也调整了排版。
 
-## 2.3.1 下载与系统要求
+## 2.3.2 下载与系统要求
 
-[![下载 Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-arm64-v8a.apk) [![下载 macOS Apple 芯片 DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-arm64.dmg)
+[![下载 Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-arm64-v8a.apk) [![下载 macOS Apple 芯片 DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-arm64.dmg)
 
 Mac 安装包采用临时签名，未经 Apple 公证。
 
@@ -19,11 +19,11 @@ Mac 安装包采用临时签名，未经 Apple 公证。
 
 **Android 13 及以上**
 
-[![下载 Android 通用版 APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.apk) [![下载 Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-armeabi-v7a.apk) [![下载 Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-x86_64.apk) [![下载 Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-x86.apk)
+[![下载 Android 通用版 APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2.apk) [![下载 Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-armeabi-v7a.apk) [![下载 Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-x86_64.apk) [![下载 Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-x86.apk)
 
 **macOS 26 及以上**
 
-[![下载 macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-x86_64.dmg) [![下载 macOS 通用版 DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-universal.dmg)
+[![下载 macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-x86_64.dmg) [![下载 macOS 通用版 DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-universal.dmg)
 
 </details>
 
@@ -34,33 +34,33 @@ Mac 安装包采用临时签名，未经 Apple 公证。
 
 Android 12 设备推荐使用 2.1.0，该版本不支持考试导入。
 
-[![下载 Android 2.3.0 APK](docs/assets/download-apk-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk) [![下载 Android 2.2.0 APK](docs/assets/download-apk-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![下载 Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![下载 Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
+[![下载 Android 2.3.1 APK](docs/assets/download-apk-2.3.1.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.apk) [![下载 Android 2.3.0 APK](docs/assets/download-apk-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk) [![下载 Android 2.2.0 APK](docs/assets/download-apk-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![下载 Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![下载 Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
 
 **应用商店分发（AAB）**
 
 以下文件供应用商店分发。直接安装请使用 APK。
 
-[![下载 Android 2.3.1 AAB](docs/assets/download-aab-2.3.1.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.aab) [![下载 Android 2.3.0 AAB](docs/assets/download-aab-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.aab) [![下载 Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![下载 Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![下载 Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
+[![下载 Android 2.3.2 AAB](docs/assets/download-aab-2.3.2.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2.aab) [![下载 Android 2.3.1 AAB](docs/assets/download-aab-2.3.1.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.aab) [![下载 Android 2.3.0 AAB](docs/assets/download-aab-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.aab) [![下载 Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![下载 Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![下载 Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
 
 </details>
 
-[发行说明](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.3.1) · [文档目录](docs/README.md)
+[发行说明](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.3.2) · [文档目录](docs/README.md)
 
 ### Android 13 及以上
 
-多数手机和平板适用 [ARM64 安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-arm64-v8a.apk)。若不确定设备架构，请使用[通用安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.apk)。已安装 2.3.0 正式版时，可直接覆盖安装。其他架构见[安装包选择说明](docs/releases/v2.3.1.md)。
+多数手机和平板适用 [ARM64 安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-arm64-v8a.apk)。若不确定设备架构，请使用[通用安装包](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2.apk)。已安装 2.3.1 正式版时，可直接覆盖安装。其他架构见[安装包选择说明](docs/releases/v2.3.2.md)。
 
 Android 12 设备请继续使用 [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) 或 [Gitee 旧版镜像](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0)。该版本不支持考试导入。
 
 ### macOS 26 及以上
 
-使用 Apple 芯片的 Mac 推荐下载 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-arm64.dmg)，Intel 机型请使用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-x86_64.dmg)。[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-universal.dmg)包含两种架构，适用于需要在不同机型间共用安装包的场景。
+使用 Apple 芯片的 Mac 推荐下载 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-arm64.dmg)，Intel 机型请使用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-x86_64.dmg)。[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-universal.dmg)包含两种架构，适用于需要在不同机型间共用安装包的场景。
 
 安装和首次打开的操作步骤见 [Mac 使用指南](macos/README.md)。
 
 ## 主要功能
 
-[考试安排](docs/考试导入与提醒.md)与普通课程分别保存。课程因调休而变更时，考试仍按公布的日期显示。两端的课表和桌面小组件均可标记进行中的课程与考试。[2.3.1 发行说明](docs/releases/v2.3.1.md)
+[考试安排](docs/考试导入与提醒.md)与普通课程分别保存。课程因调休而变更时，考试仍按公布的日期显示。两端的课表和桌面小组件均可标记进行中的课程与考试。[2.3.2 发行说明](docs/releases/v2.3.2.md)
 
 Android 课表页上，单指横向短滑切换教学周，长滑或双指同向横滑切换页面。左右边缘留给系统返回。下图使用虚构课程展示同一周的安排。
 

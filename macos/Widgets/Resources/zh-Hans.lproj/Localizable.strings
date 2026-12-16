@@ -54,13 +54,13 @@
 "Week at a Glance" = "一周概览";
 "Today & Tomorrow" = "今明两天";
 "Free Time" = "空闲时段";
-"Semester Progress" = "学期进度";
+"Weekly Progress" = "本周进度";
 "Class Calendar" = "课表月历";
 "Next Exam" = "下一场考试";
 "Compare class counts and spot exam days." = "对比每天的课量，查看哪天有考试。";
 "Compare two days of classes side by side." = "并排查看今天和明天的课程。";
 "Find each day’s longest opening between 8 AM and 10 PM." = "查看每天早八点到晚十点之间最长的空档。";
-"Check the current week and days left in the semester." = "查看当前周次和学期剩余天数。";
+"See this week’s progress through classes and exams." = "查看本周课程和考试的进度及剩余时长。";
 "Browse months and select a day to see its classes." = "翻月浏览课程分布，点按日期查看当天安排。";
 "Count down to the next exam in the coming 30 days." = "查看未来 30 天内最近一场考试的时间和地点。";
 "No exams in the next 30 days." = "未来 30 天没有考试。";
@@ -71,9 +71,9 @@
 "Finished" = "已结束";
 "%lld events" = "%lld 项";
 "%lld events, including an exam" = "%lld 项安排，含考试";
-"Starts Soon" = "尚未开学";
-"Term Complete" = "学期已结束";
-"%lld days left" = "还剩 %lld 天";
+"Nothing scheduled this week" = "本周暂无安排";
+"Week Complete" = "本周安排已结束";
+"%@ left" = "还剩 %@";
 "days" = "天后";
 "Longest gap" = "最长空档";
 "Full" = "无空档";
@@ -85,6 +85,6 @@
 "Date" = "日期";
 "Wide" = "宽屏";
 "day" = "天后";
-"1 day left" = "还剩 1 天";
+"%@ of %@" = "已过 %@，共 %@";
 "1 event" = "1 项";
 "Starts in" = "距开始";

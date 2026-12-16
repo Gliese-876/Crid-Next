@@ -14,14 +14,14 @@ struct WidgetSurface: View {
         switch mode {
         case .exam: return .orange
         case .free: return .mint
-        case .semester: return .indigo
+        case .weeklyProgress: return .indigo
         case .month: return .pink
         default: return .blue
         }
     }
 
     var body: some View {
-        let vivid = mode == .next || mode == .semester || mode == .exam
+        let vivid = mode == .next || mode == .weeklyProgress || mode == .exam
         ZStack {
             Color(widgetRGB: dark ? 0x191B20 : 0xFAFBFE)
             LinearGradient(colors: [hue.opacity(vivid ? 0.14 : 0.035), .clear],
@@ -174,16 +174,16 @@ struct WidgetLiveState: View {
 struct WeekTitle: View {
     @Environment(\.deskInk) private var ink
     let week: WidgetWeek
+    let now: Date
 
     var body: some View {
+        let progress = week.classTime.progress(at: now)
         HStack(spacing: 7) {
-            if let progress = week.progress {
-                DeskRing(fraction: progress.fraction, color: ink.accent, width: 3, endColor: ink.iris)
-                    .frame(width: 21, height: 21)
-                    .accessibilityHidden(false)
-                    .accessibilityLabel(Text("Semester Progress"))
-                    .accessibilityValue(Text(verbatim: "\(progress.percent)%"))
-            }
+            DeskRing(fraction: progress.fraction, color: ink.accent, width: 3, endColor: ink.iris)
+                .frame(width: 21, height: 21)
+                .accessibilityHidden(false)
+                .accessibilityLabel(Text("Weekly Progress"))
+                .accessibilityValue(Text(verbatim: "\(progress.percent)%"))
             if let number = week.number { Text("Week \(number)") }
             else { Text("Week Timetable") }
         }

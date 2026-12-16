@@ -84,8 +84,7 @@ struct WeekGrid {
         return tiles
     }
 
-    /// Avoid an isolated level number or punctuation pushing a CJK character
-    /// onto the next line. Only the narrow visual label uses this break.
+    /// Avoid leaving a short suffix alone on the second line of a course name.
     static func title(_ name: String, charactersPerLine count: Int) -> String {
         guard count >= 3 else { return name }
         let first = name.prefix(count)
@@ -99,6 +98,14 @@ struct WeekGrid {
             return String(name.dropLast(2)) + "\n" + String(name.suffix(2))
         }
         guard first.allSatisfy(isIdeograph) else { return name }
+        if count >= 5, rest.count <= 2, rest.allSatisfy(isIdeograph) {
+            let split = (name.count + 1) / 2
+            return String(name.prefix(split)) + "\n" + String(name.dropFirst(split))
+        }
+        let suffix = rest.drop(while: \.isWhitespace)
+        if count >= 5, suffix.count == 1, let level = suffix.first, level.isASCII && level.isLetter {
+            return String(first.dropLast(2)) + "\n" + String(name.dropFirst(count - 2))
+        }
         let tail = rest.dropFirst()
         if next.isNumber && tail.isEmpty {
             let split = max(2, count - 2)

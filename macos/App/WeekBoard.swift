@@ -15,12 +15,13 @@ struct WeekBoard: View {
     var body: some View {
         let first = engine.weekStart(containing: library.viewingDate)
         let now = library.today
+        let progress = cache.progress(engine: engine, now: now)
         let rests = library.active?.term.breaks(breaks) ?? []
         WeekSheet(firstWeek: first, calendar: engine.calendar, request: library.weekNavigationRequest,
                   contentRevision: WeekSheetContentRevision(engine: ObjectIdentifier(engine), asOf: now,
                         otherWeeks: otherWeeks, breaks: breaks, locale: locale.identifier),
                   viewScrolledWeek: library.viewScrolledWeek) { weekStart in
-            WeekPage(first: weekStart, now: now, engine: engine, library: library, ink: ink,
+            WeekPage(first: weekStart, now: now, progress: progress, engine: engine, library: library, ink: ink,
                      days: cache.days(engine: engine, first: weekStart, otherWeeks: otherWeeks), otherWeeks: otherWeeks, breaks: rests)
                 .equatable()
         }
@@ -33,13 +34,31 @@ struct WeekBoard: View {
 /// while resizing the window and updating the clock can reuse the same lessons.
 @MainActor private final class WeekScheduleCache {
     private weak var source: ScheduleEngine?
+    private var liveWeek: (start: Date, time: WeeklyClassTime)?
     private var includeReferences = false
     private var entries: [Date: [ScheduleDay]] = [:]
 
-    func days(engine: ScheduleEngine, first: Date, otherWeeks: Bool) -> [ScheduleDay] {
-        if source !== engine || includeReferences != otherWeeks {
+    private func use(_ engine: ScheduleEngine) {
+        if source !== engine {
             entries.removeAll(keepingCapacity: true)
+            liveWeek = nil
             source = engine
+        }
+    }
+
+    func progress(engine: ScheduleEngine, now: Date) -> WeeklyProgress {
+        use(engine)
+        let first = engine.weekStart(containing: now)
+        if let liveWeek, liveWeek.start == first { return liveWeek.time.progress(at: now) }
+        let time = engine.weeklyClassTime(in: engine.weekDays(containing: now))
+        liveWeek = (first, time)
+        return time.progress(at: now)
+    }
+
+    func days(engine: ScheduleEngine, first: Date, otherWeeks: Bool) -> [ScheduleDay] {
+        use(engine)
+        if includeReferences != otherWeeks {
+            entries.removeAll(keepingCapacity: true)
             includeReferences = otherWeeks
         }
         if let cached = entries[first] { return cached }
@@ -60,6 +79,7 @@ struct WeekBoard: View {
 private struct WeekPage: View, Equatable {
     let first: Date
     let now: Date
+    let progress: WeeklyProgress
     private var today: Date { engine.calendar.startOfDay(for: now) }
     let engine: ScheduleEngine
     let library: TimetableLibrary
@@ -87,11 +107,7 @@ private struct WeekPage: View, Equatable {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 timeColumn {
-                    if let progress = engine.semesterProgress(on: today) {
-                        SemesterRing(progress: progress)
-                    } else {
-                        Spacer()
-                    }
+                    WeeklyProgressRing(progress: progress)
                 }
                 ForEach(days) { day in dayHeader(day, isToday: day.date == today) }
             }
@@ -355,11 +371,12 @@ private struct WeekPage: View, Equatable {
     }
 }
 
-private struct SemesterRing: View {
-    let progress: ScheduleEngine.SemesterProgress
+private struct WeeklyProgressRing: View {
+    let progress: WeeklyProgress
 
     var body: some View {
-        let label = Text("\(progress.elapsed) of \(progress.total) days elapsed")
+        let label = progress.totalSeconds == 0 ? Text("Nothing scheduled this week")
+            : Text("\(progress.elapsedMinutes) of \(progress.totalMinutes) minutes elapsed")
         ZStack {
             Circle().stroke(Color.accentColor.opacity(0.16), lineWidth: 3)
             Circle().trim(from: 0, to: progress.fraction)
@@ -372,7 +389,7 @@ private struct SemesterRing: View {
         .frame(width: 34, height: 34)
         .help(label)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Semester progress")
+        .accessibilityLabel("Weekly progress")
         .accessibilityValue(label)
     }
 }

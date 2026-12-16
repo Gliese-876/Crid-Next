@@ -45,13 +45,13 @@
 "Week at a Glance" = "Week at a Glance";
 "Today & Tomorrow" = "Today & Tomorrow";
 "Free Time" = "Free Time";
-"Semester Progress" = "Semester Progress";
+"Weekly Progress" = "Weekly Progress";
 "Class Calendar" = "Class Calendar";
 "Next Exam" = "Next Exam";
 "Compare class counts and spot exam days." = "Compare class counts and spot exam days.";
 "Compare two days of classes side by side." = "Compare two days of classes side by side.";
 "Find each day’s longest opening between 8 AM and 10 PM." = "Find each day’s longest opening between 8 AM and 10 PM.";
-"Check the current week and days left in the semester." = "Check the current week and days left in the semester.";
+"See this week’s progress through classes and exams." = "See this week’s progress through classes and exams.";
 "Browse months and select a day to see its classes." = "Browse months and select a day to see its classes.";
 "Count down to the next exam in the coming 30 days." = "Count down to the next exam in the coming 30 days.";
 "No exams in the next 30 days." = "No exams in the next 30 days.";
@@ -62,9 +62,9 @@
 "Finished" = "Finished";
 "%lld events" = "%lld events";
 "%lld events, including an exam" = "%lld events, including an exam";
-"Starts Soon" = "Starts Soon";
-"Term Complete" = "Term Complete";
-"%lld days left" = "%lld days left";
+"Nothing scheduled this week" = "Nothing scheduled this week";
+"Week Complete" = "Week Complete";
+"%@ left" = "%@ left";
 "days" = "days";
 "Longest gap" = "Longest gap";
 "Full" = "Full";
@@ -84,6 +84,6 @@
 "Mid-Autumn Festival" = "Mid-Autumn Festival";
 "National Day" = "National Day";
 "day" = "day";
-"1 day left" = "1 day left";
+"%@ of %@" = "%@ of %@";
 "1 event" = "1 event";
 "Starts in" = "Starts in";

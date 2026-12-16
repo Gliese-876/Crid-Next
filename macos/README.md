@@ -6,17 +6,17 @@
 
 ![Mac 版周课表与学期侧栏](../docs/assets/week-macos.png)
 
-[2.3.1 版本说明](../docs/releases/v2.3.1.md)介绍了学期进度、重叠课程和桌面小组件的变化。
+[2.3.2 版本说明](../docs/releases/v2.3.2.md)介绍了本周课时进度和桌面小组件的变化。
 
 ## 下载与安装
 
-2.3.1 需要 macOS 26 或更高版本。在苹果菜单的「关于本机」中查看芯片或处理器型号，选择相应的磁盘映像（DMG）。
+2.3.2 需要 macOS 26 或更高版本。在苹果菜单的「关于本机」中查看芯片或处理器型号，选择相应的磁盘映像（DMG）。
 
-- **Apple 芯片**适用 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-arm64.dmg)。主程序与小组件均只包含此架构的代码。
-- **Intel 机型**适用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-x86_64.dmg)。
-- **跨架构部署**可使用[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-universal.dmg)。macOS 启动时会选择对应架构，但两种架构的代码均保留在磁盘上。
+- **Apple 芯片**适用 [arm64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-arm64.dmg)。主程序与小组件均只包含此架构的代码。
+- **Intel 机型**适用 [x86_64 版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-x86_64.dmg)。
+- **跨架构部署**可使用[通用版](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/Crid-Next-2.3.2-macOS-universal.dmg)。macOS 启动时会选择对应架构，但两种架构的代码均保留在磁盘上。
 
-安装前，请将下载文件的 SHA-256 摘要与[发行校验文件](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/SHA256SUMS)核对。打开磁盘映像，将「Crid Next」拖入「应用程序」，推出映像后再启动应用。更新已安装的版本时，应先备份课表并退出旧版本。
+安装前，请将下载文件的 SHA-256 摘要与[发行校验文件](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.2/SHA256SUMS)核对。打开磁盘映像，将「Crid Next」拖入「应用程序」，推出映像后再启动应用。更新已安装的版本时，应先备份课表并退出旧版本。
 
 主程序与小组件采用临时签名，未经 Apple 公证。若首次打开时提示无法验证开发者，确认来源可信且文件完整后，可在「系统设置」→「隐私与安全性」中点按「仍要打开」，再点按「打开」。[Apple 官方说明](https://support.apple.com/zh-cn/102445)
 

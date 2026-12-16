@@ -172,6 +172,7 @@ final class ScheduleEngine: Sendable {
     let calendar: Calendar
     private let term: TermRange?
     private let courses: [Course]
+    private let periodTimes: [Int: (start: Int?, end: Int?)]
     private let recurring: [Int: [Record]]
     private let fixed: [Date: [Record]]
     private let holidayMode: HolidayMode?
@@ -182,6 +183,10 @@ final class ScheduleEngine: Sendable {
         let calendar = ScheduleDate.calendar(in: timeZone, weekStartsSunday: timetable.term.weekStartsSunday)
         self.calendar = calendar
         courses = timetable.plan.courses
+        let periods = Dictionary(timetable.term.periods.map {
+            ($0.number, (start: ScheduleTime.minutes($0.start), end: ScheduleTime.minutes($0.end)))
+        }, uniquingKeysWith: { first, _ in first })
+        periodTimes = periods
         holidayMode = holidays.enabled ? holidays.mode : nil
         let schedule = holidays.enabled ? holidays.schedule : TeachingHolidays(days: [:])
         observances = schedule
@@ -210,9 +215,6 @@ final class ScheduleEngine: Sendable {
                   let source = ScheduleDate.parse(mapping.follows, calendar: calendar),
                   (first...last).contains(date), (first...last).contains(source), date != source else { return nil }
             return (date, source)
-        }, uniquingKeysWith: { first, _ in first })
-        let periods = Dictionary(timetable.term.periods.map {
-            ($0.number, (start: ScheduleTime.minutes($0.start), end: ScheduleTime.minutes($0.end)))
         }, uniquingKeysWith: { first, _ in first })
         var recurring: [Int: [Record]] = [:]
         var fixed: [Date: [Record]] = [:]
@@ -244,18 +246,36 @@ final class ScheduleEngine: Sendable {
         ScheduleDate.weekStart(containing: date, calendar: calendar)
     }
 
-    struct SemesterProgress {
-        let elapsed: Int
-        let total: Int
-        var fraction: Double { Double(elapsed) / Double(total) }
-        var percent: Int { elapsed * 100 / total }
+    func weekDays(containing date: Date, knownDays: [Date: ScheduleDay] = [:]) -> [ScheduleDay] {
+        let first = weekStart(containing: date)
+        return (0..<7).compactMap { offset in
+            guard let next = calendar.date(byAdding: .day, value: offset, to: first) else { return nil }
+            let day = calendar.startOfDay(for: next)
+            return knownDays[day] ?? schedule(on: day)
+        }
     }
 
-    func semesterProgress(on date: Date) -> SemesterProgress? {
-        guard let term else { return nil }
-        let total = ScheduleDate.days(from: term.first, to: term.last, calendar: calendar) + 1
-        let elapsed = ScheduleDate.days(from: term.first, to: date, calendar: calendar)
-        return SemesterProgress(elapsed: min(total, max(0, elapsed)), total: total)
+    /// Use the raw meetings before joining adjacent periods for display.
+    func weeklyClassTime(in days: [ScheduleDay]) -> WeeklyClassTime {
+        var intervals = Set<DateInterval>()
+        for day in days {
+            let ordinary = calendar.dateInterval(of: .day, for: day.date)?.duration == 86_400
+            for item in day.lessons where item.isActual {
+                let lesson = item.lesson
+                if lesson.startTime == nil, lesson.endTime == nil,
+                   let first = lesson.startPeriod, let last = lesson.endPeriod, first < last {
+                    for (number, period) in periodTimes where (first...last).contains(number) {
+                        guard let from = period.start, let to = period.end,
+                              let start = time(from, on: day.date, ordinaryDay: ordinary),
+                              let end = time(to, on: day.date, ordinaryDay: ordinary), start < end else { continue }
+                        intervals.insert(DateInterval(start: start, end: end))
+                    }
+                } else {
+                    intervals.insert(DateInterval(start: item.start, end: item.end))
+                }
+            }
+        }
+        return WeeklyClassTime(intervals: Array(intervals))
     }
 
     func weekNumber(on date: Date) -> Int? {
@@ -283,6 +303,14 @@ final class ScheduleEngine: Sendable {
         schedule(on: date, includingCancelled: includingCancelled).lessons
     }
 
+    private func time(_ minute: Int, on day: Date, ordinaryDay: Bool) -> Date? {
+        if ordinaryDay { return day.addingTimeInterval(TimeInterval(minute * 60)) }
+        guard let value = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
+                                        of: day, matchingPolicy: .nextTime, repeatedTimePolicy: .first),
+              calendar.isDate(value, inSameDayAs: day) else { return nil }
+        return value
+    }
+
     func schedule(on date: Date, includingCancelled: Bool = false, includingOtherWeeks: Bool = false) -> ScheduleDay {
         let day = calendar.startOfDay(for: date)
         let status = status(forDay: day)
@@ -299,16 +327,10 @@ final class ScheduleEngine: Sendable {
         let weekly = includeClasses ? recurring[weekday] ?? [] : []
         // Most days have a fixed offset. Let Calendar resolve skipped or repeated hours on transition days.
         let ordinaryDay = (!dated.isEmpty || !weekly.isEmpty) && calendar.dateInterval(of: .day, for: day)?.duration == 86_400
-        func time(_ minute: Int) -> Date? {
-            if ordinaryDay { return day.addingTimeInterval(TimeInterval(minute * 60)) }
-            guard let value = calendar.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
-                                            of: day, matchingPolicy: .nextTime, repeatedTimePolicy: .first),
-                  calendar.isDate(value, inSameDayAs: day) else { return nil }
-            return value
-        }
         var lessons: [ScheduledLesson] = []
         func append(_ record: Record, status: TeachingDayStatus, otherWeek: Bool = false) {
-            guard let start = time(record.startMinute), let end = time(record.endMinute),
+            guard let start = time(record.startMinute, on: day, ordinaryDay: ordinaryDay),
+                  let end = time(record.endMinute, on: day, ordinaryDay: ordinaryDay),
                   start < end else { return }
             let course = courses[record.courseIndex]
             lessons.append(ScheduledLesson(courseName: course.name, courseIndex: record.courseIndex,

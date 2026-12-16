@@ -4,7 +4,6 @@ import cn.crid.next.core.Occurrence
 import cn.crid.next.core.PreparedSchedule
 import java.time.LocalDate
 import cn.crid.next.core.Period
-import cn.crid.next.core.Semester
 import cn.crid.next.core.DisplayCourse
 import cn.crid.next.core.TimetableBreakDisplay
 import cn.crid.next.core.displayCourses
@@ -12,15 +11,6 @@ import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln1p
-
-/** Count completed local calendar days. Both boundary dates belong to the semester. */
-internal class SemesterProgress(term: Semester, today: LocalDate) {
-    private val first = LocalDate.parse(term.startDate).toEpochDay()
-    val total = LocalDate.parse(term.endDate).toEpochDay() - first + 1
-    val elapsed = (today.toEpochDay() - first).coerceIn(0L, total)
-    val fraction = elapsed.toFloat() / total
-    val percent = elapsed * 100 / total
-}
 
 internal data class MinuteSpan(val start: Int, val end: Int) {
     init { require(end > start) }

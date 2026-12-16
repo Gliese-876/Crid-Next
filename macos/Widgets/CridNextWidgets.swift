@@ -11,7 +11,7 @@ extension ScheduleWidgetMode {
         case .glance: "Week at a Glance"
         case .outlook: "Today & Tomorrow"
         case .free: "Free Time"
-        case .semester: "Semester Progress"
+        case .weeklyProgress: "Weekly Progress"
         case .month: "Class Calendar"
         case .exam: "Next Exam"
         case .today: "Today's Classes"
@@ -25,7 +25,7 @@ extension ScheduleWidgetMode {
         case .glance: "Compare class counts and spot exam days."
         case .outlook: "Compare two days of classes side by side."
         case .free: "Find each day’s longest opening between 8 AM and 10 PM."
-        case .semester: "Check the current week and days left in the semester."
+        case .weeklyProgress: "See this week’s progress through classes and exams."
         case .month: "Browse months and select a day to see its classes."
         case .exam: "Count down to the next exam in the coming 30 days."
         case .today: "See today's classes in order, with their times and rooms."
@@ -39,7 +39,7 @@ extension ScheduleWidgetMode {
         case .glance: [.systemMedium]
         case .outlook: [.systemMedium, .systemExtraLarge]
         case .today: [.systemSmall, .systemMedium, .systemLarge]
-        case .next, .semester, .exam: [.systemSmall, .systemMedium]
+        case .next, .weeklyProgress, .exam: [.systemSmall, .systemMedium]
         }
     }
 }
@@ -54,7 +54,7 @@ struct CridNextWidgets: WidgetBundle {
         WeekScheduleWidget()
         FreeScheduleWidget()
         MonthScheduleWidget()
-        SemesterScheduleWidget()
+        ProgressScheduleWidget()
         ExamScheduleWidget()
     }
 }
@@ -87,8 +87,8 @@ private struct MonthScheduleWidget: Widget {
     var body: some WidgetConfiguration { ScheduleWidgetMode.month.configuration(DeskConfiguration.self) }
 }
 
-private struct SemesterScheduleWidget: Widget {
-    var body: some WidgetConfiguration { ScheduleWidgetMode.semester.configuration(DeskConfiguration.self) }
+private struct ProgressScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.weeklyProgress.configuration(DeskConfiguration.self) }
 }
 
 private struct ExamScheduleWidget: Widget {
@@ -217,6 +217,7 @@ struct ScheduleWidgetView: View {
         switch entry.content {
         case .week(let week):
             switch mode {
+            case .weeklyProgress: WeeklyProgressWidgetView(week: week, now: entry.date)
             case .glance: WeekGlanceView(week: week, now: entry.date)
             case .free: FreeTimeView(week: week, now: entry.date)
             default: WeekWidgetView(week: week, now: entry.date, layout: entry.weekLayout)
@@ -225,8 +226,6 @@ struct ScheduleWidgetView: View {
             MonthWidgetView(page: month, now: entry.date)
         case .outlook(let today, let tomorrow):
             OutlookWidgetView(today: today, tomorrow: tomorrow, now: entry.date)
-        case .semester(let term):
-            SemesterWidgetView(term: term, now: entry.date)
         case .exam(let exam, let days):
             if let exam {
                 ExamWidgetView(exam: exam, daysUntil: days, now: entry.date)

@@ -430,6 +430,7 @@
 "No classes today" = "今日無課";
 "Today’s classes have ended" = "今日課程已結束";
 "Today’s events have ended" = "今日安排已結束";
-"Semester progress" = "學期進度";
-"%lld of %lld days elapsed" = "已過 %lld 天，共 %lld 天";
+"Weekly progress" = "本週進度";
+"%lld of %lld minutes elapsed" = "已過 %lld 分鐘，共 %lld 分鐘";
 "Time remaining" = "剩餘時間";
+"Nothing scheduled this week" = "本週暫無安排";

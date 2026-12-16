@@ -84,7 +84,7 @@ class TodayAgendaInstrumentedTest {
             useUnmergedTree = true).assertExists()
     }
 
-    @Test fun simultaneousClassesKeepOneTimeBandAndTheSemesterRingIgnoresCurrentLessonTime() {
+    @Test fun simultaneousClassesKeepOneTimeBandAndCountOverlappingExamTimeOnce() {
         val now = at(9)
         compose.runOnUiThread { compose.activity.setContent { AppMotionHost { CridApp(repository, clock = now) } } }
         seed(listOf(course("离散数学", "08:00", "09:40", "王老师", "教学楼 A203"),
@@ -101,9 +101,9 @@ class TodayAgendaInstrumentedTest {
         assertTrue(a.right <= b.left && a.top == b.top)
         capture("simultaneous")
         compose.onNodeWithTag("nav_week").performClick()
-        compose.onNodeWithTag("semester_progress", true)
-            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(7f / 126f, 0f..1f))
-        capture("semester")
+        compose.onNodeWithTag("weekly_progress", true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(75f / 250f, 0f..1f))
+        capture("weekly")
         compose.onNodeWithTag("course_conflict", true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("含考试", substring = true).performClick()
         compose.onNodeWithTag("course_group_details").assertIsDisplayed()

@@ -146,7 +146,7 @@ final class WindowJourney {
     }
 
     private func verifyTimeColumn(in window: NSWindow) async throws {
-        try await wait("The semester ring must be centered above the hour labels") {
+        try await wait("The weekly progress ring must be centered above the hour labels") {
             guard let board, let root = window.contentView else { return false }
             let bounds = board.convert(board.bounds, to: nil)
             let views = root.tree.compactMap { $0 as? TimeColumnProbe.Target }.filter {
@@ -160,7 +160,7 @@ final class WindowJourney {
                 abs($0.convert($0.bounds, to: nil).midX - center) * window.backingScaleFactor <= 1
             }
         }
-        print("PASS  Semester ring and hour labels share a center within one pixel")
+        print("PASS  Weekly progress ring and hour labels share a center within one pixel")
     }
 
     private static var browser: URL?

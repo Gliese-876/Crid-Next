@@ -41,7 +41,7 @@ struct CoreChecks {
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
             ("Local storage revisions and selection", checkStoredRevisions),
             ("Semester changes, legacy migration and atomic rollback", checkSemesters),
-            ("Elapsed semester dates across daylight saving and leap years", checkSemesterProgress),
+            ("Weekly time excludes recesses and counts overlapping exams once", checkWeeklyProgress),
             ("Collision lanes and selectable meetings in narrow windows", checkLanes),
             ("Schedule display, live breaks and other weeks", checkPresentation),
             ("Today ends at the last session and resets at local midnight", checkDayEnd),
@@ -988,6 +988,10 @@ struct CoreChecks {
     }
 
     private static func checkWeekTitles() throws {
+        try expect(WeekGrid.title("大学物理实验 B", charactersPerLine: 6) == "大学物理\n实验 B",
+                   "Keep a course suffix with the subject in a wide column")
+        try expect(WeekGrid.title("外国史学名著导读", charactersPerLine: 7) == "外国史学\n名著导读",
+                   "Balance a second line with a single trailing ideograph")
         try expect(WeekGrid.title("数据结构", charactersPerLine: 3) == "数据\n结构",
                    "Balance four ideographs when only three fit per line")
         try expect(WeekGrid.title("Web应用开发", charactersPerLine: 3) == "Web应用\n开发",
@@ -1120,6 +1124,10 @@ struct CoreChecks {
         let sunday = try day("2026-10-11")
         let saturdayExam = saturday.addingTimeInterval(8.5 * 3_600)
         let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: settings)
+        let hours = engine.weeklyClassTime(in: engine.weekDays(containing: saturday))
+        let makeupProgress = hours.progress(at: saturdayExam)
+        try expect(makeupProgress.elapsedMinutes == 30 && makeupProgress.totalMinutes == 150,
+                   "Count the make-up day, its overlapping exam once and the Sunday class, excluding the holiday")
         let before = engine.activity(at: saturday)
         let overlapping = engine.activity(at: saturdayExam)
         let afterExam = engine.activity(at: saturdayExam.addingTimeInterval(1800))
@@ -1225,12 +1233,12 @@ struct CoreChecks {
             let entry = try unwrap(entries.first(where: { $0.date == monday }))
             switch entry.content {
             case .week(let week):
-                try expect(week.number == 2 && week.days.first?.date == monday && week.progress?.elapsed == 7,
-                           "The week boundary moves the grid and semester ring together")
+                let progress = week.classTime.progress(at: monday)
+                try expect(week.number == 2 && week.days.first?.date == monday &&
+                           progress.elapsedMinutes == 0 && progress.totalMinutes == 60,
+                           "The week boundary resets the progress ring and advances the grid together")
             case .outlook(let first, let next):
                 try expect(first.date == monday && first.classCount == 1 && next.classCount == 0, "Two days advance together")
-            case .semester(let status):
-                try expect(status.progress.elapsed == 7 && status.progress.total == 49, "Calendar days elapsed")
             case .exam(let exam, let days):
                 try expect(days == 0 && exam?.startMinute == 480, "The next exam becomes today's exam")
             case .month(let month):
@@ -1404,18 +1412,85 @@ struct CoreChecks {
         }
     }
 
-    private static func checkSemesterProgress() throws {
-        let zone = try unwrap(TimeZone(identifier: "America/New_York"))
-        let term = ScheduleTerm(startDate: "2028-02-28", endDate: "2028-03-13")
-        let plan = SavedTimetable(plan: PlanPackage(name: "Spring", courses: []), term: term)
-        let engine = ScheduleEngine(timetable: plan, timeZone: zone, holidays: HolidaySettings(enabled: false))
-        let first = try unwrap(ScheduleDate.parse(term.startDate, calendar: engine.calendar))
-        for offset in -1...16 {
-            let date = try unwrap(engine.calendar.date(byAdding: .day, value: offset, to: first))
-            let progress = try unwrap(engine.semesterProgress(on: date))
-            try expect(progress.elapsed == max(0, min(15, offset)) && progress.total == 15 &&
-                       progress.fraction == Double(progress.elapsed) / 15, "Use elapsed local dates, including leap day")
+    private static func checkWeeklyProgress() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-10-04",
+            periods: [TeachingPeriod(number: 1, start: "08:00", end: "08:45"),
+                      TeachingPeriod(number: 2, start: "09:00", end: "09:45")])
+        let monday = try day(term.startDate)
+        let subjects = [
+            Course(name: "Class", lessons: [Lesson(weeks: [1], weekday: 1, startPeriod: 1, endPeriod: 2)]),
+            Course(name: "Exam", lessons: [
+                Lesson(date: term.startDate, startTime: "09:15", endTime: "10:00"),
+                Lesson(date: "2026-09-09", startTime: "14:00", endTime: "14:45")], isExam: true),
+            Course(name: "Overlap", lessons: [Lesson(date: term.startDate, startTime: "09:30", endTime: "09:55")]),
+            Course(name: "Other", lessons: [Lesson(weeks: [2], weekday: 2, startPeriod: 1, endPeriod: 2)]),
+            Course(name: "Pending", lessons: [Lesson(unscheduled: true)])
+        ]
+        let table = SavedTimetable(plan: PlanPackage(name: "Fall", courses: subjects), term: term)
+        let holidays = HolidaySettings(enabled: false)
+        let engine = ScheduleEngine(timetable: table, timeZone: .gmt, holidays: holidays)
+        let week = engine.weeklyClassTime(in: engine.weekDays(containing: monday.addingTimeInterval(3 * 86400)))
+        let start = monday.addingTimeInterval(8 * 3600)
+        let wednesday = monday.addingTimeInterval(2 * 86400 + 14 * 3600)
+        func check(_ date: Date, _ elapsed: Int) throws {
+            let p = week.progress(at: date)
+            try expect(p.totalMinutes == 150 && p.elapsedMinutes == elapsed && p.percent == elapsed * 100 / 150 &&
+                       p.fraction == Double(elapsed) / 150, "Weekly class time at \(date)")
         }
+        try check(monday, 0)
+        for (minute, expected) in [(0,0), (45,45), (59,45), (90,75), (115,100), (120,105), (1500,105)] {
+            try check(start.addingTimeInterval(Double(minute * 60)), expected)
+        }
+        try check(wednesday.addingTimeInterval(30 * 60), 135)
+        try check(wednesday.addingTimeInterval(45 * 60), 150)
+        try check(wednesday.addingTimeInterval(86400), 150)
+        let emptyWeek = engine.weeklyClassTime(in: engine.weekDays(containing: monday.addingTimeInterval(14 * 86400)))
+        try expect(emptyWeek.progress(at: monday).percent == 0 && emptyWeek.progress(at: monday).fraction == 0,
+                   "No events means a finite zero")
+        let widget = WidgetSchedule(timetable: table, timeZone: .gmt, holidays: holidays)
+        try expect(ScheduleWidgetMode.weeklyProgress.rawValue == "semester", "Upgrades keep the widget identifier")
+        for mode in [ScheduleWidgetMode.week, .glance, .weeklyProgress] {
+            let entries = widget.timeline(for: mode, at: start).entries
+            let dates = entries.map(\.date)
+            let pause = start.addingTimeInterval(45 * 60), resume = start.addingTimeInterval(60 * 60)
+            try expect(dates.contains(pause) && dates.contains(resume) && !dates.contains { pause < $0 && $0 < resume },
+                       "A two-period tile stops at the recess and resumes with the second period")
+            try expect(dates.contains(start.addingTimeInterval(15 * 60)) && dates.count <= 64, "Bounded in-class ticks")
+            for entry in entries {
+                guard case .week(let page) = entry.content else { throw CheckFailure("Missing widget week") }
+                try expect(page.classTime.progress(at: entry.date) == week.progress(at: entry.date),
+                           "Each widget uses the same elapsed time as the app")
+            }
+        }
+        var covered = table
+        covered.plan.courses.append(Course(name: "Quiz", lessons: [
+            Lesson(date: term.startDate, startTime: "08:45", endTime: "09:00")
+        ], isExam: true))
+        let withQuiz = ScheduleEngine(timetable: covered, timeZone: .gmt, holidays: holidays)
+        let quizTime = withQuiz.weeklyClassTime(in: withQuiz.weekDays(containing: monday))
+        let quiz = quizTime.progress(at: start.addingTimeInterval(50 * 60))
+        try expect(quiz.totalMinutes == 165 && quiz.elapsedMinutes == 50, "An exam during the recess fills that gap")
+
+        let daily = ["2026-09-07", "2026-09-08"].map { Lesson(date: $0, startTime: "07:00", endTime: "20:00") }
+        let full = SavedTimetable(plan: PlanPackage(name: "Dense", courses: [
+            Course(name: "Studio", lessons: daily)
+        ]), term: term)
+        let dense = WidgetSchedule(timetable: full, timeZone: .gmt, holidays: holidays)
+        let dates = dense.timeline(for: .weeklyProgress, at: monday).entries.map(\.date)
+        try expect(dates.count <= 64 && dates.contains(monday.addingTimeInterval(20 * 3600)) &&
+                   dates.contains(monday.addingTimeInterval(44 * 3600)) &&
+                   dates.last == monday.addingTimeInterval(48 * 3600), "Extra ticks cannot crowd out the end of a busy day")
+
+        let dstZone = try unwrap(TimeZone(identifier: "America/New_York"))
+        let dstStart = try day("2026-03-08", timeZone: dstZone)
+        let dstTable = SavedTimetable(plan: PlanPackage(name: "DST", courses: [
+            Course(name: "Exam", lessons: [Lesson(date: "2026-03-08", startTime: "01:30", endTime: "03:30")], isExam: true),
+            Course(name: "Previous", lessons: [Lesson(date: "2026-03-07", startTime: "13:30", endTime: "14:30")])
+        ]), term: ScheduleTerm(startDate: "2026-03-01", endDate: "2026-03-31", weekStartsSunday: true))
+        let dst = ScheduleEngine(timetable: dstTable, timeZone: dstZone, holidays: holidays)
+        let spring = dst.weeklyClassTime(in: dst.weekDays(containing: dstStart))
+        try expect(spring.totalSeconds == 3600 && spring.progress(at: dstStart.addingTimeInterval(7200)).percent == 50,
+                   "Use elapsed seconds within the Sunday-start week, including a skipped hour")
     }
 
     private static func checkLanes() throws {

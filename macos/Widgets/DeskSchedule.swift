@@ -1,13 +1,5 @@
 import Foundation
 
-struct WidgetTerm {
-    let name: String
-    let progress: ScheduleEngine.SemesterProgress
-    let week: Int?
-    let first: Date
-    let last: Date
-}
-
 /// Gaps use wall-clock minutes. A recess inside a joined display block is
 /// free time, while simultaneous classes occupy just one interval.
 struct DayAvailability {

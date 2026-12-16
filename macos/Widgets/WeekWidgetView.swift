@@ -9,9 +9,6 @@ struct WeekWidgetView: View {
     let now: Date
     let layout: WeekLayout
 
-    // Both layouts use the same type. Narrow columns wrap first.
-    private static let courseSize: CGFloat = 11
-    private static let courseFont = Font.system(size: courseSize, weight: .semibold)
     private static let timeFont = Font.system(size: 10).monospacedDigit()
 
     var body: some View {
@@ -102,7 +99,7 @@ struct WeekWidgetView: View {
     private var heading: some View {
         let active = week.days.first(where: { $0.activeClass(at: now) != nil })?.activeClass(at: now)
         return HStack(spacing: 9) {
-            WeekTitle(week: week)
+            WeekTitle(week: week, now: now)
             if let active {
                 HStack(spacing: 5) {
                     Image(systemName: active.isExam ? "pencil.and.list.clipboard" : "waveform")
@@ -184,9 +181,10 @@ struct WeekWidgetView: View {
         let lines: Int
         if !wide && tile.height >= (showEnd ? 67 : 56) { lines = 3 }
         else { lines = tile.height >= WeekGrid.twoLineHeight || !showTime ? 2 : 1 }
-        let title = wide || lines == 1
+        let fontSize: CGFloat = wide && tile.height >= 58 ? 12 : 11
+        let title = lines == 1
             ? lesson.name
-            : WeekGrid.title(lesson.name, charactersPerLine: Int((width - 2 * inset) / Self.courseSize))
+            : WeekGrid.title(lesson.name, charactersPerLine: Int((width - 2 * inset) / fontSize))
         return WidgetEvent(lesson: lesson, now: now, inset: inset) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 1) {
@@ -198,9 +196,10 @@ struct WeekWidgetView: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(wide && tile.height >= 58 ? .system(size: 12, weight: .semibold) : Self.courseFont)
+                .font(.system(size: fontSize, weight: .semibold))
                 if showTime {
-                    Spacer(minLength: 0)
+                    // Keep the time with the title. Give up the gap first when a name wraps.
+                    Spacer(minLength: 0).frame(maxHeight: 2).layoutPriority(-1)
                     HStack(spacing: 1) {
                         if !symbolInTitle { WidgetEventSymbol(lesson: lesson) }
                         Text(verbatim: wide ? lesson.timeRange : ScheduleTime.format(lesson.startMinute))
@@ -217,6 +216,7 @@ struct WeekWidgetView: View {
                 }
             }
             .padding(.vertical, lines == 3 && showEnd ? 0 : tile.height >= 60 ? 5 : 1)
+            .padding(.top, tile.height >= 46 && !showRoom && !showEnd ? 2 : 0)
         }
     }
 }

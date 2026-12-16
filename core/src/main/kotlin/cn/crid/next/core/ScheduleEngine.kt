@@ -3,6 +3,7 @@ package cn.crid.next.core
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
@@ -45,6 +46,7 @@ class PreparedSchedule internal constructor(
     private val queryDate: LocalDate? = null,
 ) {
     private val matchesSemester = plan.semesterId == semester.id
+    private val periods = semester.periods
     private val first = if (matchesSemester) LocalDate.parse(semester.startDate) else LocalDate.MIN
     private val last = if (matchesSemester) LocalDate.parse(semester.endDate) else LocalDate.MIN
     private val firstWeek = if (matchesSemester) ScheduleEngine.weekStart(first, settings.weekStartsSunday) else first
@@ -206,6 +208,12 @@ class PreparedSchedule internal constructor(
     }
 
     fun occurrences(date: LocalDate): List<Occurrence> = occurrences(date, actualOnly = false)
+
+    fun weeklyClassTime(date: LocalDate, zone: ZoneId): WeeklyClassTime {
+        val start = ScheduleEngine.weekStart(date, settings.weekStartsSunday)
+        val events = (0L..6L).flatMap { occurrences(start.plusDays(it), actualOnly = true) }
+        return WeeklyClassTime(events, periods, zone)
+    }
 
     private fun occurrences(date: LocalDate, actualOnly: Boolean): List<Occurrence> {
         val day = (if (queryDate == null) resolveDay(date) else queryDay?.takeIf { date == queryDate }) ?: return emptyList()

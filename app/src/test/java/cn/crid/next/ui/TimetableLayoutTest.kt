@@ -27,20 +27,6 @@ class TimetableLayoutTest {
         Period(11, "20:50", "21:35"), Period(12, "21:45", "22:30"),
     )
 
-    @Test fun semesterRingCountsCompletedDatesIncludingTheLastDayOnlyAfterMidnight() {
-        val term = Semester("term", "Spring", "2028-02-28", "2028-03-01", 1, periods)
-        val first = LocalDate.parse(term.startDate)
-        for (offset in -1L..4L) {
-            val progress = SemesterProgress(term, first.plusDays(offset))
-            assertEquals(3L, progress.total)
-            assertEquals(offset.coerceIn(0L, 3L), progress.elapsed)
-            assertEquals(progress.elapsed / 3f, progress.fraction, .0001f)
-        }
-        val single = term.copy(endDate = term.startDate)
-        assertEquals(0L, SemesterProgress(single, first).percent)
-        assertEquals(100L, SemesterProgress(single, first.plusDays(1)).percent)
-    }
-
     @Test fun simultaneousCoursesReuseHorizontalLanesOrOpenOneChooser() {
         val events = listOf(occurrence("A", "08:00", "09:00"), occurrence("B", "08:15", "10:00"),
             occurrence("C", "09:00", "09:30"))

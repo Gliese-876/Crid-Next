@@ -2,7 +2,9 @@ import Foundation
 import WidgetKit
 
 enum ScheduleWidgetMode: String, CaseIterable, Sendable {
-    case next, today, outlook, glance, week, free, month, semester, exam
+    case next, today, outlook, glance, week, free, month, exam
+    // WidgetKit persists the kind, so retain it when upgrading an existing placement.
+    case weeklyProgress = "semester"
 }
 
 enum WeekLayout: String, CaseIterable {
@@ -149,7 +151,7 @@ struct WidgetWeek {
     let name: String
     let number: Int?
     let days: [WidgetDay]
-    var progress: ScheduleEngine.SemesterProgress?
+    let classTime: WeeklyClassTime
 }
 
 enum NextClassState {
@@ -176,7 +178,6 @@ struct ScheduleWidgetEntry: TimelineEntry {
         case today(WidgetDay)
         case next(NextClassState)
         case outlook(WidgetDay, WidgetDay)
-        case semester(WidgetTerm)
         case month(WidgetMonth)
         case exam(WidgetClass?, daysUntil: Int)
         case missingTimetable
@@ -193,23 +194,19 @@ struct ScheduleWidgetEntry: TimelineEntry {
 struct WidgetSchedule {
     private let name: String
     private let engine: ScheduleEngine
-    private let term: ScheduleTerm
     var selection: MonthSelection?
 
     init(timetable: SavedTimetable, timeZone: TimeZone = .current, holidays: HolidaySettings = HolidaySettings()) {
         name = timetable.plan.name
-        term = timetable.term
         engine = ScheduleEngine(timetable: timetable, timeZone: timeZone, holidays: holidays)
     }
 
     func snapshot(for mode: ScheduleWidgetMode, at now: Date) -> ScheduleWidgetEntry {
         let content: ScheduleWidgetEntry.Content = switch mode {
-        case .week, .glance, .free:
-            .week(week(starting: engine.weekStart(containing: now), at: now))
+        case .week, .glance, .free, .weeklyProgress:
+            .week(week(containing: now))
         case .outlook:
             .outlook(day(engine.schedule(on: now)), day(engine.schedule(on: addingDays(1, to: now) ?? now)))
-        case .semester:
-            semester(at: now)
         case .month:
             month(at: now)
         case .exam:
@@ -227,7 +224,7 @@ struct WidgetSchedule {
             return Timeline(entries: [snapshot(for: mode, at: now)], policy: .never)
         }
         switch mode {
-        case .semester, .glance, .free:
+        case .free:
             let entries = [now, window.tomorrow, window.rollover].map { snapshot(for: mode, at: $0) }
             return Timeline(entries: entries, policy: .after(window.rollover))
         case .month, .exam, .outlook:
@@ -251,18 +248,8 @@ struct WidgetSchedule {
                 entries.append(ScheduleWidgetEntry(date: date, content: content))
             }
             return Timeline(entries: entries, policy: .after(window.reload))
-        case .week:
-            var projected: WidgetWeek?
-            return window.timeline { date in
-                let start = engine.weekStart(containing: date)
-                if projected?.days.first?.date != start {
-                    projected = week(starting: start, at: date, knownDays: window.days)
-                } else if date == window.tomorrow || date == window.rollover {
-                    projected?.progress = engine.semesterProgress(on: date)
-                }
-                guard let projected else { return .unavailable }
-                return .week(projected)
-            }
+        case .week, .glance, .weeklyProgress:
+            return weekTimeline(window)
         case .today:
             var projected: WidgetDay?
             return window.timeline { date in
@@ -282,20 +269,49 @@ struct WidgetSchedule {
                   weekNumber: schedule.week, holiday: schedule.status.holiday)
     }
 
-    private func week(starting start: Date, at now: Date, knownDays: [Date: ScheduleDay] = [:]) -> WidgetWeek {
-        let days = (0..<7).compactMap { addingDays($0, to: start) }.map { date in
-            day(knownDays[date] ?? engine.schedule(on: date))
-        }
+    private func week(containing date: Date, knownDays: [Date: ScheduleDay] = [:]) -> WidgetWeek {
+        let source = engine.weekDays(containing: date, knownDays: knownDays)
+        let days = source.map(day)
         return WidgetWeek(name: name, number: days.lazy.compactMap(\.weekNumber).first, days: days,
-                          progress: engine.semesterProgress(on: now))
+                          classTime: engine.weeklyClassTime(in: source))
     }
 
-    private func semester(at date: Date) -> ScheduleWidgetEntry.Content {
-        guard let progress = engine.semesterProgress(on: date),
-              let first = ScheduleDate.parse(term.startDate, calendar: engine.calendar),
-              let last = ScheduleDate.parse(term.endDate, calendar: engine.calendar) else { return .unavailable }
-        return .semester(WidgetTerm(name: name, progress: progress, week: engine.weekNumber(on: date),
-                                    first: first, last: last))
+    private func weekTimeline(_ window: BoundaryWindow) -> Timeline<ScheduleWidgetEntry> {
+        let first = week(containing: window.today, knownDays: window.days)
+        let next = addingDays(7, to: engine.weekStart(containing: window.today)) ?? .distantFuture
+        let second = next <= window.reload ? week(containing: next, knownDays: window.days) : nil
+        let now = window.entryDates[0]
+        var dates = Set(window.entryDates)
+        var occupied: [DateInterval] = []
+        for week in [first, second].compactMap({ $0 }) {
+            for interval in week.classTime.intervals where interval.end > now && interval.start < window.reload {
+                let start = max(now, interval.start)
+                let end = min(window.reload, interval.end)
+                dates.insert(start)
+                dates.insert(end)
+                occupied.append(DateInterval(start: start, end: end))
+            }
+        }
+
+        // Reserve every class and recess boundary before spacing intermediate
+        // updates across the time actually spent in class. Never tick in a gap.
+        let remaining = Self.timelineLimit - dates.count
+        if remaining > 0 {
+            let seconds = occupied.reduce(0) { $0 + $1.duration }
+            let step = max(5, ceil(seconds / 60 / Double(remaining))) * 60
+            for interval in occupied {
+                var tick = interval.start.addingTimeInterval(step)
+                while tick < interval.end {
+                    dates.insert(tick)
+                    tick = tick.addingTimeInterval(step)
+                }
+            }
+        }
+        let entries = dates.sorted().prefix(Self.timelineLimit).map { date in
+            let page = date < next ? first : (second ?? first)
+            return ScheduleWidgetEntry(date: date, content: .week(page))
+        }
+        return Timeline(entries: entries, policy: .after(entries.last?.date ?? window.reload))
     }
 
     private func month(at date: Date) -> ScheduleWidgetEntry.Content {
@@ -368,6 +384,8 @@ struct WidgetSchedule {
         }
     }
 
+    private static let timelineLimit = 64
+
     private func boundaryWindow(at now: Date) -> BoundaryWindow? {
         let today = engine.calendar.startOfDay(for: now)
         guard let tomorrow = addingDays(1, to: today), let rollover = addingDays(2, to: today) else { return nil }
@@ -378,7 +396,7 @@ struct WidgetSchedule {
             if lesson.end > now { dates.insert(lesson.end) }
         }
         // Most timetables fit two complete days. Reload at the last retained boundary on a very dense day.
-        let capacity = 63
+        let capacity = Self.timelineLimit - 1
         let entryDates = [now] + dates.sorted().prefix(capacity)
         let isTruncated = dates.count > capacity
         let reload = isTruncated ? (entryDates.last ?? rollover) : rollover
@@ -421,15 +439,15 @@ extension ScheduleWidgetEntry {
             return WidgetDay(date: day, classes: classes, weekNumber: 5)
         }
         let name = String(localized: "Sample Timetable")
-        let progress = ScheduleEngine.SemesterProgress(elapsed: 31, total: 112)
         func adding(_ offset: Int) -> Date {
             calendar.date(byAdding: .day, value: offset, to: today) ?? today
         }
         let content: Content
         switch mode {
-        case .week, .glance, .free:
+        case .week, .glance, .free, .weeklyProgress:
             let days = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: weekStart) }.map(sampleDay)
-            content = .week(WidgetWeek(name: name, number: 5, days: days, progress: progress))
+            let intervals = days.flatMap(\.classes).map { DateInterval(start: $0.start, end: $0.end) }
+            content = .week(WidgetWeek(name: name, number: 5, days: days, classTime: WeeklyClassTime(intervals: intervals)))
         case .today, .outlook:
             let classes = [sampleClass(0, minute: 480, date: today), sampleClass(1, minute: 615, date: today),
                            sampleClass(2, minute: 810, date: today), sampleClass(5, minute: 925, date: today)]
@@ -437,8 +455,6 @@ extension ScheduleWidgetEntry {
             content = mode == .today ? .today(day) : .outlook(day, sampleDay(adding(1)))
         case .next:
             content = .next(.upcoming(sampleClass(2, minute: 600, date: adding(1))))
-        case .semester:
-            content = .semester(WidgetTerm(name: name, progress: progress, week: 5, first: adding(-31), last: adding(80)))
         case .exam:
             var exam = sampleClass(3, minute: 540, date: adding(3))
             exam.isExam = true

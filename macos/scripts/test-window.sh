@@ -54,7 +54,7 @@ cp scripts/WindowJourney.swift "$src"
 sed -i '' '/\.accessibilityValue(expanded/a\
         .background(DisclosureHitProbe(expanded: expanded))
 ' "$src/DisclosureRow.swift"
-sed -i '' -e '/SemesterRing(progress: progress)$/a\
+sed -i '' -e '/WeeklyProgressRing(progress: progress)$/a\
                             .background(TimeColumnProbe(ring: true))
 ' -e '/Text(ScheduleTime.format(minute))$/a\
                     .background(TimeColumnProbe(ring: false))

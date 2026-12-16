@@ -87,14 +87,15 @@ private struct LessonClock: View {
 
     var body: some View {
         let end = active ? lesson.end : lesson.start
-        let longTime = (active || countsToStart) && end.timeIntervalSince(now) >= 3600
+        let countingDown = active || countsToStart
+        let longTime = countingDown && end.timeIntervalSince(now) >= 3600
         ZStack {
             ClockScale(lesson: lesson, color: color, active: active)
-            VStack(spacing: 3) {
+            VStack(spacing: 0) {
                 Text(active ? LocalizedStringKey("Remaining") : countsToStart ? "Starts in" : "Starts")
                     .font(.system(size: 12, weight: .medium)).foregroundStyle(ink.subdued)
                 Group {
-                    if active || countsToStart {
+                    if countingDown {
                         Text(timerInterval: (active ? lesson.start : now)...end, countsDown: true)
                     } else {
                         Text(verbatim: ScheduleTime.format(lesson.startMinute))
@@ -105,7 +106,8 @@ private struct LessonClock: View {
                 .lineLimit(1).minimumScaleFactor(0.58)
             }
             .padding(.horizontal, 15)
-            .padding(.bottom, 5)
+            // The short start label has less visual weight above the digits.
+            .padding(.bottom, countingDown ? 11 : 14)
         }
         .accessibilityElement(children: .combine)
     }

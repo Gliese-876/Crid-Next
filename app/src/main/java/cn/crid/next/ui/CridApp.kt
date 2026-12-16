@@ -58,6 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
 
 private enum class MoreAction { MANAGE, IMPORT, EXPORT }
 
@@ -721,7 +722,6 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             val columns = remember(maxWidth, fontScale) { timetableColumns(maxWidth.value, 7, fontScale) }
             val semester = requireNotNull(state.semester)
             val periods = semester.periods
-            val progress = remember(semester, today) { SemesterProgress(semester, today) }
             val prepared = requireNotNull(schedule)
             val tileMeasurer = rememberWeekTileMetrics(prepared)
             val breaks = state.settings.timetableBreakDisplay
@@ -739,7 +739,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             WithTimetableDigits {
                 WeekPages(first, motion) { displayFirst ->
                     val layout = remember(displayFirst, weeks) { weeks.resolve(displayFirst) }
-                    WeekGrid(layout, today, progress, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
+                    WeekGrid(layout, today, prepared, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
                         bodyScrollState = scrollState)
                 }
             }
@@ -762,9 +762,34 @@ private fun TodayDate(date: LocalDate, text: UiText) {
     ) { AppGlyph(glyph, LocalContentColor.current) }
 }
 
+@Composable private fun WeeklyProgressRing(
+    schedule: PreparedSchedule, today: LocalDate, dateDiameter: Float, fontScale: Float, text: UiText,
+) {
+    val now = LocalScheduleClock.current?.instant ?: ZonedDateTime.now()
+    val week = remember(schedule, today, now.zone) { schedule.weeklyClassTime(today, now.zone) }
+    val progress = week.progress(now.toInstant())
+    val elapsed = progress.elapsedMinutes
+    val total = progress.totalMinutes
+    val label = if (total == 0L) text.t("本周暂无安排", "Nothing scheduled this week", "本週暫無安排")
+        else text.t("本周进度，已过 $elapsed 分钟，共 $total 分钟",
+            "Weekly progress, $elapsed of $total minutes elapsed",
+            "本週進度，已過 $elapsed 分鐘，共 $total 分鐘")
+    Box(Modifier.size(dateDiameter.dp).testTag("weekly_progress")
+        .progressSemantics(progress.fraction).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxSize(),
+            strokeWidth = 2.5.dp, trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .15f),
+            gapSize = 0.dp)
+        val font = (dateDiameter * .265f / fontScale).sp
+        VisualCenterText("${progress.percent}%", fontSize = font, lineHeight = font * 1.2f,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+            maxLines = 1, centerInk = true, modifier = Modifier.semantics { hideFromAccessibility() })
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun WeekGrid(
-    week: WeekLayoutCache.Week, today: LocalDate, progress: SemesterProgress, tileMeasurer: WeekTileMetrics,
+    week: WeekLayoutCache.Week, today: LocalDate, schedule: PreparedSchedule, tileMeasurer: WeekTileMetrics,
     columns: TimetableColumns, axes: WeekAxisCache, text: UiText,
     selectedOrigin: ModalOrigin?, onSelect: (Occurrence, ModalOrigin) -> Unit,
     bodyScrollState: ScrollState,
@@ -812,20 +837,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                 Column(Modifier.width(columns.timeWidth.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(text.t("节次","Period"),fontSize=10.sp,lineHeight=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
                     Spacer(Modifier.height(3.dp))
-                    val label = text.t("学期进度，已过 ${progress.elapsed} 天，共 ${progress.total} 天",
-                        "Semester progress, ${progress.elapsed} of ${progress.total} days elapsed",
-                        "學期進度，已過 ${progress.elapsed} 天，共 ${progress.total} 天")
-                    Box(Modifier.size(dateDiameter.dp).testTag("semester_progress")
-                        .progressSemantics(progress.fraction).semantics { contentDescription = label },
-                        contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxSize(),
-                            strokeWidth = 2.5.dp, trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .15f),
-                            gapSize = 0.dp)
-                        val font = (dateDiameter * .265f / fontScale).sp
-                        VisualCenterText("${progress.percent}%", fontSize = font, lineHeight = font * 1.2f,
-                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
-                            maxLines = 1, centerInk = true, modifier = Modifier.semantics { hideFromAccessibility() })
-                    }
+                    WeeklyProgressRing(schedule, today, dateDiameter, fontScale, text)
                 }
                 dates.forEachIndexed {index,date ->
                     val rests=restDays[index]

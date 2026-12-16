@@ -10,7 +10,7 @@ struct WeekGlanceView: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                WeekTitle(week: week)
+                WeekTitle(week: week, now: now)
                 Spacer(minLength: 2)
                 WeekRange(week: week)
             }
@@ -57,49 +57,47 @@ struct WeekGlanceView: View {
     }
 }
 
-struct SemesterWidgetView: View {
+struct WeeklyProgressWidgetView: View {
     @Environment(\.deskInk) private var ink
-    let term: WidgetTerm
+    @Environment(\.locale) private var locale
+    let week: WidgetWeek
     let now: Date
 
     var body: some View {
         GeometryReader { proxy in
             let wide = proxy.size.width > 220
+            let progress = week.classTime.progress(at: now)
             let size = min(proxy.size.height * (wide ? 0.94 : 0.62), proxy.size.width * (wide ? 0.39 : 0.79))
             let layout = wide ? AnyLayout(HStackLayout(spacing: 19)) : AnyLayout(VStackLayout(spacing: 6))
             layout {
                 ZStack {
-                    DeskRing(fraction: term.progress.fraction, color: ink.iris, width: size * 0.097, endColor: ink.accent)
-                    Text(verbatim: "\(term.progress.percent)%")
+                    DeskRing(fraction: progress.fraction, color: ink.iris, width: size * 0.097, endColor: ink.accent)
+                    Text(verbatim: "\(progress.percent)%")
                         .font(.system(size: size * 0.235, weight: .bold, design: .rounded))
                         .minimumScaleFactor(0.8).lineLimit(1)
                 }
                 .frame(width: size, height: size)
                 VStack(alignment: wide ? .leading : .center, spacing: wide ? 6 : 3) {
                     if wide {
-                        Text(verbatim: term.name).foregroundStyle(ink.iris).font(.headline)
+                        Text(verbatim: week.name).foregroundStyle(ink.iris).font(.headline)
                             .privacySensitive().widgetAccentable()
                     }
                     Group {
-                        if let number = term.week { Text("Week \(number)") }
-                        else if now < term.first { Text("Starts Soon") }
-                        else { Text("Term Complete") }
+                        if let number = week.number { Text("Week \(number)") }
+                        else { Text("Weekly Progress") }
                     }
                     .font(.system(size: wide ? 24 : 15, weight: .bold, design: .rounded))
-                    if now < term.first {
-                        Text(term.first, format: .dateTime.month().day())
+                    if progress.totalSeconds == 0 {
+                        Text("Nothing scheduled this week")
+                    } else if progress.elapsedSeconds == progress.totalSeconds {
+                        Text("Week Complete")
                     } else {
-                        let remaining = term.progress.total - term.progress.elapsed
-                        if remaining == 1 { Text("1 day left") }
-                        else { Text("\(remaining) days left") }
+                        let remaining = duration(progress.totalMinutes - progress.elapsedMinutes)
+                        Text("\(remaining) left")
                     }
-                    if wide {
-                        HStack(spacing: 5) {
-                            Text(term.first, format: .dateTime.month(.abbreviated).day())
-                            Image(systemName: "arrow.right").imageScale(.small)
-                            Text(term.last, format: .dateTime.month(.abbreviated).day())
-                        }
-                        .font(.caption).foregroundStyle(ink.subdued)
+                    if wide && progress.totalSeconds > 0 {
+                        Text("\(duration(progress.elapsedMinutes)) of \(duration(progress.totalMinutes))")
+                            .font(.caption).foregroundStyle(ink.subdued)
                     }
                 }
                 .font(.system(size: wide ? 14 : 12, weight: .medium))
@@ -107,6 +105,10 @@ struct SemesterWidgetView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: wide ? .leading : .center)
         }
+    }
+
+    private func duration(_ minutes: Int) -> String {
+        Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .narrow).locale(locale))
     }
 }
 

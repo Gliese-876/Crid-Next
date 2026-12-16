@@ -1,4 +1,5 @@
 "Crid Next" = "Crid Next";
-"Semester progress" = "Semester progress";
-"%lld of %lld days elapsed" = "%lld of %lld days elapsed";
+"Weekly progress" = "Weekly progress";
+"%lld of %lld minutes elapsed" = "%lld of %lld minutes elapsed";
 "Time remaining" = "Time remaining";
+"Nothing scheduled this week" = "Nothing scheduled this week";

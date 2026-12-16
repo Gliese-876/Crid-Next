@@ -178,7 +178,7 @@ struct OutlookWidgetView: View {
                 ForEach([today, tomorrow]) { day in
                     if day.date != today.date { Rectangle().fill(ink.hairline).frame(width: 1) }
                     Link(destination: WidgetDay.url(day.date)) {
-                        TodayWidgetView(day: day, now: now, paired: true)
+                        TodayWidgetView(day: day, now: now, otherDay: day.date == today.date ? tomorrow : today)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                     }
@@ -194,7 +194,7 @@ struct TodayWidgetView: View {
     @Environment(\.timeZone) private var zone
     let day: WidgetDay
     let now: Date
-    var paired = false
+    var otherDay: WidgetDay?
 
     var body: some View {
         GeometryReader { proxy in
@@ -204,7 +204,7 @@ struct TodayWidgetView: View {
             let dateInk = today ? ink.calendar : ink.accent
             VStack(alignment: .leading, spacing: tall ? 13 : 8) {
                 HStack(alignment: .center, spacing: 5) {
-                    if paired {
+                    if otherDay != nil {
                         Text(today ? LocalizedStringKey("Today") : "Tomorrow")
                             .foregroundStyle(dateInk).widgetAccentable()
                         Text(day.date, format: .dateTime.day().weekday(.abbreviated))
@@ -240,8 +240,13 @@ struct TodayWidgetView: View {
                     .font(.headline)
                     Spacer(minLength: 0)
                 } else if narrow && today && day.isFinished(at: now) {
-                    Label("Finished", systemImage: "checkmark.circle").font(.headline)
-                        .foregroundStyle(ink.subdued).frame(maxHeight: .infinity)
+                    GeometryReader { area in
+                        let height = otherDay.map {
+                            AgendaLayout(day: $0, now: now, size: area.size, tall: tall).rowsHeight
+                        } ?? area.size.height
+                        Label("Finished", systemImage: "checkmark.circle").font(.headline)
+                            .foregroundStyle(ink.subdued).frame(height: height)
+                    }
                 } else {
                     if tall { DayStrip(day: day, now: now).frame(height: 34) }
                     AgendaRows(day: day, now: now, narrow: narrow, tall: tall)
@@ -262,24 +267,19 @@ private struct AgendaRows: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let height = proxy.size.height
-            let spacing: CGFloat = tall ? 7 : 4
-            let capacity = max(1, Int((height + spacing) / (tall ? 48 : 31)))
-            let rows = day.visibleBands(maximumRows: capacity, columns: proxy.size.width >= 265 ? 2 : 1, at: now)
-            let more = day.classCount - rows.reduce(0) { $0 + $1.items.count }
-            let rowHeight = max(1, min(tall ? 74 : 54,
-                (height - (more > 0 ? 15 : 0) + spacing) / CGFloat(max(1, rows.count)) - spacing))
-            VStack(alignment: .leading, spacing: spacing) {
+            let layout = AgendaLayout(day: day, now: now, size: proxy.size, tall: tall)
+            let rows = layout.rows
+            VStack(alignment: .leading, spacing: layout.spacing) {
                 ForEach(rows.indices, id: \.self) { index in
                     HStack(spacing: 6) {
                         ForEach(rows[index].items) { item in
-                            entry(item, height: rowHeight, compact: narrow || rows[index].items.count > 1)
+                            entry(item, height: layout.rowHeight, compact: narrow || rows[index].items.count > 1)
                         }
                     }
-                    .frame(height: rowHeight)
+                    .frame(height: layout.rowHeight)
                 }
-                if more > 0 {
-                    Text("\(more) more").font(.caption).foregroundStyle(ink.subdued)
+                if layout.more > 0 {
+                    Text("\(layout.more) more").font(.caption).foregroundStyle(ink.subdued)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }

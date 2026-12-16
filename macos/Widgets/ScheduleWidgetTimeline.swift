@@ -249,7 +249,7 @@ struct WidgetSchedule {
             }
             return Timeline(entries: entries, policy: .after(window.reload))
         case .week, .glance, .weeklyProgress:
-            return weekTimeline(window)
+            return weekTimeline(window, mode: mode)
         case .today:
             var projected: WidgetDay?
             return window.timeline { date in
@@ -276,7 +276,7 @@ struct WidgetSchedule {
                           classTime: engine.weeklyClassTime(in: source))
     }
 
-    private func weekTimeline(_ window: BoundaryWindow) -> Timeline<ScheduleWidgetEntry> {
+    private func weekTimeline(_ window: BoundaryWindow, mode: ScheduleWidgetMode) -> Timeline<ScheduleWidgetEntry> {
         let first = week(containing: window.today, knownDays: window.days)
         let next = addingDays(7, to: engine.weekStart(containing: window.today)) ?? .distantFuture
         let second = next <= window.reload ? week(containing: next, knownDays: window.days) : nil
@@ -295,6 +295,7 @@ struct WidgetSchedule {
 
         // Reserve every class and recess boundary before spacing intermediate
         // updates across the time actually spent in class. Never tick in a gap.
+        let boundaries = dates
         let remaining = Self.timelineLimit - dates.count
         if remaining > 0 {
             let seconds = occupied.reduce(0) { $0 + $1.duration }
@@ -307,11 +308,29 @@ struct WidgetSchedule {
                 }
             }
         }
-        let entries = dates.sorted().prefix(Self.timelineLimit).map { date in
+        var batch = Array(dates.sorted().prefix(Self.timelineLimit))
+        var reload = batch.last ?? window.reload
+        if mode == .week {
+            // WidgetKit archives the whole rendered grid for every date. The
+            // 63-entry extra-large grid reached 17 MB and was rejected by macOS.
+            // Limit both complete grids and repeated course tiles in one batch.
+            let cards = [first, second].compactMap { $0 }.map { week in
+                week.days.reduce(0) { $0 + $1.classCount }
+            }.max() ?? 0
+            let limit = min(16, max(4, 256 / max(1, cards)))
+            if batch.count > limit {
+                // Keep nearby ticks at their original cadence. If the system
+                // delays the next batch, still change state at the next bells.
+                batch = Array(batch.prefix(limit - limit / 4))
+                reload = batch[batch.count - 1]
+                batch += boundaries.sorted().lazy.filter { $0 > reload }.prefix(limit - batch.count)
+            }
+        }
+        let entries = batch.map { date in
             let page = date < next ? first : (second ?? first)
             return ScheduleWidgetEntry(date: date, content: .week(page))
         }
-        return Timeline(entries: entries, policy: .after(entries.last?.date ?? window.reload))
+        return Timeline(entries: entries, policy: .after(reload))
     }
 
     private func month(at date: Date) -> ScheduleWidgetEntry.Content {

@@ -34,6 +34,7 @@ struct CoreChecks {
             ("Week widget compact titles", checkWeekTitles),
             ("Week widget layout choices, alignment and dense days", checkWeekGrid),
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
+            ("Week grid batches keep progress ticks and upcoming bells", checkWeekGridBatches),
             ("Widget calendar selection and month boundaries", checkWidgetCalendar),
             ("Widget timetable, exam, and semester rollovers", checkDesktopWidgets),
             ("Live clock quadrants cover the lesson without gaps", checkClockQuarters),
@@ -1024,6 +1025,17 @@ struct CoreChecks {
         }
         let days = [day(0, [480, 780, 900]), day(1, [900]), day(2, [480, 600, 780], longAt: 2),
                     day(3, [780, 1050], longAt: 0), day(4, [480, 600, 900, 1050]), day(5, []), day(6, [600])]
+        let column = CGSize(width: 142, height: 102)
+        for (index, hidden) in [(2, 0), (4, 1)] {
+            let agenda = AgendaLayout(day: days[index], now: monday, size: column, tall: false)
+            let middle = agenda.rowHeight * 1.5 + agenda.spacing
+            try expect(agenda.rows.count == 3 && agenda.more == hidden &&
+                       abs(agenda.rowsHeight / 2 - middle) < 0.01 &&
+                       agenda.rowsHeight == column.height - (hidden > 0 ? 15 : 0),
+                       "Finished aligns with the middle class whether or not tomorrow has an overflow label")
+        }
+        let empty = AgendaLayout(day: days[5], now: monday, size: column, tall: false)
+        try expect(empty.rowsHeight == column.height, "An empty neighboring day reserves no footer")
         for width in [266.0, 308, 439, 440, 684] {
             let size = CGSize(width: width, height: 265)
             let grid = WeekGrid(size: size, days: days)
@@ -1103,6 +1115,45 @@ struct CoreChecks {
             try expect(all.count == 9 && all.allSatisfy(\.showsTime),
                        "Keep the last start time when nine rows fit exactly")
         }
+    }
+
+    private static func checkWeekGridBatches() throws {
+        let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-20")
+        let start = try day(term.startDate).addingTimeInterval(8 * 3600)
+        func schedule(days: Int, slots: Int) -> WidgetSchedule {
+            let courses = (0..<slots).map { slot in
+                let lessons = (1...days).map { weekday in
+                    Lesson(weeks: [1], weekday: weekday, startTime: ScheduleTime.format(480 + slot * 60),
+                           endTime: ScheduleTime.format(525 + slot * 60))
+                }
+                return Course(name: "Course \(slot)", lessons: lessons)
+            }
+            let table = SavedTimetable(plan: PlanPackage(name: "Full week", courses: courses), term: term)
+            return WidgetSchedule(timetable: table, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        }
+
+        let regular = schedule(days: 5, slots: 3)
+        let grid = regular.timeline(for: .week, at: start)
+        let dates = grid.entries.map(\.date)
+        let progress = regular.timeline(for: .weeklyProgress, at: start).entries.map(\.date)
+        try expect(dates.count <= 16 && progress.count > 16 && dates == Set(dates).sorted(),
+                   "Only the full grid needs short batches of uniquely dated entries")
+        let reload = try unwrap(dates.first { grid.policy == .after($0) })
+        try expect(reload > start && dates.filter { $0 <= reload } == progress.filter { $0 <= reload },
+                   "Keep the normal tick frequency up to the next batch")
+        let bells = [45, 60, 105, 120, 165].map { start.addingTimeInterval(Double($0 * 60)) }
+        try expect(bells.allSatisfy(dates.contains) && bells.contains { $0 > reload },
+                   "Include recesses and future class changes even if the reload arrives late")
+        let next = regular.timeline(for: .week, at: reload)
+        try expect(next.entries.first?.date == reload && next.entries.contains { $0.date > reload && $0.date < bells[2] },
+                   "The next batch resumes in-class updates without a gap")
+
+        let dense = schedule(days: 7, slots: 10).timeline(for: .week, at: start)
+        let denseDates = dense.entries.map(\.date)
+        let denseReload = try unwrap(denseDates.first { dense.policy == .after($0) })
+        try expect(denseDates.count <= 4 && denseDates.contains(bells[0]) && denseReload > start &&
+                   denseDates.contains { $0 > denseReload && bells.contains($0) },
+                   "A crowded grid reduces the number of archived copies and retains the next bell")
     }
 
     private static func checkWidgetTimelines() throws {

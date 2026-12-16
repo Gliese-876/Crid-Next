@@ -123,22 +123,23 @@ struct WeekWidgetView: View {
         let calendar = ScheduleDate.calendar(in: timeZone)
         let current = calendar.isDate(day.date, inSameDayAs: now)
         let number = calendar.component(.day, from: day.date)
-        return VStack(spacing: 1) {
+        return VStack(spacing: 0) {
             CenteredGlyphs(day.date.formatted(.dateTime.weekday(.abbreviated).locale(locale)),
                            size: 10, weight: .medium).lineLimit(1)
+                .frame(height: 10).offset(y: -2)
             HStack(spacing: 2) {
-                CenteredGlyphs(String(number), size: 13, weight: .semibold)
+                CenteredGlyphs(String(number), size: 12, weight: .semibold)
+                    .frame(width: 20, height: 20)
+                    .foregroundStyle(current && ink.full ? (ink.dark ? Color.black : .white) : .primary)
+                    .background {
+                        if current { Circle().fill(ink.accent.opacity(ink.full ? 1 : 0.2)) }
+                    }
                 if extra > 0 { Text(verbatim: "+\(extra)").font(.system(size: 9, weight: .medium)).minimumScaleFactor(0.65) }
             }
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .foregroundStyle(current ? ink.accent : Color.primary)
-        .background {
-            if current {
-                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(ink.accent.opacity(0.14))
-            }
-        }
         .widgetAccentable(current)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(day.date, format: .dateTime.month().day().weekday()))

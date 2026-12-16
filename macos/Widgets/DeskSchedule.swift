@@ -1,5 +1,24 @@
 import Foundation
 
+/// Both columns of Today & Tomorrow align to the course rows, excluding the overflow label.
+struct AgendaLayout {
+    let rows: [WidgetDay.Band]
+    let more: Int
+    let spacing: CGFloat
+    let rowHeight: CGFloat
+    let rowsHeight: CGFloat
+
+    init(day: WidgetDay, now: Date, size: CGSize, tall: Bool) {
+        spacing = tall ? 7 : 4
+        let capacity = max(1, Int((size.height + spacing) / (tall ? 48 : 31)))
+        rows = day.visibleBands(maximumRows: capacity, columns: size.width >= 265 ? 2 : 1, at: now)
+        more = day.classCount - rows.reduce(0) { $0 + $1.items.count }
+        let available = size.height - (more > 0 ? 15 : 0)
+        rowHeight = max(1, min(tall ? 74 : 54, (available + spacing) / CGFloat(max(1, rows.count)) - spacing))
+        rowsHeight = rows.isEmpty ? size.height : CGFloat(rows.count) * (rowHeight + spacing) - spacing
+    }
+}
+
 /// Gaps use wall-clock minutes. A recess inside a joined display block is
 /// free time, while simultaneous classes occupy just one interval.
 struct DayAvailability {

@@ -1,4 +1,5 @@
 import AppKit
+import AppIntents
 import Foundation
 import QuartzCore
 import PDFKit
@@ -29,7 +30,8 @@ struct CoreChecks {
             ("Verified holiday notices and amendments", checkHolidayUpdates),
             ("On-device fallback and confirmed make-up dates", checkCalendarFallback),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
-            ("Week widget configuration and compact titles", checkWeekConfiguration),
+            ("Upgrading appearance-only widgets and choosing a week layout", checkWeekConfiguration),
+            ("Week widget compact titles", checkWeekTitles),
             ("Week widget layout choices, alignment and dense days", checkWeekGrid),
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
@@ -945,22 +947,37 @@ struct CoreChecks {
     }
 
     private static func checkWeekConfiguration() throws {
-        if #available(macOS 26, *) {
-            let preferences = WeekConfiguration()
-            try expect(preferences.weekLayout == .automatic, "A new week widget uses the automatic layout")
-            let second = WeekConfiguration()
-            second.layout = "rows"
-            let choices: [(String, WeekLayout)] = [
-                ("columns", .columns), ("rows", .rows), ("automatic", .automatic), ("unknown", .automatic)
-            ]
-            for (stored, layout) in choices {
-                preferences.layout = stored
-                let options: any ScheduleOptions = preferences
-                try expect(options.weekLayout == layout, "Read the saved layout identifier \(stored)")
-                try expect(second.weekLayout == .rows, "Each week widget keeps its own layout")
-            }
-            try expect(ScheduleConfiguration().weekLayout == .automatic, "Agenda widgets do not inherit week choices")
+        guard #available(macOS 26, *) else { return }
+        try expect(ScheduleConfiguration.persistentIdentifier == "ScheduleConfiguration",
+                   "Keep the configuration identifier used by all 2.3.0 widgets")
+        let preferences = ScheduleConfiguration()
+        try expect(preferences.weekLayout(for: .week) == .automatic, "A new week widget uses the automatic layout")
+        preferences.layout = nil
+        let source = WidgetInterface(appearance: .dark, language: .simplified)
+        let appearances: [(WidgetAppearance, AppAppearance)] = [
+            (.automatic, .system), (.app, .dark), (.light, .light), (.dark, .dark)
+        ]
+        for (saved, expected) in appearances {
+            preferences.appearance = saved
+            try expect(preferences.weekLayout(for: .week) == .automatic &&
+                       preferences.effective(source) == WidgetInterface(appearance: expected, language: .simplified),
+                       "A 2.3.0 widget with no layout keeps its appearance and language")
         }
+        let second = ScheduleConfiguration()
+        second.layout = "rows"
+        let choices: [(String, WeekLayout)] = [
+            ("columns", .columns), ("rows", .rows), ("automatic", .automatic), ("unknown", .automatic)
+        ]
+        for (stored, layout) in choices {
+            preferences.layout = stored
+            try expect(preferences.weekLayout(for: .week) == layout, "Read the saved layout identifier \(stored)")
+            try expect(second.weekLayout(for: .week) == .rows, "Each week widget keeps its own layout")
+            try expect(preferences.weekLayout(for: .today) == .automatic && preferences.weekLayout(for: .next) == .automatic,
+                       "Only the week widget uses a saved week layout")
+        }
+    }
+
+    private static func checkWeekTitles() throws {
         try expect(WeekGrid.title("数据结构", charactersPerLine: 3) == "数据\n结构",
                    "Balance four ideographs when only three fit per line")
         try expect(WeekGrid.title("Web应用开发", charactersPerLine: 3) == "Web应用\n开发",
@@ -1009,7 +1026,7 @@ struct CoreChecks {
                 try expect(tiles.allSatisfy { $0.top >= 0 && $0.height > 0 && $0.top + $0.height <= cardsHeight + 0.001 },
                            "Every tile fits in its day")
             }
-            try expect(columns[3][0].height > grid.rowHeight &&
+            try expect(columns[3][0].height > columns[3][1].height &&
                        columns[3][0].top + columns[3][0].height < columns[3][1].top &&
                        columns[3][1].top == columns[4][3].top,
                        "Joined classes use free space without moving evening classes")
@@ -1024,7 +1041,8 @@ struct CoreChecks {
                    "Weekends keep the same share of the grid even without classes")
 
         let compact = WeekGrid(size: CGSize(width: 266, height: 226), days: weekdays)
-        try expect(compact.rowHeight >= 42 && compact.tiles(for: weekdays[4], at: monday).count == 4,
+        let compactTiles = compact.tiles(for: weekdays[4], at: monday)
+        try expect(compactTiles.count == 4 && compactTiles.allSatisfy { $0.height >= WeekGrid.twoLineHeight },
                    "Use empty time slots for wrapping before hiding classes on a small square widget")
 
         let overlap = day(0, [480, 480, 900], longAt: 0)
@@ -1040,8 +1058,24 @@ struct CoreChecks {
         let final = try unwrap(busy.classes.last)
         let visible = dense.tiles(for: busy, at: final.start)
         try expect(visible.count == dense.capacity && visible.last?.lesson.id == final.id &&
-                   dense.headerHeight + CGFloat(dense.capacity) * (dense.rowHeight + dense.rowSpacing) <= short.height + 0.001,
+                   visible.allSatisfy { $0.showsTime && dense.headerHeight + dense.rowSpacing + $0.top + $0.height <= short.height + 0.001 },
                    "The current class fits, with the overflow count in the header")
+
+        let nine = day(0, [480, 535, 600, 655, 840, 895, 960, 1015, 1140])
+        let tuesday = day(1, [960])
+        let mixed = [nine, tuesday] + days.dropFirst(2)
+        for width in [266.0, 308, 684] {
+            let grid = WeekGrid(size: CGSize(width: width, height: 277), days: mixed)
+            let full = grid.tiles(for: nine, at: monday)
+            let single = try unwrap(grid.tiles(for: tuesday, at: monday).first)
+            try expect(full.count == 8 && full.allSatisfy(\.showsTime) && single.showsTime &&
+                       single.height > full[0].height && single.lesson.startMinute == 960,
+                       "Nine Monday classes leave room for Tuesday's start time in its own column")
+            let exact = WeekGrid(size: CGSize(width: width, height: 300), days: mixed)
+            let all = exact.tiles(for: nine, at: monday)
+            try expect(all.count == 9 && all.allSatisfy(\.showsTime),
+                       "Keep the last start time when nine rows fit exactly")
+        }
     }
 
     private static func checkWidgetTimelines() throws {

@@ -30,34 +30,35 @@ enum WidgetAppearance: String, AppEnum {
     ]
 }
 
-protocol ScheduleOptions {
-    var appearance: WidgetAppearance { get }
-    var weekLayout: WeekLayout { get }
-}
-
-@available(macOS 14, *)
-struct ScheduleConfiguration: WidgetConfigurationIntent, ScheduleOptions {
+// All three widgets shipped with this intent in 2.3.0. Changing its identity
+// prevents WidgetKit from delivering saved configurations to the provider.
+@available(macOS 26, *)
+struct ScheduleConfiguration: WidgetConfigurationIntent {
     static let title: LocalizedStringResource = "Timetable Appearance"
     @Parameter(title: "Appearance", default: .automatic)
     var appearance: WidgetAppearance
 
-    var weekLayout: WeekLayout { .automatic }
-}
+    // Existing widgets have no layout field. A missing value must be valid.
+    @Parameter(title: "Week Layout", default: "automatic", optionsProvider: WeekLayoutOptions())
+    var layout: String?
 
-// Today also supports .systemLarge, so the family alone cannot identify a week widget.
-@available(macOS 26, *)
-struct WeekConfiguration: WidgetConfigurationIntent, ScheduleOptions {
-    static let title: LocalizedStringResource = "Week Timetable"
-    @Parameter(title: "Appearance", default: .automatic)
-    var appearance: WidgetAppearance
+    static var parameterSummary: some ParameterSummary {
+        When(widgetFamily: .oneOf, [.systemLarge, .systemExtraLarge]) {
+            Summary {
+                \.$appearance
+                \.$layout
+            }
+        } otherwise: {
+            Summary { \.$appearance }
+        }
+    }
 
-    @Parameter(title: "Layout", default: "automatic", optionsProvider: WeekLayoutOptions())
-    var layout: String
+    func weekLayout(for mode: ScheduleWidgetMode) -> WeekLayout {
+        // The large Today widget shares a family with the week widget.
+        guard mode == .week, let layout else { return .automatic }
+        return WeekLayout(rawValue: layout) ?? .automatic
+    }
 
-    var weekLayout: WeekLayout { WeekLayout(rawValue: layout) ?? .automatic }
-}
-
-extension ScheduleOptions {
     func effective(_ source: WidgetInterface) -> WidgetInterface {
         var result = source
         switch appearance {

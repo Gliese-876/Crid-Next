@@ -175,7 +175,7 @@ struct WeekWidgetView: View {
         let active = lesson.isInClass(at: now)
         let wide = width >= WeekGrid.wideColumnWidth
         let inset: CGFloat = wide ? 5 : (width < 42 ? 1.25 : 2)
-        let showTime = tile.height >= 28
+        let showTime = tile.showsTime
         let showRoom = wide && tile.height >= 58 && !lesson.location.isEmpty
         let showEnd = !wide && lesson.isLongBlock && tile.height >= 58
         // Keep the time readable even when an exam symbol is present.

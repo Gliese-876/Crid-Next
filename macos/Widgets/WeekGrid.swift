@@ -1,18 +1,19 @@
 import Foundation
 
-/// Days always run left to right. Align equal start times whenever the shared
-/// rows are tall enough for a course name and a time. In a dense week only
-/// the vertical gaps disappear, never the seven day columns.
+/// Align matching starts when they fit. Otherwise each day uses its own
+/// vertical space, so a busy day cannot hide times on the rest of the week.
 struct WeekGrid {
     struct Tile: Identifiable {
         let lesson: WidgetClass
         let top: CGFloat
         let height: CGFloat
         var id: WidgetClass.ID { lesson.id }
+        var showsTime: Bool { height >= WeekGrid.minimumTimedHeight }
     }
 
     static let compactColumnWidth: CGFloat = 40
     static let wideColumnWidth: CGFloat = 64
+    private static let minimumTimedHeight: CGFloat = 28
     static let twoLineHeight: CGFloat = 42
 
     // All seven days use this same width, including empty weekends.
@@ -20,7 +21,6 @@ struct WeekGrid {
     let columnSpacing: CGFloat
     let headerHeight: CGFloat = 30
     let rowSpacing: CGFloat = 2
-    let rowHeight: CGFloat
     let capacity: Int
     private let available: CGFloat
     private let starts: [Int]?
@@ -31,14 +31,11 @@ struct WeekGrid {
         columnWidth = max(0, (size.width - columnSpacing * (columns - 1)) / columns)
         available = max(0, size.height - headerHeight - rowSpacing)
         let height = available + rowSpacing
-        capacity = max(1, Int(height / (22 + rowSpacing)))
+        capacity = max(1, Int(height / (Self.minimumTimedHeight + rowSpacing)))
         // On the smallest widgets even the time barely fits across a
         // column. Reclaim empty vertical slots before reducing title lines.
-        let slotHeight: CGFloat = columnWidth < Self.compactColumnWidth ? Self.twoLineHeight : 28
+        let slotHeight = columnWidth < Self.compactColumnWidth ? Self.twoLineHeight : Self.minimumTimedHeight
         starts = Self.sharedStarts(days, limit: Int(height / (slotHeight + rowSpacing)))
-        let busiest = days.lazy.map(\.classCount).max() ?? 0
-        let rows = max(1, starts?.count ?? min(busiest, capacity))
-        rowHeight = max(0, min(64, height / CGFloat(rows) - rowSpacing))
     }
 
     /// Merge the already sorted daily lists. Simultaneous classes in a
@@ -63,6 +60,9 @@ struct WeekGrid {
 
     func tiles(for day: WidgetDay, at now: Date) -> [Tile] {
         let visible = day.visibleClasses(maximum: capacity, at: now)
+        guard !visible.isEmpty else { return [] }
+        let rows = starts?.count ?? visible.count
+        let rowHeight = max(0, min(64, (available + rowSpacing) / CGFloat(rows) - rowSpacing))
         var row = 0
         return visible.enumerated().map { index, lesson in
             if let starts {

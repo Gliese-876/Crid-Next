@@ -86,7 +86,13 @@ private struct WeekPage: View, Equatable {
         let today = self.today
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                Spacer().frame(width: axisWidth)
+                timeColumn {
+                    if let progress = engine.semesterProgress(on: today) {
+                        SemesterRing(progress: progress)
+                    } else {
+                        Spacer()
+                    }
+                }
                 ForEach(days) { day in dayHeader(day, isToday: day.date == today) }
             }
             .padding(.trailing, trailingInset)
@@ -155,8 +161,9 @@ private struct WeekPage: View, Equatable {
                                     width: dayWidth, height: height)
                     }
                     HStack(spacing: 0) {
-                        hourLabels(from: start, through: end, scale: scale)
-                            .frame(width: axisWidth)
+                        timeColumn {
+                            hourLabels(from: start, through: end, scale: scale)
+                        }
                         ForEach(days) { day in
                             let tint: Color = day.status.holiday != nil ? Color.orange.opacity(0.045)
                                 : day.date == today ? Color.accentColor.opacity(0.045) : .clear
@@ -170,8 +177,10 @@ private struct WeekPage: View, Equatable {
                             let lower = min(end, rest.end)
                             if upper < lower {
                                 HStack(spacing: 0) {
-                                    Text(rest.kind == .lunch ? "Lunch" : "Dinner").font(.caption2)
-                                        .foregroundStyle(.secondary).frame(width: axisWidth)
+                                    timeColumn {
+                                        Text(rest.kind == .lunch ? "Lunch" : "Dinner")
+                                            .font(.caption2).foregroundStyle(.secondary)
+                                    }
                                     Color.secondary.opacity(0.055)
                                 }
                                 .padding(.trailing, trailingInset)
@@ -222,14 +231,18 @@ private struct WeekPage: View, Equatable {
         }
     }
 
+    // The inset belongs to the entire time column, including the ring above it.
+    private func timeColumn<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content().padding(.leading, 8).frame(width: axisWidth)
+    }
+
     private func hourLabels(from start: Int, through end: Int, scale: CGFloat) -> some View {
-        Color.clear.overlay(alignment: .topTrailing) {
+        Color.clear.overlay(alignment: .top) {
             ForEach(Array(stride(from: start, through: end, by: 60)), id: \.self) { minute in
                 Text(ScheduleTime.format(minute))
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .padding(.trailing, 8)
                     .offset(y: topPadding + CGFloat(minute - start) * scale - 6)
             }
         }
@@ -339,6 +352,28 @@ private struct WeekPage: View, Equatable {
         }
         .padding(14)
         .frame(width: 312, alignment: .leading)
+    }
+}
+
+private struct SemesterRing: View {
+    let progress: ScheduleEngine.SemesterProgress
+
+    var body: some View {
+        let label = Text("\(progress.elapsed) of \(progress.total) days elapsed")
+        ZStack {
+            Circle().stroke(Color.accentColor.opacity(0.16), lineWidth: 3)
+            Circle().trim(from: 0, to: progress.fraction)
+                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text(verbatim: "\(progress.percent)%")
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
+        }
+        .frame(width: 34, height: 34)
+        .help(label)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Semester progress")
+        .accessibilityValue(label)
     }
 }
 

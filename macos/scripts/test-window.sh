@@ -26,7 +26,7 @@ sed -i '' -e '/^    static func forApp()/,/^    }/d' -e '/^    static func loadA
     -e '/^    private static let localWidgetSnapshotURL:/,/^    }()/c\
     private static var localWidgetSnapshotURL: URL? { WindowJourney.snapshot }
 ' "$src/TimetableStorage.swift"
-sed '/^struct ScheduleWidgetTimeline:/,/^}/d' Widgets/ScheduleWidgetTimeline.swift > "$src/WidgetSchedule.swift"
+cp Widgets/ScheduleWidgetTimeline.swift Widgets/DeskSchedule.swift "$src/"
 sed -i '' -e '/^import EventKit/d' -e '/^    static var authorized:/,$d' "$src/HolidayUpdate.swift"
 cat >> "$src/HolidayUpdate.swift" <<'SWIFT'
     static let authorized = false
@@ -54,6 +54,11 @@ cp scripts/WindowJourney.swift "$src"
 sed -i '' '/\.accessibilityValue(expanded/a\
         .background(DisclosureHitProbe(expanded: expanded))
 ' "$src/DisclosureRow.swift"
+sed -i '' -e '/SemesterRing(progress: progress)$/a\
+                            .background(TimeColumnProbe(ring: true))
+' -e '/Text(ScheduleTime.format(minute))$/a\
+                    .background(TimeColumnProbe(ring: false))
+' "$src/WeekBoard.swift"
 # Exercise WebKit and file downloads without visiting a live sign-in page.
 sed -i '' -e 's|view.load(URLRequest(url: entry))|view.loadHTMLString("<html><body>Campus</body></html>", baseURL: entry)|' \
     -e '/Button("Open in Browser"/s/$/.keyboardShortcut("3")/' \

@@ -10,7 +10,7 @@ The [Mac icon](../../macos/Configuration/AppIcon.icon) and [Android adaptive ico
 
 The [Android timetable](week-material.png), [Android agenda](today-android-dark.png) and [Mac window](week-macos.png) show version 2.3.0 with fictional classes and exams.
 
-The [illustration sources](../../tools/draw-illustrations.swift) describe the paths and palettes behind the [light and dark Android drawings](illustrations/). The artwork was redrawn as editable curves from original generated studies. The [Android widget](widget-android-week.png) and [Mac widget](widget-mac-week.png) use the same fictional timetable. The [compact Android board](widget-android-rows.png) and [wide Android board](widget-android-columns.png) show how a second fictional schedule adapts to the available space. Each preview was rendered with its platform’s native components.
+The [illustration sources](../../tools/draw-illustrations.swift) describe the paths and palettes behind the [light and dark Android drawings](illustrations/). The artwork was redrawn as editable curves from original generated studies. The [Android week list](widget-android-week.png) shows a fictional schedule. A second example appears in the Android [rows](widget-android-rows.png), [columns](widget-android-columns.png), [horizontal layout](widget-android-compact.png) and [size comparison](widget-android-sizes.png), as well as the Mac [weekly views](widget-mac-week.png) and [calendar](widget-mac-month.png). Each preview uses its platform’s native components.
 
 ## Brand icons
 

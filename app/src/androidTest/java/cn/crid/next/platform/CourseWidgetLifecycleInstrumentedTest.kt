@@ -34,18 +34,18 @@ class CourseWidgetLifecycleInstrumentedTest {
     private val context get() = instrumentation.targetContext
     private val preferences get() = context.getSharedPreferences(CourseWidgets.PREFS, Context.MODE_PRIVATE)
     private val ids = listOf(970171, 970172, 970173, 970174, 970175)
-    private val previousThemes = mutableMapOf<Int, String?>()
+    private val previousSettings = mutableMapOf<String, String?>()
     private val today = LocalDate.of(2026, 9, 23)
 
     @Before fun savePreferences() {
-        ids.forEach { previousThemes[it] = preferences.getString("theme:$it", null) }
+        for (id in ids) for (key in listOf("theme:$id", "board:$id")) {
+            previousSettings[key] = preferences.getString(key, null)
+        }
     }
 
     @After fun restorePreferences() {
         preferences.edit().apply {
-            previousThemes.forEach { (id, theme) ->
-                if (theme == null) remove("theme:$id") else putString("theme:$id", theme)
-            }
+            previousSettings.forEach { (key, value) -> putString(key, value) }
         }.commit()
     }
 
@@ -132,6 +132,20 @@ class CourseWidgetLifecycleInstrumentedTest {
         CourseWidgetProvider().onDeleted(context, intArrayOf(ids[0]))
         assertFalse(preferences.contains("theme:${ids[0]}"))
         assertEquals("LIGHT", preferences.getString("theme:${ids[1]}", null))
+    }
+
+    @Test fun eachBoardRetainsItsOwnLayoutWhenTheLauncherReassignsIds() {
+        preferences.edit().putString("board:${ids[0]}", "COLUMNS")
+            .putString("board:${ids[1]}", "ROWS").commit()
+        val provider = CourseWidgetProvider()
+        provider.onRestored(context, intArrayOf(ids[0], ids[1]), intArrayOf(ids[1], ids[2]))
+        fun saved(index: Int) = BoardLayout.saved(preferences.getString("board:${ids[index]}", null))
+        assertEquals(BoardLayout.AUTO, saved(0))
+        assertEquals(BoardLayout.COLUMNS, saved(1))
+        assertEquals(BoardLayout.ROWS, saved(2))
+        provider.onDeleted(context, intArrayOf(ids[1]))
+        assertEquals(BoardLayout.AUTO, saved(1))
+        assertEquals(BoardLayout.ROWS, saved(2))
     }
 
     @Test fun restoreMovesThemesBeforeUpdatingAndPreservesOtherWidgetInstances() {

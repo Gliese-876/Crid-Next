@@ -313,7 +313,7 @@ class ExportInstrumentedTest {
         (0..15).forEach { index -> assertTrue("Every course must remain on the single day page", allText.contains("Overflowcourse${index.toString().padStart(2, '0')}")) }
     }
 
-    @Test fun dayUsesOneWideColumnWithDaypartsAndOnlyActualCourses() = runBlocking<Unit> {
+    @Test fun dayUsesSideBySideConflictsWithDaypartsAndOnlyActualCourses() = runBlocking<Unit> {
         val day = LocalDate.parse("2026-09-28")
         val actual = listOf(
             Triple("Morning lecture", "09:00", "10:00"),
@@ -329,12 +329,10 @@ class ExportInstrumentedTest {
             day, day, ExportFormat.PNG, 1)
         val page = TimetableExporter(context).inspect(request).single()
         assertEquals("Today shows one card per actual display course", actual.size, page.cardBounds.size)
-        assertEquals("All cards share the same left and right edges", 1,
-            page.cardBounds.map { it.left to it.right }.distinct().size)
-        assertTrue("Daily cards use most of the page width", page.cardBounds.all { it.right - it.left > page.width * .7f })
-        page.cardBounds.zipWithNext().forEach { (before, after) ->
-            assertTrue("Simultaneous daily cards stack vertically", before.bottom <= after.top)
-        }
+        val (a, b, c, d) = page.cardBounds
+        assertTrue("Simultaneous daily cards share one row", a.top == b.top && a.right < b.left)
+        assertTrue("Uncontested cards regain the full width", c.right - c.left > page.width * .7f)
+        assertTrue(maxOf(a.bottom, b.bottom) < c.top && c.bottom < d.top)
         page.cardTexts.forEach { raw ->
             val card = comparableText(raw)
             assertTrue("Daily cards label their location", card.contains("Location:"))
@@ -352,7 +350,7 @@ class ExportInstrumentedTest {
         assertNoDetailList(text)
     }
 
-    @Test fun timetableViewsMergeOverlapsWithoutWideningWeekdayColumns() = runBlocking<Unit> {
+    @Test fun timetableViewsSplitOverlapsWithoutWideningWeekdayColumns() = runBlocking<Unit> {
         val day = LocalDate.parse("2026-09-21")
         val term = semester.copy(startDate = day.toString(), endDate = day.plusDays(6).toString(), weeks = 1)
         fun course(name: String, date: LocalDate, room: String, teacher: String) = Course(name = name, lessons = listOf(
@@ -368,18 +366,16 @@ class ExportInstrumentedTest {
             val page = exporter.inspect(request).single()
             val ungroupedPage = exporter.inspect(request.copy(plan = plan.copy(courses = listOf(first, nextDay)))).single()
             assertEquals("$view keeps its fixed weekday widths when courses overlap", ungroupedPage.width, page.width)
-            assertEquals("Two overlapping courses occupy one timetable cell", 2, page.cardBounds.size)
-            val firstBounds = page.cardBounds[0]
-            val nextBounds = page.cardBounds[1]
-            assertEquals("All weekday cells have the same width", firstBounds.right - firstBounds.left,
-                nextBounds.right - nextBounds.left, .01f)
-            assertTrue("The next day's cell remains in the next column", nextBounds.left > firstBounds.right)
-            val merged = page.cardTexts.map(::comparableText).single { it.contains(comparableText(first.name)) }
-            assertTrue("A merged cell retains both complete course names",
-                merged.contains(comparableText("${first.name} / ${second.name}")))
-            assertTrue("Both locations precede the teacher list", merged.indexOf("RoomA") in 0 until merged.indexOf("TeacherA") &&
-                merged.indexOf("RoomB") in 0 until merged.indexOf("TeacherA"))
-            assertTrue("A merged cell retains both teachers", merged.contains("TeacherA") && merged.contains("TeacherB"))
+            assertEquals(3, page.cardBounds.size)
+            val (left, right, next) = page.cardBounds
+            assertEquals(left.top, right.top, .01f)
+            assertEquals(left.bottom, right.bottom, .01f)
+            assertTrue(left.right < right.left && right.right < next.left)
+            assertEquals(next.right - next.left, right.right - left.left, .01f)
+            for ((name, room, teacher) in listOf(Triple(first.name, "RoomA", "TeacherA"), Triple(second.name, "RoomB", "TeacherB"))) {
+                val card = page.cardTexts.map(::comparableText).single { it.contains(comparableText(name)) }
+                assertTrue(card.indexOf(room) in 0 until card.indexOf(teacher))
+            }
             val text = comparableText(exportAndCompare("grouped-${view.name.lowercase()}", request,
                 File(output, "grouped-comparison.tsv"), exporter).single())
             plan.courses.forEach { item -> assertEquals("Every name appears once without a repeated list below", 1,

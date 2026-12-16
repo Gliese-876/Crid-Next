@@ -7,57 +7,58 @@
         android:textColor="@color/widget_preview_accent" android:paddingBottom="6dp" />
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent"
         android:orientation="vertical" android:baselineAligned="false">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp"
-            android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_secondary">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_monday" />
-            <TextView style="@style/WidgetReading.Time" android:layout_width="52dp" android:text="@string/widget_sample_start" />
-            <TextView style="@style/WidgetReading.Title" android:textSize="13sp"
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_monday" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_primary"
+                android:text="@string/preview_math" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_secondary"
                 android:text="@string/preview_studio" />
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp"
-            android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_primary">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_tuesday" />
-            <TextView style="@style/WidgetReading.Time" android:layout_width="52dp" android:text="@string/widget_sample_morning" />
-            <TextView style="@style/WidgetReading.Title" android:textSize="13sp"
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_tuesday" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_secondary"
+                android:text="@string/preview_studio" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_tertiary"
+                android:text="@string/preview_seminar" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_primary"
                 android:text="@string/preview_math" />
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp"
-            android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_tertiary">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_wednesday" />
-            <TextView style="@style/WidgetReading.Time" android:layout_width="52dp" android:text="@string/widget_sample_evening" />
-            <TextView style="@style/WidgetReading.Title" android:textSize="13sp"
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_wednesday" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_tertiary"
                 android:text="@string/preview_seminar" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_primary"
+                android:text="@string/preview_math" />
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_thursday" />
-            <TextView style="@style/WidgetReading" android:paddingStart="52dp" android:paddingEnd="0dp"
-                android:text="@string/platform_widget_day_off" />
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp"
-            android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_secondary">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_friday" />
-            <TextView style="@style/WidgetReading.Time" android:layout_width="52dp" android:text="@string/widget_sample_evening" />
-            <TextView style="@style/WidgetReading.Title" android:textSize="13sp"
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_thursday" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_secondary"
                 android:text="@string/preview_studio" />
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp"
-            android:background="@drawable/widget_course_fill" android:backgroundTint="@color/widget_preview_tertiary">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_saturday" />
-            <TextView style="@style/WidgetReading.Time" android:layout_width="52dp" android:text="@string/widget_sample_morning" />
-            <TextView style="@style/WidgetReading.Title" android:textSize="13sp"
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_friday" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_secondary"
+                android:text="@string/preview_studio" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_tertiary"
                 android:text="@string/preview_seminar" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_primary"
+                android:text="@string/preview_math" />
         </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-            android:layout_marginVertical="2dp" android:gravity="center_vertical" android:baselineAligned="false" android:paddingHorizontal="10dp">
-            <TextView style="@style/WidgetReading.Time" android:layout_width="56dp" android:text="@string/preview_sunday" />
-            <TextView style="@style/WidgetReading" android:paddingStart="52dp" android:paddingEnd="0dp"
-                android:text="@string/platform_widget_day_off" />
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_saturday" />
+            <TextView style="@style/WidgetReading.Board" android:backgroundTint="@color/widget_preview_primary"
+                android:text="@string/preview_math" />
+        </LinearLayout>
+        <LinearLayout style="@style/BoardPreviewRow">
+            <TextView style="@style/WidgetReading.Time" android:layout_width="40dp"
+                android:gravity="center" android:text="@string/preview_sunday" />
+            <TextView style="@style/WidgetReading.Board" android:background="@null" android:text="@string/platform_widget_day_off" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

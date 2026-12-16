@@ -430,3 +430,6 @@
 "No classes today" = "今日无课";
 "Today’s classes have ended" = "今日课程已结束";
 "Today’s events have ended" = "今日安排已结束";
+"Semester progress" = "学期进度";
+"%lld of %lld days elapsed" = "已过 %lld 天，共 %lld 天";
+"Time remaining" = "剩余时间";

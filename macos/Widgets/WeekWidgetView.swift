@@ -4,7 +4,7 @@ import WidgetKit
 struct WeekWidgetView: View {
     @Environment(\.locale) private var locale
     @Environment(\.timeZone) private var timeZone
-    @Environment(\.widgetRenderingMode) private var mode
+    @Environment(\.deskInk) private var ink
     let week: WidgetWeek
     let now: Date
     let layout: WeekLayout
@@ -15,7 +15,7 @@ struct WeekWidgetView: View {
     private static let timeFont = Font.system(size: 10).monospacedDigit()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             heading
             GeometryReader { geometry in
                 if layout.usesColumns(width: geometry.size.width) {
@@ -35,7 +35,7 @@ struct WeekWidgetView: View {
         return VStack(spacing: 4) {
             ForEach(week.days) { day in
                 let selected = day.visibleClasses(maximum: capacity, at: now)
-                let width = max(1, min(180, (room + 4) / CGFloat(max(1, selected.count)) - 4))
+                let width = max(1, min(310, (room + 4) / CGFloat(max(1, selected.count)) - 4))
                 Link(destination: WidgetDay.url(day.date)) {
                     HStack(spacing: 6) {
                         header(day, extra: day.classCount - selected.count)
@@ -44,12 +44,14 @@ struct WeekWidgetView: View {
                             if let holiday = day.holiday {
                                 holidayLabel(holiday)
                             } else {
-                                Color.secondary.opacity(0.16).frame(maxWidth: .infinity).frame(height: 0.5)
+                                Text("No classes").font(.caption).foregroundStyle(ink.subdued)
+                                    .padding(.leading, 7)
+                                Rectangle().fill(ink.hairline).frame(maxWidth: .infinity).frame(height: 0.5)
                             }
                         } else {
                             HStack(spacing: 4) {
                                 ForEach(selected) { item in
-                                    rowCell(item).frame(width: width)
+                                    rowCell(item, width: width).frame(width: width)
                                 }
                             }
                         }
@@ -76,9 +78,9 @@ struct WeekWidgetView: View {
                         } else {
                             ZStack(alignment: .topLeading) {
                                 ForEach(tiles) { tile in
-                                    columnCell(tile, width: grid.columnWidth)
-                                        .frame(width: grid.columnWidth, height: tile.height)
-                                        .offset(y: tile.top)
+                                    columnCell(tile, width: tile.width)
+                                        .frame(width: tile.width, height: tile.height)
+                                        .offset(x: tile.left, y: tile.top)
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -98,29 +100,24 @@ struct WeekWidgetView: View {
     }
 
     private var heading: some View {
-        let active = week.days.last(where: { $0.date <= now })?.activeClass(at: now)
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 8) {
-                if let number = week.number {
-                    Text("Week \(number)").font(.headline).lineLimit(1).widgetAccentable()
-                }
-                Text(verbatim: week.name).font(.callout.weight(.medium)).lineLimit(1).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                if let active { WidgetLiveState(lesson: active) }
-                else if let start = week.days.first?.date, let end = week.days.last?.date {
-                    let format = Date.IntervalFormatStyle(locale: locale, timeZone: timeZone).month(.abbreviated).day()
-                    Text(verbatim: (start..<end).formatted(format)).font(.caption).lineLimit(1).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityAddTraits(.isHeader)
+        let active = week.days.first(where: { $0.activeClass(at: now) != nil })?.activeClass(at: now)
+        return HStack(spacing: 9) {
+            WeekTitle(week: week)
             if let active {
-                let summary = [active.timeRange, active.name, active.location].filter { !$0.isEmpty }.joined(separator: " · ")
-                HStack(alignment: .firstLineInk, spacing: 5) {
-                    WidgetEventSymbol(lesson: active)
-                    Text(summary)
-                        .firstLineInk(summary, size: NSFont.preferredFont(forTextStyle: .caption1).pointSize)
+                HStack(spacing: 5) {
+                    Image(systemName: active.isExam ? "pencil.and.list.clipboard" : "waveform")
+                    Text(verbatim: active.name).fontWeight(.semibold)
+                    if !active.location.isEmpty { Text(verbatim: active.location) }
+                    Spacer(minLength: 0)
+                    Text(verbatim: active.timeRange).monospacedDigit().layoutPriority(1)
                 }
-                .font(.caption.monospacedDigit()).lineLimit(1).privacySensitive()
+                .font(.callout).lineLimit(1).minimumScaleFactor(0.82)
+                .foregroundStyle(ink.course(active)).widgetAccentable().privacySensitive()
+            } else {
+                Text(verbatim: week.name).font(.callout.weight(.medium))
+                    .foregroundStyle(ink.subdued).lineLimit(1).privacySensitive()
+                Spacer(minLength: 0)
+                WeekRange(week: week).layoutPriority(1)
             }
         }
     }
@@ -139,11 +136,10 @@ struct WeekWidgetView: View {
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .foregroundStyle(current && mode == .fullColor ? Color.accentColor : Color.primary)
+        .foregroundStyle(current ? ink.accent : Color.primary)
         .background {
             if current {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(mode == .fullColor ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.18))
+                RoundedRectangle(cornerRadius: 11, style: .continuous).fill(ink.accent.opacity(0.14))
             }
         }
         .widgetAccentable(current)
@@ -152,20 +148,25 @@ struct WeekWidgetView: View {
         .accessibilityValue(extra > 0 ? Text("\(extra) more classes") : Text(""))
     }
 
-    private func rowCell(_ lesson: WidgetClass) -> some View {
+    private func rowCell(_ lesson: WidgetClass, width: CGFloat) -> some View {
         let active = lesson.isInClass(at: now)
-        return WidgetEvent(lesson: lesson, now: now, inset: 6) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstLineInk, spacing: 3) {
-                    WidgetEventSymbol(lesson: lesson)
-                    if active { Circle().frame(width: 4, height: 4) }
-                    Text(verbatim: lesson.name)
-                        .font(Self.courseFont).lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                        .firstLineInk(lesson.name, size: Self.courseSize, weight: .semibold)
+        return WidgetEvent(lesson: lesson, now: now, inset: 7) {
+            HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 3) {
+                        WidgetEventSymbol(lesson: lesson)
+                        if active { Image(systemName: "waveform").imageScale(.small) }
+                        Text(verbatim: lesson.name).lineLimit(1).minimumScaleFactor(0.85)
+                    }
+                    .font(.system(size: width >= 122 ? 13 : 11, weight: .semibold))
+                    Text(verbatim: lesson.timeRange).font(Self.timeFont)
+                        .opacity(0.84).lineLimit(1).minimumScaleFactor(0.8)
                 }
-                Text(verbatim: lesson.timeRange)
-                    .font(Self.timeFont).opacity(0.84).lineLimit(1).minimumScaleFactor(0.8)
+                .layoutPriority(1)
+                if width >= 132 && !lesson.location.isEmpty {
+                    Spacer(minLength: 0)
+                    Text(verbatim: lesson.location).lineLimit(1).font(.caption).opacity(0.88)
+                }
             }
         }
     }
@@ -174,7 +175,7 @@ struct WeekWidgetView: View {
         let lesson = tile.lesson
         let active = lesson.isInClass(at: now)
         let wide = width >= WeekGrid.wideColumnWidth
-        let inset: CGFloat = wide ? 5 : (width < 42 ? 1.25 : 2)
+        let inset: CGFloat = wide ? 6 : (width < 42 ? 1.25 : 2)
         let showTime = tile.showsTime
         let showRoom = wide && tile.height >= 58 && !lesson.location.isEmpty
         let showEnd = !wide && lesson.isLongBlock && tile.height >= 58
@@ -197,12 +198,11 @@ struct WeekWidgetView: View {
                         .multilineTextAlignment(.leading)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(Self.courseFont)
+                .font(wide && tile.height >= 58 ? .system(size: 12, weight: .semibold) : Self.courseFont)
                 if showTime {
                     Spacer(minLength: 0)
                     HStack(spacing: 1) {
                         if !symbolInTitle { WidgetEventSymbol(lesson: lesson) }
-                        if active { Circle().frame(width: 3, height: 3) }
                         Text(verbatim: wide ? lesson.timeRange : ScheduleTime.format(lesson.startMinute))
                             .lineLimit(1)
                     }
@@ -216,7 +216,7 @@ struct WeekWidgetView: View {
                     Text(verbatim: lesson.location).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
-            .padding(.vertical, lines == 3 && showEnd ? 0 : tile.height >= 60 ? 3 : 1)
+            .padding(.vertical, lines == 3 && showEnd ? 0 : tile.height >= 60 ? 5 : 1)
         }
     }
 }

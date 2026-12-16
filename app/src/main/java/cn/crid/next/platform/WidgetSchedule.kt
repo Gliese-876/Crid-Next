@@ -94,6 +94,11 @@ internal class WidgetAgenda(
     // Compare the projected objects from this refresh, never just a title or a merged time span.
     fun contains(course: Occurrence): Boolean = active.any { it === course }
 
+    fun resumesAt(course: Occurrence): LocalTime? {
+        if (course.date != date || now < course.start || now >= course.end || contains(course)) return null
+        return groups.firstOrNull { it.representative === course }?.upcoming(date, now)?.start
+    }
+
     fun focus(limit: Int): List<Occurrence> = if (compact.size <= limit) compact else compact.take(limit)
 
     /** Keep the agenda chronological, reserving slots for ongoing exams and classes first. */
@@ -101,7 +106,9 @@ internal class WidgetAgenda(
         if (courses.size <= limit) return courses
         if (limit <= 0) return emptyList()
         if (courses.first().date != date) return courses.take(limit)
-        val selected = active.take(limit).toMutableList()
+        // A weekly column may be showing just one set of simultaneous meetings.
+        val selected = active.asSequence().filter { live -> courses.any { it === live } }
+            .take(limit).toMutableList()
         for (course in courses) {
             if (selected.size == limit) break
             if (course.isActual && course.end > now && !contains(course)) selected += course

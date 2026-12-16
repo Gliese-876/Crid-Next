@@ -1,5 +1,31 @@
 import Foundation
 
+protocol TimedMeeting {
+    var startMinute: Int { get }
+    var endMinute: Int { get }
+}
+
+extension ScheduledLesson: TimedMeeting {}
+
+extension Array where Element: TimedMeeting {
+    /// The input covers one day in chronological order. A meeting starting
+    /// when the previous one ends belongs to the next band.
+    var timeBands: [Range<Int>] {
+        guard let first else { return [] }
+        var bands: [Range<Int>] = []
+        var start = 0, end = first.endMinute
+        for i in indices.dropFirst() {
+            if self[i].startMinute >= end {
+                bands.append(start..<i)
+                start = i
+            }
+            end = Swift.max(end, self[i].endMinute)
+        }
+        bands.append(start..<count)
+        return bands
+    }
+}
+
 enum BreakDisplay: String, CaseIterable, Sendable {
     case none, lunch, evening, both
 }

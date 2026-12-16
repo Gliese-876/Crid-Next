@@ -186,7 +186,8 @@ class TimetableExporter(context: Context) {
         val height get() = size * 1.38f
     }
     private data class Card(val occurrence: Occurrence, val records: List<Occurrence>, val span: MinuteSpan,
-        val lines: List<Line>, val height: Float, val padding: Float, val outOfWeek: Boolean, val holiday: Boolean, val swatch: CourseSwatch)
+        val lines: List<Line>, val height: Float, val padding: Float, val outOfWeek: Boolean, val holiday: Boolean, val swatch: CourseSwatch,
+        val lane: Int, val lanes: Int, val width: Float)
     private data class Day(val date: LocalDate?, val cards: List<Card>, val rest: Boolean)
     private data class CardPosition(val card: Card, val x: Float, val y: Float, val width: Float, val height: Float)
     private data class AgendaHeading(val period: TodayPeriod, val y: Float)
@@ -294,10 +295,12 @@ class TimetableExporter(context: Context) {
         val periodStarts = if (agenda) emptySet() else request.semester.periods.mapTo(HashSet()) { LocalTime.parse(it.start) }
         val periodEnds = if (agenda) emptySet() else request.semester.periods.mapTo(HashSet()) { LocalTime.parse(it.end) }
         val padding = if (agenda) DAY_CARD_PAD else CARD_PAD
-        val textWidth = (if (agenda) DAY_CARD_WIDTH else CARD_WIDTH) - padding * 2
         fun card(item: Occurrence, records: List<Occurrence>, span: MinuteSpan, items: List<Occurrence>,
-            out: Boolean, holiday: Boolean, status: String): Card {
+            out: Boolean, holiday: Boolean, status: String, lane: Int, lanes: Int): Card {
             checkpoint()
+            val width = if (agenda) (DAY_AXIS_WIDTH + DAY_GAP + DAY_CARD_WIDTH + DAY_GAP) / lanes - DAY_AXIS_WIDTH - 2 * DAY_GAP
+                else (CARD_WIDTH + GAP) / lanes - GAP
+            val textWidth = width - padding * 2
             val lines = mutableListOf<Line>()
             fun title(value: String, gap: Float = 0f, exam: Boolean = false) {
                 val size = if (agenda) 30f else 24f
@@ -322,15 +325,15 @@ class TimetableExporter(context: Context) {
                 items.forEachIndexed { index, entry ->
                     val gap = if (index == 0) 0f else 12f
                     title(courseNameSpacing(entry.course.name), gap, exam = entry.course.isExam)
-                    if (!agenda) field(time(entry))
+                    if (!agenda || items.size > 1) field(time(entry))
                     details(entry)
                 }
-            } else if (agenda) {
+            } else if (agenda && items.size == 1) {
                 title(courseNameSpacing(item.course.name))
                 details(item)
             } else {
                 // A custom endpoint has no period label, so include every range in title order.
-                val showTimes = items.any { it.start !in periodStarts || it.end !in periodEnds }
+                val showTimes = agenda || items.any { it.start !in periodStarts || it.end !in periodEnds }
                 val names = items.map { courseNameSpacing(it.course.name) }
                 title((if (showTimes) names else names.distinct()).joinToString(" / "))
                 if (showTimes) field(items.joinToString(" / ", transform = ::time))
@@ -342,20 +345,30 @@ class TimetableExporter(context: Context) {
             val height = lines.sumOf { (it.height + it.gapBefore).toDouble() }.toFloat() + padding * 2
             val swatch = CourseColors.swatch(courseColor(item.course), dark = palette.dark, outOfWeek = out,
                 holiday = holiday, surface = palette.background, exam = item.course.isExam)
-            return Card(item, records, span, lines, height, padding, out, holiday, swatch)
+            return Card(item, records, span, lines, height, padding, out, holiday, swatch, lane, lanes, width)
         }
-        val cards = if (agenda) displayCourses(occurrences).map { display ->
-            val item = display.representative
-            card(item, display.occurrences.distinctBy { it.lesson }, MinuteSpan(item.start.minuteOfDay(), item.end.minuteOfDay()),
-                listOf(item), false, false, "")
-        } else timetableGroups(occurrences).map { group ->
+        val cards = if (agenda) timetableGroups(occurrences).flatMap { group ->
+            val courses = group.courses
+            if (courses.size > 3) {
+                listOf(card(group.representative, courses.flatMap { it.occurrences.distinctBy { record -> record.lesson } },
+                    group.span, courses.map { it.representative }, false, false, "", 0, 1))
+            } else courses.mapIndexed { index, display ->
+                val item = display.representative
+                card(item, display.occurrences.distinctBy { it.lesson }, MinuteSpan(item.start.minuteOfDay(), item.end.minuteOfDay()),
+                    listOf(item), false, false, "", index, courses.size)
+            }
+        } else timetableGroups(occurrences, maximumLanes = 2).map { group ->
             val items = group.courses.sortedBy { !it.representative.isActual }.map { it.representative }
             val out = group.occurrences.all { OccurrenceStatus.OUT_OF_WEEK in it.statuses }
             val holiday = group.occurrences.all { OccurrenceStatus.HOLIDAY in it.statuses }
             val status = (items.map(words::status).filter { it.isNotBlank() }.distinct() +
-                if (group.hasConflict) listOf("${words.overlap} · ${group.conflictCourseCount}") else emptyList()).joinToString(" · ")
+                when {
+                    group.hasConflict -> listOf("${words.overlap} · ${group.conflictCourseCount}")
+                    group.lanes > 1 && group.representative.isActual -> listOf(words.overlap)
+                    else -> emptyList()
+                }).joinToString(" · ")
             card(group.representative, group.courses.flatMap { it.occurrences.distinctBy { record -> record.lesson } }, group.span,
-                items, out, holiday, status)
+                items, out, holiday, status, group.lane, group.lanes)
         }
         return Day(date, cards, schedule.isHoliday(date))
     }
@@ -371,19 +384,23 @@ class TimetableExporter(context: Context) {
         val headings = mutableListOf<AgendaHeading>()
         val positions = mutableListOf<CardPosition>()
         var y = 0f
-        TodayPeriod.entries.forEach { period ->
-            val indices = cards.indices.filter { todayPeriod(cards[it].occurrence.start) == period }
-            if (indices.isEmpty()) return@forEach
-            if (headings.isNotEmpty()) y += 24f
-            headings += AgendaHeading(period, y)
-            y += 48f
-            indices.forEach { index ->
+        for (first in cards.indices) {
+            if (cards[first].lane != 0) continue
+            val period = todayPeriod(cards[first].occurrence.start)
+            if (headings.lastOrNull()?.period != period) {
+                if (headings.isNotEmpty()) y += 24f
+                headings += AgendaHeading(period, y)
+                y += 48f
+            }
+            val indices = first until first + cards[first].lanes
+            for (index in indices) {
                 val original = cards[index]
                 val padding = scale.verticalPaddingPixels(original.span.end - original.span.start).toFloat()
                 val card = original.copy(height = content[index].toFloat(), padding = padding)
-                positions += CardPosition(card, DAY_AXIS_WIDTH + DAY_GAP, y, DAY_CARD_WIDTH, heights[index].toFloat())
-                y += heights[index] + DAY_GAP
+                val left = DAY_AXIS_WIDTH + DAY_GAP + card.lane * (card.width + DAY_AXIS_WIDTH + 2 * DAY_GAP)
+                positions += CardPosition(card, left, y, card.width, heights[index].toFloat())
             }
+            y += indices.maxOf { heights[it] } + DAY_GAP
         }
         return Tile(week, days, emptyList(), positions, headings, DAY_AXIS_WIDTH + DAY_GAP + DAY_CARD_WIDTH, maxOf(120f, y))
     }
@@ -402,7 +419,8 @@ class TimetableExporter(context: Context) {
     private fun measureGrid(request: ExportRequest, week: ExportWeek, days: List<Day>, axis: Map<Int, Float>): Tile {
         val cards = days.flatMapIndexed { index, day -> day.cards.map { card ->
             val top = axis.getValue(card.span.start)
-            CardPosition(card, AXIS_WIDTH + GAP + index * (CARD_WIDTH + GAP), TILE_HEADER + top, CARD_WIDTH,
+            val left = AXIS_WIDTH + GAP + index * (CARD_WIDTH + GAP) + card.lane * (card.width + GAP)
+            CardPosition(card, left, TILE_HEADER + top, card.width,
                 axis.getValue(card.span.end) - top - GAP)
         } }
         val periods = if (axis.isEmpty()) emptyList() else request.semester.periods.map { period ->
@@ -509,7 +527,7 @@ class TimetableExporter(context: Context) {
                 val top = position.y + cardPosition.y
                 if (canvas.quickReject(position.x - 1f, top - 1f, x + cardPosition.width + 1f, top + cardPosition.height + 1f)) return@cardLoop
                 if (agenda) {
-                    val center = position.x + DAY_AXIS_WIDTH / 2
+                    val center = x - DAY_GAP - DAY_AXIS_WIDTH / 2
                     val startY = top + cardPosition.card.padding
                     centered(Line(cardPosition.card.occurrence.start.format(TIME), 26f, true), center, startY)
                     centered(Line(cardPosition.card.occurrence.end.format(TIME), 21f, secondary = true), center, startY + 38f)

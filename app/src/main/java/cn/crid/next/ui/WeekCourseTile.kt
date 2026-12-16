@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.crid.next.core.Occurrence
 import cn.crid.next.core.OccurrenceStatus
 import cn.crid.next.core.PreparedSchedule
 import cn.crid.next.core.courseLocationSpacing
@@ -74,13 +75,12 @@ internal fun rememberWeekTileMetrics(schedule: PreparedSchedule? = null): WeekTi
 
 private data class TileText(val title: String, val room: String, val teacher: String, val description: String)
 
-private fun TimetableGroup.tileText(text: UiText, out: Boolean, rest: Boolean): TileText {
-    val first = representative
+private fun TimetableGroup.tileText(text: UiText, out: Boolean, rest: Boolean, first: Occurrence): TileText {
     val status = buildString {
         if (out) append(text.t("，非本周", ", not this week"))
         if (rest) append(text.t("，休假不上课", ", cancelled for holiday"))
     }
-    if (courses.size == 1) {
+    val front = run {
         val name = courseNameSpacing(first.course.name)
         val makeup = if (OccurrenceStatus.MAKEUP in first.statuses) text.t("，调休补课", ", make-up class") else ""
         val exam = first.course.isExam
@@ -88,68 +88,24 @@ private fun TimetableGroup.tileText(text: UiText, out: Boolean, rest: Boolean): 
             if (text.isEnglish) text.seatLabel(value) else text.t("$value 号", text.seatLabel(value), "$value 號")
         } else null
         val description = if (exam) "${text.examLabel()} · $name" else name
-        return TileText(name, courseLocationSpacing(first.lesson.location), seat ?: courseTextSpacing(first.lesson.teacher),
+        TileText(name, courseLocationSpacing(first.lesson.location), seat ?: courseTextSpacing(first.lesson.teacher),
             "$description ${first.start}–${first.end}$status$makeup")
     }
-    val exam = first.course.isExam
-    val items = previewOrder.map { it.representative }
-    val names = items.map {
-        val name = courseNameSpacing(it.course.name)
-        if (exam && !it.course.isExam) text.t("课程 · ", "Class · ", "課程 · ") + name else name
-    }.distinct()
-    val summary = if (exam) text.t("，含考试，共 ${courses.size} 项安排", ", ${courses.size} events including an exam", "，含考試，共 ${courses.size} 項安排")
-        else if (hasConflict) text.t("，$conflictCourseCount 门同时段课程", ", $conflictCourseCount overlapping classes")
-        else text.t("，${courses.size} 门课程，点击查看安排", ", ${courses.size} courses. Open arrangements")
-    return TileText(
-        names.joinToString(" / "),
-        items.map { courseLocationSpacing(it.lesson.location) }.filter(String::isNotBlank).distinct().joinToString(" / "),
-        items.map { courseTextSpacing(it.lesson.teacher) }.filter(String::isNotBlank).distinct().joinToString(" / "),
-        names.joinToString(if (text.isEnglish) ", " else "、") + summary + status,
-    )
-}
-
-/** A stacked pair needs explicit start times because its vertical positions no longer imply them. */
-@Composable
-internal fun WeekEventBlock(
-    group: TimetableGroup, text: UiText, width: Dp, height: Dp, measurer: WeekTileMetrics,
-    modifier: Modifier, selectedOrigin: ModalOrigin?, onClick: (TimetableGroup, ModalOrigin) -> Unit,
-) {
-    val mixed = group.courses.size > 1 && group.courses.any { it.representative.course.isExam } &&
-        group.courses.any { !it.representative.course.isExam }
-    val sideBySide = width >= 112.dp
-    if (!mixed || (!sideBySide && height < 100.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))) {
-        // A short collision opens a chooser with separate rows instead of two undersized targets.
-        WeekCourseTile(group, text, width, height, measurer, modifier, selectedOrigin) { onClick(group, it) }
-        return
+    if (courses.size == 1) return front
+    val names = previewOrder.map { courseNameSpacing(it.representative.course.name) }
+    val summary = when {
+        courses.any { it.representative.course.isExam } -> text.t("，含考试，共 ${courses.size} 项安排", ", ${courses.size} events including an exam", "，含考試，共 ${courses.size} 項安排")
+        hasConflict -> text.t("，$conflictCourseCount 门同时段课程", ", $conflictCourseCount overlapping classes")
+        else -> text.t("，${courses.size} 门课程，点击查看安排", ", ${courses.size} courses. Open arrangements")
     }
-    val parts = remember(group) {
-        val (exams, classes) = group.courses.partition { it.representative.course.isExam }
-        listOf(TimetableGroup(exams), TimetableGroup(classes))
-    }
-    val gap = 2.dp
-    if (sideBySide) {
-        Row(modifier.width(width).height(height), horizontalArrangement = Arrangement.spacedBy(gap)) {
-            parts.forEach { part ->
-                WeekCourseTile(part, text, (width - gap) / 2, height, measurer, Modifier.weight(1f), selectedOrigin) {
-                    onClick(part, it)
-                }
-            }
-        }
-    } else {
-        Column(modifier.width(width).height(height), verticalArrangement = Arrangement.spacedBy(gap)) {
-            parts.forEach { part ->
-                WeekCourseTile(part, text, width, (height - gap) / 2, measurer, Modifier.weight(1f), selectedOrigin,
-                    showTime = true) { onClick(part, it) }
-            }
-        }
-    }
+    return front.copy(description = names.joinToString(if (text.isEnglish) ", " else "、") + summary + status)
 }
 
 /** The shared axis already provides both dimensions, so tiles need no subcomposition to measure themselves. */
 @Composable
 internal fun WeekCourseTile(
     group: TimetableGroup, text: UiText, width: Dp, height: Dp, measurer: WeekTileMetrics,
-    modifier: Modifier, selectedOrigin: ModalOrigin?, showTime: Boolean = false, onClick: (ModalOrigin) -> Unit,
+    modifier: Modifier, selectedOrigin: ModalOrigin?, onClick: (ModalOrigin) -> Unit,
 ) {
     val origin = rememberModalOrigin()
     val highlight = rememberCourseHighlight(selectedOrigin === origin)
@@ -161,12 +117,10 @@ internal fun WeekCourseTile(
     val clock = LocalScheduleClock.current
     val ongoing = if (clock == null || group.representative.date != clock.today) null
         else group.previewOrder.firstOrNull { it.occurrences.any(clock.current::includes) }
-    val palette = courseTilePalette(ongoing?.representative?.course ?: group.representative.course, out, rest, ongoing != null)
-    val mark = group.representative.mark?.takeIf { it == EventMark.EXAM || has(OccurrenceStatus.MAKEUP) }
-    val labels = remember(group, text, showTime) {
-        val fields = group.tileText(text, out, rest)
-        if (showTime) fields.copy(room = group.start.toString(), teacher = fields.room) else fields
-    }
+    val front = ongoing?.representative ?: group.representative
+    val palette = courseTilePalette(front.course, out, rest, ongoing != null)
+    val mark = front.mark
+    val labels = remember(group, text, front) { group.tileText(text, out, rest, front) }
     val radius = if (width < 64.dp) CridDimensions.compactCorner else CridDimensions.courseCorner
     val frame = modifier.fillMaxWidth().height(height).modalOrigin(origin).clip(RoundedCornerShape(radius))
         .courseTileBackground(palette, highlight, radius, out, rest, ongoing?.representative)

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/next_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false"
+    android:background="@drawable/widget_background">
+    <LinearLayout android:id="@+id/next_when" android:layout_width="108dp" android:layout_height="match_parent"
+        android:orientation="vertical" android:gravity="center" android:background="@drawable/widget_leading">
+        <ImageView android:id="@+id/next_clock" android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/ms_schedule" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/next_time" style="@style/WidgetReading.Time" android:gravity="center"
+            android:textStyle="bold" android:textSize="28sp" android:paddingTop="4dp" />
+        <TextView android:id="@+id/next_end" style="@style/WidgetReading.Time" android:gravity="center"
+            android:textSize="15sp" android:paddingTop="2dp" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/next_details" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:layout_marginStart="4dp" android:background="@drawable/widget_trailing"
+        android:orientation="vertical" android:gravity="center_vertical" android:paddingHorizontal="14dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+            <ImageView android:id="@+id/next_mark" android:layout_width="16dp" android:layout_height="16dp"
+                android:layout_marginEnd="4dp" android:importantForAccessibility="no" android:visibility="gone" />
+            <TextView android:id="@+id/next_status" style="@style/WidgetReading.Time"
+                android:layout_width="wrap_content" android:textSize="13sp" />
+            <TextView android:id="@+id/next_date" style="@style/WidgetReading.Time"
+                android:layout_width="0dp" android:layout_weight="1" android:gravity="end" />
+        </LinearLayout>
+        <TextView android:id="@+id/next_name" style="@style/WidgetReading.Title" android:maxLines="2" />
+        <LinearLayout android:id="@+id/next_place" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+            <ImageView android:id="@+id/next_pin" android:layout_width="16dp" android:layout_height="16dp"
+                android:layout_marginEnd="4dp" android:src="@drawable/ms_location_on" android:importantForAccessibility="no" />
+            <TextView android:id="@+id/next_room" style="@style/WidgetReading" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

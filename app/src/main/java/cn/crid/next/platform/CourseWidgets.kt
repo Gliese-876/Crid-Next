@@ -115,18 +115,19 @@ open class CourseWidgetProvider : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) {
         context.getSharedPreferences(CourseWidgets.PREFS, Context.MODE_PRIVATE).edit().apply {
-            ids.forEach { remove("theme:$it") }
+            ids.forEach { remove("theme:$it"); remove("board:$it") }
         }.apply()
     }
 
     override fun onRestored(context: Context, oldIds: IntArray, newIds: IntArray) {
         val preferences = context.getSharedPreferences(CourseWidgets.PREFS, Context.MODE_PRIVATE)
-        val restoredThemes = oldIds.zip(newIds).map { (old, new) ->
-            new to preferences.getString("theme:$old", "APP")
+        val restored = oldIds.zip(newIds).flatMap { (old, new) ->
+            listOf("theme:$new" to preferences.getString("theme:$old", "APP"),
+                "board:$new" to preferences.getString("board:$old", null))
         }
         preferences.edit().apply {
-            oldIds.forEach { remove("theme:$it") }
-            restoredThemes.forEach { (new, theme) -> putString("theme:$new", theme) }
+            oldIds.forEach { remove("theme:$it"); remove("board:$it") }
+            restored.forEach { (key, value) -> putString(key, value) }
         }.apply()
         onUpdate(context, AppWidgetManager.getInstance(context), newIds)
     }
@@ -156,7 +157,7 @@ object CourseWidgets {
     /** Resolve the host-independent light/dark choice once across all sizes in a refresh. */
     internal class Palette(context: Context, val dark: Boolean) {
         private val colors = appColorScheme(context, dark)
-        private val highContrast =
+        val highContrast =
             (Build.VERSION.SDK_INT >= 34 && (context.getSystemService(UiModeManager::class.java)?.contrast ?: 0f) >= .5f) ||
             (Build.VERSION.SDK_INT >= 36 && context.getSystemService(AccessibilityManager::class.java)?.isHighContrastTextEnabled == true)
         val background = colors.surfaceContainerLow.toArgb()
@@ -178,6 +179,9 @@ object CourseWidgets {
                 CourseColors.swatch(shade, dark, otherWeek, holiday, background, live, course.isExam)
             }
         }
+        val tonal = colors.primaryContainer.toArgb()
+        val onTonal = colors.onPrimaryContainer.toArgb()
+        val dayContainer = androidx.core.graphics.ColorUtils.blendARGB(background, tonal, .38f)
         val panel = R.drawable.widget_background
         val panelTint = ColorStateList.valueOf(background)
     }
@@ -292,8 +296,10 @@ object CourseWidgets {
             val options = changedOptions ?: manager.getAppWidgetOptions(id)
             val sizes = preset.sizes(options, context.resources.configuration.fontScale)
             val palette = palettes.getOrPut(dark) { Palette(context, dark) }
+            val boardLayout = if (preset == WidgetPreset.BOARD) BoardLayout.saved(preferences.getString("board:$id", null))
+                else BoardLayout.AUTO
             manager.updateAppWidget(id, RemoteViews(sizes.associateWith { size ->
-                preset.render(context, localized, id, size, state, calendar, now, schedule, palette)
+                preset.render(context, localized, id, size, state, calendar, now, schedule, palette, boardLayout)
             }))
         }
     }
@@ -458,16 +464,20 @@ object CourseWidgets {
             root.setTextColor(R.id.widget_current, foreground)
             root.setViewVisibility(R.id.widget_current, View.VISIBLE)
         }
-        root.setTextColor(R.id.widget_subtitle, if (active != null) palette.accent else secondary)
+        root.setTextColor(R.id.widget_subtitle, if (active != null) palette.todayText else palette.onTonal)
+        root.setColorStateList(R.id.widget_subtitle, "setBackgroundTintList",
+            ColorStateList.valueOf(if (active != null) palette.todayFill else palette.tonal))
         root.setTextViewText(R.id.widget_subtitle, subtitle)
         // A single next class owns the entire small widget. This leaves the full
         // 16 dp host inset for its name and room even on a 140 dp home-screen slot.
         if (fullBleed) {
             val tone = palette.course(focus, active != null)
             root.setColorStateList(R.id.widget_root, "setBackgroundTintList", ColorStateList.valueOf(tone.fill))
-            for (label in listOf(R.id.widget_title, R.id.widget_subtitle, R.id.widget_footer)) {
+            for (label in listOf(R.id.widget_title, R.id.widget_footer)) {
                 root.setTextColor(label, tone.content)
             }
+            root.setTextColor(R.id.widget_subtitle, tone.fill)
+            root.setColorStateList(R.id.widget_subtitle, "setBackgroundTintList", ColorStateList.valueOf(tone.content))
         }
         val headingHeight = alignWidgetHeading(context, root, bodyWidth, headingDate, if (compact) 16f else 22f, subtitle)
         root.setContentDescription(R.id.widget_heading, listOfNotNull(defaultSubtitle, dateLabel, planLabel,
@@ -747,13 +757,16 @@ object CourseWidgets {
         }
         val single = courses.size == 1
         setViewVisibility(R.id.widget_column_second, if (single) View.GONE else View.VISIBLE)
-        setViewLayoutMargin(R.id.widget_column_first, RemoteViews.MARGIN_END, if (single) 0f else 8f, TypedValue.COMPLEX_UNIT_DIP)
+        val spacing = if (single) 0f else 4f
+        setViewLayoutMargin(R.id.widget_column_first, RemoteViews.MARGIN_END, spacing, TypedValue.COMPLEX_UNIT_DIP)
         courses.forEachIndexed { index, course ->
             val courseId = courseViewIds[index]
             addView(columnViewIds[index], courseRow(context, textContext, course, palette, agenda,
-                SizeF(if (single) size.width - 32f else (size.width - 40f) / 2f, size.height),
+                SizeF((size.width - 32f - spacing) / courses.size, size.height),
                 essentialsOnly = size.height < detailsMinimumHeight(context.resources.configuration.fontScale),
-                rootId = courseId, nested = true, fillHeight = compactWidgetId != null))
+                rootId = courseId, nested = true, fillHeight = compactWidgetId != null,
+                surface = if (single) R.drawable.widget_course_fill else if (index == 0) R.drawable.widget_leading
+                          else R.drawable.widget_trailing))
             if (compactWidgetId == null) {
                 setOnClickFillInIntent(columnViewIds[index], Intent().putExtra("date", course.date.toString()))
                 setOnClickFillInIntent(courseId, Intent().putExtra("date", course.date.toString()))
@@ -791,9 +804,11 @@ object CourseWidgets {
     private fun courseRow(context: Context, textContext: Context, occurrence: Occurrence,
         palette: Palette, agenda: WidgetAgenda, size: SizeF, essentialsOnly: Boolean = false,
         rootId: Int = R.id.widget_course_body, nested: Boolean = false, fillHeight: Boolean = false,
-        maximumNameLines: Int? = null, standalone: Boolean = false): RemoteViews {
+        maximumNameLines: Int? = null, standalone: Boolean = false,
+        surface: Int = R.drawable.widget_course_fill): RemoteViews {
         val fontScale = context.resources.configuration.fontScale
-        val wide = !standalone && !fillHeight && size.width >= 300f && fontScale <= 1.1f
+        val wide = !standalone && fontScale <= 1.1f &&
+            (size.width >= 300f || fillHeight && size.width >= 252f)
         val row = RemoteViews(context.packageName,
             if (wide) R.layout.widget_course_wide else R.layout.widget_course_row, rootId)
         if (fillHeight) {
@@ -816,6 +831,7 @@ object CourseWidgets {
         val nameSize = when {
             standalone && size.height >= 180f -> 21f
             standalone && fontScale <= 1.1f -> 18f
+            fillHeight && !shortCard && size.width >= 144f && fontScale <= 1.05f -> 16f
             fillHeight || shortCard -> 14f
             else -> 16f
         }
@@ -873,7 +889,7 @@ object CourseWidgets {
         listOf(R.id.widget_course_teacher, R.id.widget_course_location).forEach {
             row.setInt(it, "setMaxLines", if (size.height >= fullDayHeight) 2 else 1)
         }
-        row.setInt(R.id.widget_course_surface, "setBackgroundResource", if (outOfWeek) R.drawable.widget_course_outline else R.drawable.widget_course_fill)
+        row.setInt(R.id.widget_course_surface, "setBackgroundResource", if (outOfWeek) R.drawable.widget_course_outline else surface)
         val fill = if (standalone) Color.TRANSPARENT else if (outOfWeek) swatch.outline else swatch.fill
         row.setColorStateList(R.id.widget_course_surface, "setBackgroundTintList", ColorStateList.valueOf(fill))
         row.setViewVisibility(R.id.widget_course_holiday, if (holiday) View.VISIBLE else View.GONE)
@@ -932,6 +948,9 @@ class WidgetConfigurationActivity : ComponentActivity() {
             AppWidgetManager.getInstance(this).getAppWidgetInfo(id)?.provider?.let(WidgetPreset::forComponent)
                 ?: WidgetPreset.TODAY
         }
+        var layout by rememberSaveable(id) {
+            mutableStateOf(BoardLayout.saved(preferences.getString("board:$id", null)))
+        }
         var mode by rememberSaveable(id) {
             mutableStateOf(preferences.getString("theme:$id", "APP").takeIf { it in modes } ?: "APP")
         }
@@ -961,7 +980,7 @@ class WidgetConfigurationActivity : ComponentActivity() {
                                 Text(textContext.getString(R.string.platform_widget_theme),
                                     style = MaterialTheme.typography.headlineMediumEmphasized, fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.testTag("widget_configuration_title"))
-                                androidx.compose.runtime.key(dark, textContext, preset) {
+                                androidx.compose.runtime.key(dark, textContext, preset, layout) {
                                     androidx.compose.ui.viewinterop.AndroidView(
                                         modifier = Modifier.align(Alignment.CenterHorizontally).testTag("widget_preview")
                                             .width(preset.previewSize.width.dp).height(preset.previewSize.height.dp),
@@ -970,11 +989,28 @@ class WidgetConfigurationActivity : ComponentActivity() {
                                             ui.uiMode = (ui.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
                                                 if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
                                             val preview = textContext.createConfigurationContext(ui)
-                                            LayoutInflater.from(preview).inflate(preset.preview, null).apply {
+                                            val view = if (preset == WidgetPreset.BOARD)
+                                                boardPreview(preview, layout, dark, preset.previewSize)
+                                            else LayoutInflater.from(preview).inflate(preset.preview, null)
+                                            view.apply {
                                                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                                             }
                                         },
                                     )
+                                }
+                                if (preset == WidgetPreset.BOARD) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(textContext.getString(R.string.board_layout), style = MaterialTheme.typography.titleMedium)
+                                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                            BoardLayout.entries.forEachIndexed { index, choice ->
+                                                SegmentedButton(selected = layout == choice, onClick = hapticClick { layout = choice },
+                                                    shape = SegmentedButtonDefaults.itemShape(index, BoardLayout.entries.size),
+                                                    modifier = Modifier.testTag("board_layout_$choice")) {
+                                                    Text(textContext.getString(choice.label))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                                 Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                     Column(Modifier.selectableGroup().padding(vertical = 8.dp)) {
@@ -996,7 +1032,10 @@ class WidgetConfigurationActivity : ComponentActivity() {
                                         VisualCenterText(text.t("取消", "Cancel"))
                                     }
                                     Button(onClick = hapticClick {
-                                        preferences.edit().putString("theme:$id", mode).apply()
+                                        preferences.edit().apply {
+                                            putString("theme:$id", mode)
+                                            if (preset == WidgetPreset.BOARD) putString("board:$id", layout.name)
+                                        }.apply()
                                         CourseWidgets.update(this@WidgetConfigurationActivity, id, repository.state.value, repository.holidays.value)
                                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
                                         finish()

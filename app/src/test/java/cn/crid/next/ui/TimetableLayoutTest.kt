@@ -27,6 +27,34 @@ class TimetableLayoutTest {
         Period(11, "20:50", "21:35"), Period(12, "21:45", "22:30"),
     )
 
+    @Test fun semesterRingCountsCompletedDatesIncludingTheLastDayOnlyAfterMidnight() {
+        val term = Semester("term", "Spring", "2028-02-28", "2028-03-01", 1, periods)
+        val first = LocalDate.parse(term.startDate)
+        for (offset in -1L..4L) {
+            val progress = SemesterProgress(term, first.plusDays(offset))
+            assertEquals(3L, progress.total)
+            assertEquals(offset.coerceIn(0L, 3L), progress.elapsed)
+            assertEquals(progress.elapsed / 3f, progress.fraction, .0001f)
+        }
+        val single = term.copy(endDate = term.startDate)
+        assertEquals(0L, SemesterProgress(single, first).percent)
+        assertEquals(100L, SemesterProgress(single, first.plusDays(1)).percent)
+    }
+
+    @Test fun simultaneousCoursesReuseHorizontalLanesOrOpenOneChooser() {
+        val events = listOf(occurrence("A", "08:00", "09:00"), occurrence("B", "08:15", "10:00"),
+            occurrence("C", "09:00", "09:30"))
+        val narrow = timetableGroups(events, 1).single()
+        assertEquals(3, narrow.conflictCourseCount)
+        val wide = timetableGroups(events, 2)
+        assertEquals(listOf(0, 1, 0), wide.map { it.lane })
+        assertTrue(wide.all { it.lanes == 2 && it.courses.size == 1 })
+        assertEquals(events.map { it.start }, wide.map { it.start })
+        assertEquals(events.map { it.end }, wide.map { it.end })
+        val crowded = events + occurrence("D", "08:45", "09:15")
+        assertEquals(4, timetableGroups(crowded, 2).single().courses.size)
+    }
+
     @Test fun preparedWeeksRemainDateSpecificAndEvictDistantWeeks() {
         val semester = Semester("term", "Test", "2026-09-07", "2026-11-29", 12, periods)
         val first = LocalDate.parse(semester.startDate)

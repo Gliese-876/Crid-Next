@@ -4,9 +4,11 @@
 
 Crid Next stores timetables locally on Android and macOS. It imports class and exam schedules from Beijing Normal University’s Beijing and Zhuhai campuses. The weekly timetable reflects alternating weeks, consecutive periods and make-up classes. The Today view lists times and locations for current and upcoming events.
 
-## Version 2.3.0 downloads and requirements
+## Version 2.3.1 · Build 46
 
-Version 2.3.0 (build 35) adds five Android home screen widgets, including a single row for the next class and a seven-column timetable for wide screens. On Mac, the sidebar menu and reminder controls are easier to read.
+The [2.3.1 notes](docs/releases/v2.3.1.md) cover semester progress and overlapping classes on both platforms. New Mac widgets include a monthly calendar, free time and an exam countdown. The Android seven-day timetable can show each day in a row or column.
+
+## Version 2.3.0 downloads and requirements
 
 [![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
 

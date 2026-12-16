@@ -84,6 +84,31 @@ class TodayAgendaInstrumentedTest {
             useUnmergedTree = true).assertExists()
     }
 
+    @Test fun simultaneousClassesKeepOneTimeBandAndTheSemesterRingIgnoresCurrentLessonTime() {
+        val now = at(9)
+        compose.runOnUiThread { compose.activity.setContent { AppMotionHost { CridApp(repository, clock = now) } } }
+        seed(listOf(course("离散数学", "08:00", "09:40", "王老师", "教学楼 A203"),
+            course("线性代数", "09:00", "10:30", "张老师", "理科楼 B102").copy(isExam = true),
+            course("数据结构", "14:00", "15:40", "林老师", "计算中心 301")), language = Language.ZH_CN)
+        val directory = File(compose.activity.getExternalFilesDir(null), "qa-v1.12/today").apply { mkdirs() }
+        fun capture(name: String) {
+            compose.waitForIdle()
+            val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+            File(directory, "$name.png").outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
+        val a = bounds("today_course_0")
+        val b = bounds("today_course_1")
+        assertTrue(a.right <= b.left && a.top == b.top)
+        capture("simultaneous")
+        compose.onNodeWithTag("nav_week").performClick()
+        compose.onNodeWithTag("semester_progress", true)
+            .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(7f / 126f, 0f..1f))
+        capture("semester")
+        compose.onNodeWithTag("course_conflict", true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("含考试", substring = true).performClick()
+        compose.onNodeWithTag("course_group_details").assertIsDisplayed()
+    }
+
     @Test fun threePeriodsKeepCompleteScrollableCoursesWithoutClockTimeGapsOrADuplicateDate() {
         seed(listOf(course("Course A", "08:00", "08:45"), course("Course B", "12:00", "13:40"), course("Course C", "18:00", "21:00")))
         page("today_agenda").assertExists()
@@ -180,7 +205,7 @@ class TodayAgendaInstrumentedTest {
         compose.onNode(hasText("North hall, Room 202") and hasAnyAncestor(hasTestTag("course_details")), useUnmergedTree = true).assertExists()
     }
 
-    @Test fun consecutiveSameCourseRecordsMergeButOverlappingDifferentCoursesRemainSeparateRows() {
+    @Test fun consecutiveSameCourseRecordsMergeAndOverlappingCoursesShareOneHorizontalBand() {
         val merged = Course(name = "Merged course", lessons = listOf(
             Lesson(date = today.toString(), weekday = today.dayOfWeek.value, startPeriod = 1, endPeriod = 1, teacher = "Ada", location = "Room 1"),
             Lesson(date = today.toString(), weekday = today.dayOfWeek.value, startPeriod = 2, endPeriod = 2, teacher = "Ada", location = "Room 1")))
@@ -195,7 +220,9 @@ class TodayAgendaInstrumentedTest {
         page("agenda_end_1").assertTextEquals("09:30")
         page("course_conflict").assertDoesNotExist()
         page("course_arrangements").assertDoesNotExist()
-        assertTrue(bounds("today_course_1").top >= bounds("today_course_0").bottom)
+        val first = bounds("today_course_0")
+        val second = bounds("today_course_1")
+        assertTrue(first.right <= second.left && first.top == second.top)
         compose.onNodeWithContentDescription("Merged course 08:00–09:40").performClick()
         compose.onNodeWithTag("teaching_record_0").assertExists()
         compose.onNodeWithTag("teaching_record_1").assertExists()

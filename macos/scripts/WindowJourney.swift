@@ -136,12 +136,31 @@ final class WindowJourney {
             guard let board = rect(self.board) else { return false }
             return board.minX >= -1 && board.minX < 10 && board.width >= 500 && board.maxX < compact.width - 245
         }
+        try await verifyTimeColumn(in: window)
         window.setFrame(CGRect(origin: window.frame.origin, size: size), display: true)
         try await wait("Restore the sidebar when the three columns fit again") {
             guard let board = rect(self.board), let menu = control("Timetable Actions") else { return false }
             return board.minX >= 180 && menu.maxX <= board.maxX && board.maxX - menu.maxX < 24
         }
         print("PASS  Inspector toolbar placement and narrow-window recovery")
+    }
+
+    private func verifyTimeColumn(in window: NSWindow) async throws {
+        try await wait("The semester ring must be centered above the hour labels") {
+            guard let board, let root = window.contentView else { return false }
+            let bounds = board.convert(board.bounds, to: nil)
+            let views = root.tree.compactMap { $0 as? TimeColumnProbe.Target }.filter {
+                let x = $0.convert($0.bounds, to: nil).midX
+                return $0.bounds.width > 0 && x >= bounds.minX && x < bounds.maxX
+            }
+            let hours = views.filter { !$0.ring }
+            guard let ring = views.first(where: \.ring), hours.count >= 2 else { return false }
+            let center = ring.convert(ring.bounds, to: nil).midX
+            return hours.allSatisfy {
+                abs($0.convert($0.bounds, to: nil).midX - center) * window.backingScaleFactor <= 1
+            }
+        }
+        print("PASS  Semester ring and hour labels share a center within one pixel")
     }
 
     private static var browser: URL?
@@ -315,6 +334,7 @@ final class WindowJourney {
             throw Failure(reason: "Widget must prioritize the exam without exposing private data")
         }
         try await wait("Timetable window not ready") { board != nil }
+        try await verifyTimeColumn(in: window)
         try await checkActionsMenu(in: window)
         try await verifyDisclosure(in: window)
         func isWeek(_ n: Int) -> Bool { library.engine?.weekNumber(on: library.viewingDate) == n }
@@ -446,4 +466,15 @@ struct DisclosureHitProbe: NSViewRepresentable {
     let expanded: Bool
     func makeNSView(context: Context) -> Target { Target() }
     func updateNSView(_ view: Target, context: Context) { view.expanded = expanded }
+}
+
+struct TimeColumnProbe: NSViewRepresentable {
+    final class Target: NSView {
+        var ring = false
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    let ring: Bool
+    func makeNSView(context: Context) -> Target { Target() }
+    func updateNSView(_ view: Target, context: Context) { view.ring = ring }
 }

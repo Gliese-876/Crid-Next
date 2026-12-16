@@ -52,7 +52,11 @@
     <string name="widget_week_glance">Week at a glance</string>
     <string name="widget_week_glance_description">See each day’s event count and tap a date to open it</string>
     <string name="widget_week_board">Seven-day timetable</string>
-    <string name="widget_week_board_description">Fit seven days in one view, with columns on wide screens</string>
+    <string name="widget_week_board_description">Choose rows or columns to see all seven days</string>
+    <string name="board_layout">Week layout</string>
+    <string name="board_auto">Auto</string>
+    <string name="board_rows">Rows</string>
+    <string name="board_columns">Columns</string>
     <string name="widget_tomorrow">Tomorrow</string>
     <string name="widget_week_number">Week %1$d</string>
     <string name="widget_no_upcoming">No more events this term</string>

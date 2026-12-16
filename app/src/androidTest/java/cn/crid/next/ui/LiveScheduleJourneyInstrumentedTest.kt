@@ -79,12 +79,16 @@ class LiveScheduleJourneyInstrumentedTest {
 
             runBlocking { repository.update { it.copy(settings = it.settings.copy(theme = ThemeMode.DARK)) } }
             compose.onNodeWithTag("nav_week").performClick()
-            tag("week_in_progress").assertContentDescriptionEquals("Exam in progress")
+            fun assertSemesterProgress() {
+                tag("semester_progress").assertContentDescriptionEquals("Semester progress, 14 of 28 days elapsed")
+                    .assertRangeInfoEquals(androidx.compose.ui.semantics.ProgressBarRangeInfo(.5f, 0f..1f))
+            }
+            assertSemesterProgress()
             compose.onNodeWithTag("week_next").performClick()
-            tag("week_in_progress").assertDoesNotExist()
+            assertSemesterProgress()
             compose.onNodeWithTag("nav_week").performClick()
             advance("09:35")
-            tag("week_in_progress").assertContentDescriptionEquals("In class")
+            assertSemesterProgress()
 
             compose.onNodeWithTag("action_more").performClick()
             compose.onNodeWithTag("action_manage_courses").performClick()

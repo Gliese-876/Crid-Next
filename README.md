@@ -4,9 +4,11 @@
 
 Crid Next 是一款适用于 Android 和 macOS 的本地课表应用，支持导入北京师范大学北京校区和珠海校区的教务课表与考试安排。周课表按实际授课日期显示单双周课程、连堂课和补课，「今天」页面提供当前课程和下一项安排的时间与地点。
 
-## 2.3.0 下载与系统要求
+## 2.3.1 · 构建 46
 
-2.3.0 构建 35 为 Android 增加了五种桌面小组件。手机上可用一行查看下一节课，平板上可按天分栏查看整周课表。Mac 的侧栏菜单和提醒时间控件也调整了布局。
+[2.3.1 版本说明](docs/releases/v2.3.1.md)介绍了两端的学期进度和重叠课程排版。Mac 新增课表月历、空闲时段和考试倒计时等桌面小组件，Android 的七日课表可按天分行或分列。
+
+## 2.3.0 下载与系统要求
 
 [![下载 Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![下载 macOS Apple 芯片 DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
 

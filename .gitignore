@@ -16,3 +16,4 @@ captures/
 artifacts/
 tools/local/
 /tests/private/
+.DS_Store

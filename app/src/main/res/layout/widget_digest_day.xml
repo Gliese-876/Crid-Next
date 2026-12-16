@@ -9,6 +9,12 @@
         <TextView android:id="@+id/digest_date" style="@style/WidgetReading.Title" android:gravity="center"
             android:paddingVertical="2dp" android:fontFeatureSettings="tnum" />
         <TextView android:id="@+id/digest_count" style="@style/WidgetReading.Time" android:gravity="center" android:textSize="11sp" />
+        <LinearLayout android:id="@+id/digest_load" android:layout_width="match_parent" android:layout_height="10dp"
+            android:gravity="bottom|center_horizontal" android:orientation="horizontal" android:importantForAccessibility="no">
+            <ImageView android:id="@+id/digest_dot1" style="@style/WidgetDot" android:contentDescription="@null" />
+            <ImageView android:id="@+id/digest_dot2" style="@style/WidgetDot" android:contentDescription="@null" />
+            <ImageView android:id="@+id/digest_dot3" style="@style/WidgetDot" android:contentDescription="@null" />
+        </LinearLayout>
     </LinearLayout>
     <LinearLayout android:id="@+id/digest_column" android:layout_width="match_parent" android:layout_height="0dp"
         android:orientation="vertical" android:layout_weight="1" android:visibility="gone" />

@@ -17,11 +17,12 @@ let package = Package(
             exclude: [
                 "App", "Configuration", "CridNext.xcodeproj", "scripts", "README.md",
                 "Widgets/AgendaWidgetViews.swift", "Widgets/CridNextWidgets.swift",
-                "Widgets/WeekWidgetView.swift", "Widgets/Resources", "Widgets/CridNextWidget.icns"
+                "Widgets/WeekWidgetView.swift", "Widgets/DeskWidgetViews.swift", "Widgets/MonthWidgetView.swift",
+                "Widgets/WidgetStyle.swift", "Widgets/Resources", "Widgets/CridNextWidget.icns"
             ] + buildDirectories,
             sources: [
                 "Shared", "Import", "Paging", "Tests",
-                "Widgets/ScheduleWidgetTimeline.swift", "Widgets/WeekGrid.swift", "Widgets/WidgetConfiguration.swift"
+                "Widgets/ScheduleWidgetTimeline.swift", "Widgets/DeskSchedule.swift", "Widgets/WeekGrid.swift", "Widgets/WidgetConfiguration.swift"
             ]
         )
     ]

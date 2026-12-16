@@ -8,6 +8,12 @@ extension ScheduleWidgetMode {
     var title: LocalizedStringKey {
         switch self {
         case .week: "Week Timetable"
+        case .glance: "Week at a Glance"
+        case .outlook: "Today & Tomorrow"
+        case .free: "Free Time"
+        case .semester: "Semester Progress"
+        case .month: "Class Calendar"
+        case .exam: "Next Exam"
         case .today: "Today's Classes"
         case .next: "Next Class"
         }
@@ -16,6 +22,12 @@ extension ScheduleWidgetMode {
     var description: LocalizedStringKey {
         switch self {
         case .week: "See all seven days of your active timetable."
+        case .glance: "Compare class counts and spot exam days."
+        case .outlook: "Compare two days of classes side by side."
+        case .free: "Find each day’s longest opening between 8 AM and 10 PM."
+        case .semester: "Check the current week and days left in the semester."
+        case .month: "Browse months and select a day to see its classes."
+        case .exam: "Count down to the next exam in the coming 30 days."
         case .today: "See today's classes in order, with their times and rooms."
         case .next: "See the current or next class, including its time and room."
         }
@@ -23,9 +35,11 @@ extension ScheduleWidgetMode {
 
     var families: [WidgetFamily] {
         switch self {
-        case .week: [.systemLarge, .systemExtraLarge]
-        case .today: [.systemMedium, .systemLarge]
-        case .next: [.systemSmall, .systemMedium]
+        case .week, .month, .free: [.systemLarge, .systemExtraLarge]
+        case .glance: [.systemMedium]
+        case .outlook: [.systemMedium, .systemExtraLarge]
+        case .today: [.systemSmall, .systemMedium, .systemLarge]
+        case .next, .semester, .exam: [.systemSmall, .systemMedium]
         }
     }
 }
@@ -33,32 +47,84 @@ extension ScheduleWidgetMode {
 @main
 struct CridNextWidgets: WidgetBundle {
     var body: some Widget {
-        WeekScheduleWidget()
-        TodayScheduleWidget()
         NextScheduleWidget()
+        TodayScheduleWidget()
+        OutlookScheduleWidget()
+        GlanceScheduleWidget()
+        WeekScheduleWidget()
+        FreeScheduleWidget()
+        MonthScheduleWidget()
+        SemesterScheduleWidget()
+        ExamScheduleWidget()
     }
 }
 
-private struct WeekScheduleWidget: Widget {
-    var body: some WidgetConfiguration { ScheduleWidgetMode.week.configuration }
+private struct NextScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.next.configuration(ScheduleConfiguration.self) }
 }
 
 private struct TodayScheduleWidget: Widget {
-    var body: some WidgetConfiguration { ScheduleWidgetMode.today.configuration }
+    var body: some WidgetConfiguration { ScheduleWidgetMode.today.configuration(ScheduleConfiguration.self) }
 }
 
-private struct NextScheduleWidget: Widget {
-    var body: some WidgetConfiguration { ScheduleWidgetMode.next.configuration }
+private struct OutlookScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.outlook.configuration(DeskConfiguration.self) }
 }
 
-struct ScheduleWidgetTimeline: AppIntentTimelineProvider {
+private struct GlanceScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.glance.configuration(DeskConfiguration.self) }
+}
+
+private struct WeekScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.week.configuration(ScheduleConfiguration.self) }
+}
+
+private struct FreeScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.free.configuration(DeskConfiguration.self) }
+}
+
+private struct MonthScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.month.configuration(DeskConfiguration.self) }
+}
+
+private struct SemesterScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.semester.configuration(DeskConfiguration.self) }
+}
+
+private struct ExamScheduleWidget: Widget {
+    var body: some WidgetConfiguration { ScheduleWidgetMode.exam.configuration(DeskConfiguration.self) }
+}
+
+private extension ScheduleWidgetMode {
+    @MainActor func configuration<Settings: WidgetPreferences>(_ settings: Settings.Type) -> some WidgetConfiguration {
+        AppIntentConfiguration(kind: kind, intent: settings,
+                               provider: ScheduleWidgetTimeline<Settings>(mode: self)) { entry in
+            ScheduleWidgetView(mode: self, entry: entry)
+        }
+        .configurationDisplayName(title)
+        .description(description)
+        .supportedFamilies(families)
+        .containerBackgroundRemovable(true)
+    }
+}
+
+struct ScheduleWidgetTimeline<Settings: WidgetPreferences>: AppIntentTimelineProvider {
     let mode: ScheduleWidgetMode
+
+    private func source(_ timetable: SavedTimetable, _ holidays: HolidaySettings, in context: Context) -> WidgetSchedule {
+        var source = WidgetSchedule(timetable: timetable, holidays: holidays)
+        if mode == .month {
+            let key = BrowseMonth.key(wide: context.family == .systemExtraLarge)
+            source.selection = MonthSelection(stored: UserDefaults.standard.string(forKey: key))
+        }
+        return source
+    }
 
     func placeholder(in context: Context) -> ScheduleWidgetEntry {
         .sample(for: mode)
     }
 
-    func snapshot(for configuration: ScheduleConfiguration, in context: Context) async -> ScheduleWidgetEntry {
+    func snapshot(for configuration: Settings, in context: Context) async -> ScheduleWidgetEntry {
         if context.isPreview {
             var entry = ScheduleWidgetEntry.sample(for: mode)
             entry.interface = configuration.effective(entry.interface)
@@ -70,7 +136,7 @@ struct ScheduleWidgetTimeline: AppIntentTimelineProvider {
             guard let active = try TimetableStorage.loadActive() else {
                 return ScheduleWidgetEntry(date: now, content: .missingTimetable)
             }
-            let source = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
+            let source = source(active.timetable, active.holidays, in: context)
             var entry = source.snapshot(for: mode, at: now)
             entry.interface = configuration.effective(active.interface)
             entry.weekLayout = configuration.weekLayout(for: mode)
@@ -80,13 +146,13 @@ struct ScheduleWidgetTimeline: AppIntentTimelineProvider {
         }
     }
 
-    func timeline(for configuration: ScheduleConfiguration, in context: Context) async -> Timeline<ScheduleWidgetEntry> {
+    func timeline(for configuration: Settings, in context: Context) async -> Timeline<ScheduleWidgetEntry> {
         let now = Date()
         do {
             guard let active = try TimetableStorage.loadActive() else {
                 return Timeline(entries: [ScheduleWidgetEntry(date: now, content: .missingTimetable)], policy: .never)
             }
-            let source = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
+            let source = source(active.timetable, active.holidays, in: context)
             let timeline = source.timeline(for: mode, at: now)
             let settings = configuration.effective(active.interface)
             let layout = configuration.weekLayout(for: mode)
@@ -105,26 +171,16 @@ struct ScheduleWidgetTimeline: AppIntentTimelineProvider {
     }
 }
 
-private extension ScheduleWidgetMode {
-    @MainActor var configuration: some WidgetConfiguration {
-        AppIntentConfiguration(kind: kind, intent: ScheduleConfiguration.self, provider: ScheduleWidgetTimeline(mode: self)) { entry in
-            ScheduleWidgetView(mode: self, entry: entry)
-        }
-        .configurationDisplayName(title)
-        .description(description)
-        .supportedFamilies(families)
-        .containerBackgroundRemovable(true)
-    }
-}
-
 struct ScheduleWidgetView: View {
     @Environment(\.widgetRenderingMode) private var modeStyle
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.showsWidgetContainerBackground) private var backed
+    @Environment(\.colorSchemeContrast) private var contrast
     let mode: ScheduleWidgetMode
     let entry: ScheduleWidgetEntry
 
     private var appearance: ColorScheme {
-        guard modeStyle == .fullColor else { return scheme }
+        guard modeStyle == .fullColor && backed else { return scheme }
         switch entry.interface.appearance {
         case .system: return scheme
         case .dark: return .dark
@@ -135,13 +191,11 @@ struct ScheduleWidgetView: View {
     var body: some View {
         content
             .containerBackground(for: .widget) {
-                if modeStyle == .fullColor, case .next(let state) = entry.content, let lesson = state.lesson {
-                    Color(widgetRGB: lesson.tone(dark: appearance == .dark, active: state.isInClass).fill)
-                } else {
-                    Color(widgetRGB: appearance == .dark ? 0x1E2024 : 0xF9F9FB)
-                }
+                WidgetSurface(mode: mode, entry: entry, dark: appearance == .dark)
             }
             .widgetURL(destination)
+            .environment(\.deskInk, DeskInk(full: modeStyle == .fullColor && backed,
+                                            dark: appearance == .dark, contrast: contrast == .increased))
             .environment(\.colorScheme, appearance)
             .environment(\.locale, entry.interface.language.locale)
     }
@@ -151,20 +205,38 @@ struct ScheduleWidgetView: View {
         case .next(let state):
             if let start = state.lesson?.start { return WidgetDay.url(start) }
             return URL(string: "crid-next-mac://today")
-        case .today: return URL(string: "crid-next-mac://today")
+        case .month(let page): return WidgetDay.url(page.selected.date)
+        case .exam(let lesson, _): return lesson.map { WidgetDay.url($0.start) } ?? URL(string: "crid-next-mac://timetable")
+        case .today, .outlook: return URL(string: "crid-next-mac://today")
         default: return URL(string: "crid-next-mac://timetable")
         }
     }
 
     @ViewBuilder
-    private var content: some View {
+    var content: some View {
         switch entry.content {
         case .week(let week):
-            WeekWidgetView(week: week, now: entry.date, layout: entry.weekLayout)
+            switch mode {
+            case .glance: WeekGlanceView(week: week, now: entry.date)
+            case .free: FreeTimeView(week: week, now: entry.date)
+            default: WeekWidgetView(week: week, now: entry.date, layout: entry.weekLayout)
+            }
+        case .month(let month):
+            MonthWidgetView(page: month, now: entry.date)
+        case .outlook(let today, let tomorrow):
+            OutlookWidgetView(today: today, tomorrow: tomorrow, now: entry.date)
+        case .semester(let term):
+            SemesterWidgetView(term: term, now: entry.date)
+        case .exam(let exam, let days):
+            if let exam {
+                ExamWidgetView(exam: exam, daysUntil: days, now: entry.date)
+            } else {
+                WidgetMessage(title: "Next Exam", detail: "No exams in the next 30 days.", symbol: "checkmark.seal")
+            }
         case .today(let day):
             TodayWidgetView(day: day, now: entry.date)
         case .next(let state):
-            NextClassWidgetView(state: state)
+            NextClassWidgetView(state: state, now: entry.date)
         case .missingTimetable:
             WidgetMessage(title: mode.title, detail: "Add a timetable in Crid Next.",
                           symbol: "calendar.badge.plus")
@@ -238,52 +310,5 @@ struct WidgetEventSymbol: View {
             Image(systemName: lesson.isExam ? "pencil.and.list.clipboard" : "arrow.triangle.2.circlepath")
                 .imageScale(.small).accessibilityHidden(true)
         }
-    }
-}
-
-struct WidgetEvent<Content: View>: View {
-    @Environment(\.widgetRenderingMode) private var mode
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.showsWidgetContainerBackground) private var backed
-    let lesson: WidgetClass
-    let now: Date
-    let inset: CGFloat
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        let active = lesson.isInClass(at: now)
-        let full = mode == .fullColor && backed
-        let tone = lesson.tone(dark: scheme == .dark, active: active)
-        let fill = full ? Color(widgetRGB: tone.fill) : Color.primary.opacity(active ? 0.22 : 0.07)
-        content()
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .padding(.horizontal, inset)
-            .foregroundStyle(full ? Color(widgetRGB: tone.ink) : .primary)
-            .background(fill, in: .rect(cornerRadius: inset + 2, style: .continuous))
-            .widgetAccentable(active)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(lesson.spoken(at: now))
-            .privacySensitive()
-    }
-}
-
-struct WidgetTime: View {
-    let lesson: WidgetClass
-
-    var body: some View {
-        Text(verbatim: lesson.timeRange).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85)
-    }
-}
-
-struct WidgetLiveState: View {
-    let lesson: WidgetClass
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Circle().frame(width: 5, height: 5)
-            Text(lesson.isExam ? LocalizedStringKey("In Progress") : "In Class")
-                .font(.caption.weight(.semibold)).lineLimit(1)
-        }
-        .widgetAccentable()
     }
 }

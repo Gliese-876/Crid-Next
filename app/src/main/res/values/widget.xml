@@ -11,6 +11,33 @@
     <string name="preview_early_class" translatable="false">08:00–09:40</string>
     <string name="preview_next_class" translatable="false">10:00–11:40</string>
     <string name="preview_afternoon_class" translatable="false">14:00–15:40</string>
+    <style name="BoardPreviewRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginVertical">2dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:baselineAligned">false</item>
+    </style>
+    <style name="WidgetReading.Board">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:layout_marginStart">4dp</item>
+        <item name="android:paddingHorizontal">6dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">@drawable/widget_course_fill</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="WidgetDot">
+        <item name="android:layout_width">5dp</item>
+        <item name="android:layout_height">5dp</item>
+        <item name="android:layout_marginHorizontal">1dp</item>
+        <item name="android:src">@drawable/widget_live_dot</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
     <style name="WidgetReading">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>

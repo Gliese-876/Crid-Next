@@ -1,14 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/next_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:gravity="center_vertical"
-    android:background="@drawable/widget_background">
-    <RelativeLayout android:id="@+id/next_when" android:layout_width="match_parent" android:layout_height="wrap_content">
-        <ImageView android:id="@+id/next_mark" android:layout_width="14dp" android:layout_height="14dp"
-            android:layout_alignParentEnd="true" android:layout_centerVertical="true" android:layout_marginStart="2dp"
-            android:importantForAccessibility="no" android:visibility="gone" />
-        <TextView android:id="@+id/next_time" style="@style/WidgetReading.Time" android:layout_centerVertical="true"
-            android:layout_toStartOf="@id/next_mark" android:layout_alignParentStart="true" />
-    </RelativeLayout>
-    <TextView android:id="@+id/next_name" style="@style/WidgetReading.Title" android:paddingTop="1dp" />
+    android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false"
+    android:paddingHorizontal="10dp" android:background="@drawable/widget_background"
+    android:backgroundTint="@color/widget_preview_primary">
+    <ImageView android:id="@+id/next_mark" android:layout_width="32dp" android:layout_height="32dp"
+        android:background="@drawable/widget_live_dot" android:padding="7dp" android:layout_marginEnd="8dp"
+        android:importantForAccessibility="no" android:src="@drawable/ms_schedule"
+        android:tint="@color/widget_preview_background" android:backgroundTint="@color/widget_preview_accent" />
+    <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:orientation="vertical" android:gravity="center_vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+            <TextView android:id="@+id/next_status" style="@style/WidgetReading.Time"
+                android:layout_width="wrap_content" android:layout_marginEnd="4dp" android:visibility="gone" />
+            <TextView android:id="@+id/next_time" style="@style/WidgetReading.Time"
+                android:gravity="start" android:text="@string/widget_sample_start" />
+        </LinearLayout>
+        <TextView android:id="@+id/next_name" style="@style/WidgetReading.Title" android:paddingTop="1dp"
+            android:text="@string/preview_studio" />
+        <TextView android:id="@+id/next_room" style="@style/WidgetReading" android:textSize="11sp"
+            android:paddingTop="1dp" android:visibility="gone" />
+    </LinearLayout>
 </LinearLayout>

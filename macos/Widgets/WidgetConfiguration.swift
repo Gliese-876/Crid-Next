@@ -42,10 +42,24 @@ struct WidgetAppearanceOptions: DynamicOptionsProvider {
     }
 }
 
-// All three widgets shipped with this intent in 2.3.0. Changing its identity
-// prevents WidgetKit from delivering saved configurations to the provider.
+@available(macOS 14, *)
+protocol WidgetPreferences: WidgetConfigurationIntent {
+    var appearance: String { get }
+    func weekLayout(for mode: ScheduleWidgetMode) -> WeekLayout
+}
+
 @available(macOS 26, *)
-struct ScheduleConfiguration: WidgetConfigurationIntent {
+struct DeskConfiguration: WidgetPreferences {
+    static let title: LocalizedStringResource = "Timetable Appearance"
+    @Parameter(title: "Appearance", default: "automatic", optionsProvider: WidgetAppearanceOptions())
+    var appearance: String
+
+    func weekLayout(for mode: ScheduleWidgetMode) -> WeekLayout { .automatic }
+}
+
+// This intent keeps the saved week layout and appearance identifiers.
+@available(macOS 26, *)
+struct ScheduleConfiguration: WidgetPreferences {
     static let title: LocalizedStringResource = "Timetable Appearance"
     @Parameter(title: "Appearance", default: "automatic", optionsProvider: WidgetAppearanceOptions())
     var appearance: String
@@ -70,7 +84,10 @@ struct ScheduleConfiguration: WidgetConfigurationIntent {
         guard mode == .week, let layout else { return .automatic }
         return WeekLayout(rawValue: layout) ?? .automatic
     }
+}
 
+@available(macOS 14, *)
+extension WidgetPreferences {
     func effective(_ source: WidgetInterface) -> WidgetInterface {
         var result = source
         switch WidgetAppearance(rawValue: appearance) ?? .automatic {
@@ -80,5 +97,32 @@ struct ScheduleConfiguration: WidgetConfigurationIntent {
         case .dark: result.appearance = .dark
         }
         return result
+    }
+}
+
+@available(macOS 26, *)
+struct BrowseMonth: AppIntent {
+    static let title: LocalizedStringResource = "Browse Calendar"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Date") var target: String
+    @Parameter(title: "Wide") var wide: Bool
+
+    init() {}
+
+    init(date: Date?, wide: Bool) {
+        self.target = date.map { ScheduleDate.format($0, calendar: ScheduleDate.calendar(in: .current)) } ?? ""
+        self.wide = wide
+    }
+
+    static func key(wide: Bool) -> String { wide ? "calendar.detail" : "calendar.grid" }
+
+    func perform() async throws -> some IntentResult {
+        let calendar = ScheduleDate.calendar(in: .current)
+        let saved = ScheduleDate.parse(target, calendar: calendar).map {
+            MonthSelection(on: .now, target: $0, calendar: calendar).stored
+        }
+        UserDefaults.standard.set(saved, forKey: Self.key(wide: wide))
+        return .result()
     }
 }

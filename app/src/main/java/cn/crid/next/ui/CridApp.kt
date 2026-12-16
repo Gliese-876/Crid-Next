@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.ScrollState
@@ -718,14 +719,17 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             val density = LocalDensity.current
             val fontScale = density.fontScale.coerceAtLeast(1f)
             val columns = remember(maxWidth, fontScale) { timetableColumns(maxWidth.value, 7, fontScale) }
-            val periods = requireNotNull(state.semester).periods
+            val semester = requireNotNull(state.semester)
+            val periods = semester.periods
+            val progress = remember(semester, today) { SemesterProgress(semester, today) }
             val prepared = requireNotNull(schedule)
             val tileMeasurer = rememberWeekTileMetrics(prepared)
             val breaks = state.settings.timetableBreakDisplay
             val axes = remember(periods, breaks, fontScale, density.density) {
                 WeekAxisCache(periods, breaks, fontScale, density.density)
             }
-            val weeks = remember(prepared, axes) { WeekLayoutCache(prepared, axes) }
+            val lanes = columns.laneCapacity(fontScale)
+            val weeks = remember(prepared, axes, lanes) { WeekLayoutCache(prepared, axes, lanes) }
             LaunchedEffect(weeks, first) {
                 withContext(Dispatchers.Default) {
                     weeks.resolve(first.plusWeeks(1))
@@ -735,7 +739,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             WithTimetableDigits {
                 WeekPages(first, motion) { displayFirst ->
                     val layout = remember(displayFirst, weeks) { weeks.resolve(displayFirst) }
-                    WeekGrid(layout, today, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
+                    WeekGrid(layout, today, progress, tileMeasurer, columns, axes, text, selectedOrigin, onSelect,
                         bodyScrollState = scrollState)
                 }
             }
@@ -760,7 +764,7 @@ private fun TodayDate(date: LocalDate, text: UiText) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun WeekGrid(
-    week: WeekLayoutCache.Week, today: LocalDate, tileMeasurer: WeekTileMetrics,
+    week: WeekLayoutCache.Week, today: LocalDate, progress: SemesterProgress, tileMeasurer: WeekTileMetrics,
     columns: TimetableColumns, axes: WeekAxisCache, text: UiText,
     selectedOrigin: ModalOrigin?, onSelect: (Occurrence, ModalOrigin) -> Unit,
     bodyScrollState: ScrollState,
@@ -807,13 +811,20 @@ private fun TodayDate(date: LocalDate, text: UiText) {
             Row(Modifier.width(columns.contentWidth.dp).height(headerHeight).background(headerColor).testTag("week_grid_header"),horizontalArrangement=Arrangement.spacedBy(columns.gap.dp)) {
                 Column(Modifier.width(columns.timeWidth.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(text.t("节次","Period"),fontSize=10.sp,lineHeight=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
-                    if (today in dates && live != null && live.current.isNotEmpty()) {
-                        val exam = live.current.any { it.course.isExam }
-                        Spacer(Modifier.height(6.dp))
-                        val now = live.current.firstOrNull { it.course.isExam } ?: live.current.first()
-                        CourseProgress(now, MaterialTheme.colorScheme.primary,
-                            Modifier.size(22.dp).testTag("week_in_progress")
-                                .semantics { contentDescription = text.inProgressLabel(exam) })
+                    Spacer(Modifier.height(3.dp))
+                    val label = text.t("学期进度，已过 ${progress.elapsed} 天，共 ${progress.total} 天",
+                        "Semester progress, ${progress.elapsed} of ${progress.total} days elapsed",
+                        "學期進度，已過 ${progress.elapsed} 天，共 ${progress.total} 天")
+                    Box(Modifier.size(dateDiameter.dp).testTag("semester_progress")
+                        .progressSemantics(progress.fraction).semantics { contentDescription = label },
+                        contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxSize(),
+                            strokeWidth = 2.5.dp, trackColor = MaterialTheme.colorScheme.primary.copy(alpha = .15f),
+                            gapSize = 0.dp)
+                        val font = (dateDiameter * .265f / fontScale).sp
+                        VisualCenterText("${progress.percent}%", fontSize = font, lineHeight = font * 1.2f,
+                            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1, centerInk = true, modifier = Modifier.semantics { hideFromAccessibility() })
                     }
                 }
                 dates.forEachIndexed {index,date ->
@@ -865,14 +876,16 @@ private fun TodayDate(date: LocalDate, text: UiText) {
                             periodPositions.forEach {(start,_) -> val y=start.dp.toPx();drawLine(lineColor,Offset(0f,y),Offset(size.width,y),.5.dp.toPx())}
                         }) {
                             layout.forEachIndexed {groupIndex,group ->
-                                val tile = Modifier.offset(y = axis.y(group.span.start).dp)
+                                val stride = (columns.dayWidth + columns.gap) / group.lanes
+                                val tile = Modifier.offset(x = (group.lane * stride).dp, y = axis.y(group.span.start).dp)
+                                    .width((stride - columns.gap).dp)
                                     .testTag("course_tile_${index}_$groupIndex")
-                                WeekEventBlock(group, text, columns.dayWidth.dp, axis.lessonHeight(group.span).dp,
-                                    tileMeasurer, tile, if (selectedGroup != null) groupOrigin else selectedOrigin) { visible, origin ->
-                                    if (visible.courses.size > 1) {
+                                WeekCourseTile(group, text, (stride - columns.gap).dp, axis.lessonHeight(group.span).dp,
+                                    tileMeasurer, tile, if (selectedGroup != null) groupOrigin else selectedOrigin) { origin ->
+                                    if (group.courses.size > 1) {
                                         groupOrigin = origin
-                                        selectedGroup = visible
-                                    } else onSelect(visible.representative, origin)
+                                        selectedGroup = group
+                                    } else onSelect(group.representative, origin)
                                 }
                             }
                         }

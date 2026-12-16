@@ -188,7 +188,7 @@ internal fun rememberCourseHighlight(selected: Boolean): State<Float>? {
 /** Animation invalidates drawing only; text measurement and the course composition stay untouched. */
 @Composable
 internal fun Modifier.courseTileBackground(palette: CourseTilePalette, highlight: State<Float>?,
-    radius: Dp, outOfWeek: Boolean, holiday: Boolean, live: Occurrence? = null): Modifier {
+    radius: Dp, outOfWeek: Boolean, holiday: Boolean, live: Occurrence? = null, showProgressDot: Boolean = true): Modifier {
     val clock = if (live != null) LocalScheduleClock.current else null
     val wideColor = currentWindowColorState().active
     val density = LocalDensity.current
@@ -212,8 +212,8 @@ internal fun Modifier.courseTileBackground(palette: CourseTilePalette, highlight
                 val position = from + (to - from) * elapsed
                 val ink = palette.content
                 drawLine(ink.copy(alpha = .24f), from, to, 2.dp.toPx(), StrokeCap.Round)
-                drawLine(ink, from, position, 2.dp.toPx(), StrokeCap.Round)
-                drawCircle(ink, 2.25.dp.toPx(), position)
+                if (elapsed > 0f) drawLine(ink, from, position, 2.dp.toPx(), StrokeCap.Round)
+                if (showProgressDot) drawCircle(ink, 2.25.dp.toPx(), position)
             }
         }
     }

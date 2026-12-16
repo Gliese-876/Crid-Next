@@ -34,9 +34,14 @@ struct CoreChecks {
             ("Week widget compact titles", checkWeekTitles),
             ("Week widget layout choices, alignment and dense days", checkWeekGrid),
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
+            ("Widget calendar selection and month boundaries", checkWidgetCalendar),
+            ("Widget timetable, exam, and semester rollovers", checkDesktopWidgets),
+            ("Live clock quadrants cover the lesson without gaps", checkClockQuarters),
+            ("Free slots across simultaneous classes and recesses", checkFreeSlots),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
             ("Local storage revisions and selection", checkStoredRevisions),
             ("Semester changes, legacy migration and atomic rollback", checkSemesters),
+            ("Elapsed semester dates across daylight saving and leap years", checkSemesterProgress),
             ("Collision lanes and selectable meetings in narrow windows", checkLanes),
             ("Schedule display, live breaks and other weeks", checkPresentation),
             ("Today ends at the last session and resets at local midnight", checkDayEnd),
@@ -1053,9 +1058,22 @@ struct CoreChecks {
         let overlap = day(0, [480, 480, 900], longAt: 0)
         let conflict = WeekGrid(size: CGSize(width: 308, height: 264), days: [overlap] + days.dropFirst())
         let tiles = conflict.tiles(for: overlap, at: monday)
-        try expect(tiles.count == 3 && tiles[0].height + tiles[0].top < tiles[1].top &&
-                   tiles[2].top == conflict.tiles(for: days[1], at: monday)[0].top,
-                   "Equal starts get separate rows and do not knock later classes out of alignment")
+        try expect(tiles.count == 2 && tiles[1].top == conflict.tiles(for: days[1], at: monday)[0].top,
+                   "A narrow column counts a collision once and retains later time slots")
+        let roomy = WeekGrid(size: CGSize(width: 700, height: 264), days: [overlap] + days.dropFirst())
+        let split = roomy.tiles(for: overlap, at: monday)
+        try expect(split.count == 3 && split[0].top == split[1].top &&
+                   split[0].left + split[0].width < split[1].left &&
+                   split[1].left + split[1].width <= roomy.columnWidth + 0.001,
+                   "Simultaneous classes share a horizontal band")
+        let partial = day(0, [480, 490, 505])
+        let staggered = WeekGrid(size: square, days: [partial] + days.dropFirst())
+        let ongoing = staggered.tiles(for: partial, at: partial.classes[1].start.addingTimeInterval(360))
+        try expect(ongoing.count == 2 && ongoing[0].id == partial.classes[1].id,
+                   "Overlapping classes favor the one still in progress and touching boundaries stay separate")
+        let pair = partial.visibleBands(maximumRows: 2, columns: 2, at: monday)
+        try expect(pair.map { $0.items.count } == [2, 1] && pair[1].startMinute == 505,
+                   "Both concurrent agenda items fit without displacing the next one")
 
         let busy = day(0, (0..<24).map { 420 + 30 * $0 })
         let short = CGSize(width: 308, height: 216)
@@ -1142,6 +1160,112 @@ struct CoreChecks {
                 }
             }
         }
+    }
+
+    private static func checkWidgetCalendar() throws {
+        let zone = try unwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let calendar = ScheduleDate.calendar(in: zone, weekStartsSunday: true)
+        let instant = try day("2024-03-10", timeZone: zone)
+        let leap = try day("2024-02-29", timeZone: zone)
+        let table = SavedTimetable(plan: PlanPackage(name: "Spring", courses: [
+            Course(name: "Exam", lessons: [Lesson(date: "2024-02-29", startTime: "09:00", endTime: "10:00")],
+                   isExam: true)
+        ]), term: ScheduleTerm(startDate: "2024-02-01", endDate: "2024-04-30", weekStartsSunday: true))
+        var source = WidgetSchedule(timetable: table, timeZone: zone, holidays: HolidaySettings(enabled: false))
+        let selection = MonthSelection(on: instant, target: leap, calendar: calendar)
+        source.selection = MonthSelection(stored: selection.stored)
+        let entries = source.timeline(for: .month, at: instant).entries
+        guard case .month(let feb) = entries[0].content, case .month(let march) = entries[1].content else {
+            throw CheckFailure("Calendar pages unavailable")
+        }
+        try expect(feb.days.count == 29 && feb.leadingBlanks == 4 && feb.rows == 5, "Sunday-start leap February")
+        try expect(feb.days.last?.hasExam == true && feb.selected.classes.first?.name == "Exam", "Exam in month and detail")
+        try expect(feb.next == day("2024-03-01", timeZone: zone) && feb.previous == day("2024-01-01", timeZone: zone),
+                   "Page from the first of the month, including after selecting day 29")
+        try expect(march.days.count == 31 && march.rows == 6 && march.selected.date == day("2024-03-11", timeZone: zone),
+                   "Midnight clears selection even on a 23-hour day")
+        try expect(MonthSelection(stored: "bad") == nil, "Ignore invalid cached dates")
+        if #available(macOS 26, *) {
+            try expect(BrowseMonth.key(wide: false) != BrowseMonth.key(wide: true), "Size-specific calendar navigation")
+        }
+    }
+
+    private static func checkClockQuarters() throws {
+        let start = try day("2026-12-16").addingTimeInterval(10 * 3600)
+        for minutes in [1, 45, 100, 135] {
+            let end = start.addingTimeInterval(TimeInterval(minutes * 60))
+            let lesson = WidgetClass(id: .init(courseIndex: 0, lessonIndex: 0), name: "A", location: "",
+                                     color: 0, start: start, end: end, startMinute: 600, endMinute: 600 + minutes)
+            let parts = lesson.clockQuarters
+            try expect(parts.count == 4 && parts.first?.lowerBound == start && parts.last?.upperBound == end,
+                       "The clock starts and ends at the lesson boundaries")
+            try expect(zip(parts, parts.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound },
+                       "The next corner begins exactly when the previous one finishes")
+            try expect(parts.allSatisfy { $0.upperBound.timeIntervalSince($0.lowerBound) == Double(minutes * 15) },
+                       "Odd lesson durations preserve fractions of a minute")
+        }
+    }
+
+    private static func checkDesktopWidgets() throws {
+        let term = ScheduleTerm(startDate: "2026-12-14", endDate: "2027-01-31")
+        let lessons = [
+            Lesson(date: "2026-12-20", startTime: "23:00", endTime: "23:30"),
+            Lesson(date: "2026-12-21", startTime: "08:00", endTime: "09:00"),
+            Lesson(date: "2027-01-20", startTime: "08:00", endTime: "09:00")
+        ]
+        let table = SavedTimetable(plan: PlanPackage(name: "Term", courses: [
+            Course(name: "Math", lessons: lessons, isExam: true)
+        ]), term: term)
+        let start = try day("2026-12-20").addingTimeInterval(22 * 3600)
+        let monday = try day("2026-12-21")
+        let source = WidgetSchedule(timetable: table, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        for mode in ScheduleWidgetMode.allCases {
+            let entries = source.timeline(for: mode, at: start).entries
+            try expect(entries.first?.date == start && entries.count <= 64, "Every widget has a bounded timeline")
+            let entry = try unwrap(entries.first(where: { $0.date == monday }))
+            switch entry.content {
+            case .week(let week):
+                try expect(week.number == 2 && week.days.first?.date == monday && week.progress?.elapsed == 7,
+                           "The week boundary moves the grid and semester ring together")
+            case .outlook(let first, let next):
+                try expect(first.date == monday && first.classCount == 1 && next.classCount == 0, "Two days advance together")
+            case .semester(let status):
+                try expect(status.progress.elapsed == 7 && status.progress.total == 49, "Calendar days elapsed")
+            case .exam(let exam, let days):
+                try expect(days == 0 && exam?.startMinute == 480, "The next exam becomes today's exam")
+            case .month(let month):
+                try expect(month.selected.date == monday, "The month follows today")
+            case .today, .next: break
+            default: throw CheckFailure("Missing schedule for \(mode.rawValue)")
+            }
+        }
+        let exams = source.timeline(for: .exam, at: start).entries
+        let next = try unwrap(exams.first { $0.date == start.addingTimeInterval(5400) })
+        guard case .exam(let exam, let remaining) = next.content,
+              case .exam(let later, _) = source.snapshot(for: .exam, at: monday.addingTimeInterval(9 * 3600)).content else {
+            throw CheckFailure("Missing exam projection")
+        }
+        try expect(exam?.startMinute == 480 && remaining == 1 && later == nil, "Advance at the end and bound lookahead to 30 days")
+    }
+
+    private static func checkFreeSlots() throws {
+        let start = try day("2026-12-16")
+        func instant(_ minute: Int) -> Date { start.addingTimeInterval(Double(minute * 60)) }
+        func item(_ first: Int, _ last: Int) -> WidgetClass {
+            WidgetClass(id: .init(courseIndex: first, lessonIndex: last), name: "A", location: "", color: 0,
+                        start: instant(first), end: instant(last), startMinute: first, endMinute: last)
+        }
+        func availability(_ lessons: [WidgetClass]) -> DayAvailability {
+            DayAvailability(day: WidgetDay(date: start, classes: lessons), calendar: ScheduleDate.calendar(in: .gmt))
+        }
+        let day = availability([item(350, 500), item(480, 600), item(550, 720), item(960, 1330)])
+        try expect(day.busy == [480..<720, 960..<1320] && day.longestGap == 720..<960, "Clip and merge occupied times")
+        try expect(availability([]).longestGap == DayAvailability.window &&
+                   availability([item(420, 1380)]).longestGap == nil, "Free day and fully booked day")
+        var joined = item(480, 1320)
+        joined.teachingIntervals = [DateInterval(start: instant(480), end: instant(730)),
+                                    DateInterval(start: instant(745), end: instant(1320))]
+        try expect(availability([joined]).longestGap == 730..<745, "Joining two classes preserves the break")
     }
 
     private static func checkDaylightSaving() throws {
@@ -1280,6 +1404,20 @@ struct CoreChecks {
         }
     }
 
+    private static func checkSemesterProgress() throws {
+        let zone = try unwrap(TimeZone(identifier: "America/New_York"))
+        let term = ScheduleTerm(startDate: "2028-02-28", endDate: "2028-03-13")
+        let plan = SavedTimetable(plan: PlanPackage(name: "Spring", courses: []), term: term)
+        let engine = ScheduleEngine(timetable: plan, timeZone: zone, holidays: HolidaySettings(enabled: false))
+        let first = try unwrap(ScheduleDate.parse(term.startDate, calendar: engine.calendar))
+        for offset in -1...16 {
+            let date = try unwrap(engine.calendar.date(byAdding: .day, value: offset, to: first))
+            let progress = try unwrap(engine.semesterProgress(on: date))
+            try expect(progress.elapsed == max(0, min(15, offset)) && progress.total == 15 &&
+                       progress.fraction == Double(progress.elapsed) / 15, "Use elapsed local dates, including leap day")
+        }
+    }
+
     private static func checkLanes() throws {
         let term = ScheduleTerm(startDate: "2026-09-07", endDate: "2026-09-20")
         let courses = [("Math", "08:00", "09:35"), ("Art", "08:30", "09:00"),
@@ -1291,6 +1429,7 @@ struct CoreChecks {
         let date = try unwrap(ScheduleDate.parse(term.startDate, calendar: engine.calendar))
         let day = engine.schedule(on: date)
         let now = date.addingTimeInterval(8 * 3600 + 50 * 60)
+        try expect(day.lessons.timeBands == [0..<3, 3..<4], "Touching intervals stay out of the preceding collision")
         let wide = LessonPlacement.place(day.lessons, minimumMinutes: 20, maximumLanes: 3, at: now)
         try expect(wide.map(\.lanes) == [3, 3, 3, 1] && wide.map(\.lane) == [0, 1, 2, 0], "Wide columns leave each meeting selectable")
         let narrow = LessonPlacement.place(day.lessons, minimumMinutes: 20, maximumLanes: 2, at: now)
@@ -1517,6 +1656,8 @@ struct CoreChecks {
             let unit = try pages(scope)[0]
             let page = try TimetablePage(unit: unit, index: 0, count: 1, dark: false)
             try expect(page.examCount == 1 && page.courseBounds.count >= 2, "Each view keeps simultaneous lessons distinct")
+            let a = page.courseBounds[0], b = page.courseBounds[1]
+            try expect(a.minY == b.minY && a.maxX < b.minX, "Concurrent courses export side by side")
             for (index, bounds) in page.courseBounds.enumerated() {
                 try expect(CGRect(origin: .zero, size: page.size).contains(bounds), "Course bounds must stay inside the page")
                 try expect(!page.courseBounds.dropFirst(index + 1).contains(where: {

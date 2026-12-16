@@ -51,7 +51,11 @@
     <string name="widget_week_glance">一周概览</string>
     <string name="widget_week_glance_description">查看每天的安排数量，轻点日期打开当天课表</string>
     <string name="widget_week_board">七日课表</string>
-    <string name="widget_week_board_description">一屏查看七天的安排，拉宽后按天分栏</string>
+    <string name="widget_week_board_description">按行或按列查看一周的课程和时间</string>
+    <string name="board_layout">七日课表布局</string>
+    <string name="board_auto">自动</string>
+    <string name="board_rows">每天一行</string>
+    <string name="board_columns">每天一列</string>
     <string name="widget_tomorrow">明天</string>
     <string name="widget_week_number">第 %1$d 周</string>
     <string name="widget_no_upcoming">本学期暂无后续安排</string>

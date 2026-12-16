@@ -1,7 +1,9 @@
 package cn.crid.next
 
 import android.app.Activity
+import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.view.KeyEvent
@@ -16,6 +18,7 @@ import cn.crid.next.core.Settings
 import cn.crid.next.core.ThemeMode
 import cn.crid.next.data.AppRepository
 import cn.crid.next.platform.CourseWidgets
+import cn.crid.next.platform.WeekBoardWidgetProvider
 import cn.crid.next.platform.WidgetConfigurationActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -47,6 +50,39 @@ class WidgetConfigurationInstrumentedTest {
             oldModes.forEach { (id, mode) -> if (mode == null) remove("theme:$id") else putString("theme:$id", mode) }
         }.commit()
         runBlocking { repository.update { previous } }
+    }
+
+    @Test fun boundWeekBoardPreviewsAndSavesItsOwnLayout() {
+        val host = AppWidgetHost(context, 908217)
+        val id = host.allocateAppWidgetId()
+        try {
+            val manager = AppWidgetManager.getInstance(context)
+            val provider = ComponentName(context, WeekBoardWidgetProvider::class.java)
+            // Binding a real widget is available on a launcher-enabled test device.
+            org.junit.Assume.assumeTrue("Requires a widget test host", manager.bindAppWidgetIdIfAllowed(id, provider))
+            val launch = intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            ActivityScenario.launchActivityForResult<WidgetConfigurationActivity>(launch).use { scenario ->
+                compose.onNodeWithTag("board_layout_AUTO").assertIsSelected()
+                press("board_layout_ROWS")
+                press("board_layout_COLUMNS")
+                choose("DARK")
+                scenario.recreate()
+                compose.onNodeWithTag("board_layout_COLUMNS").assertIsSelected()
+                press("widget_configuration_save")
+                assertEquals(Activity.RESULT_OK, scenario.finishedResult().resultCode)
+                assertEquals("COLUMNS", preferences.getString("board:$id", null))
+                assertEquals("DARK", preferences.getString("theme:$id", null))
+            }
+            ActivityScenario.launch<WidgetConfigurationActivity>(launch).use {
+                compose.onNodeWithTag("board_layout_COLUMNS").assertIsSelected()
+                press("board_layout_ROWS")
+                press("widget_configuration_cancel")
+            }
+            assertEquals("COLUMNS", preferences.getString("board:$id", null))
+        } finally {
+            host.deleteAppWidgetId(id)
+            preferences.edit().remove("board:$id").remove("theme:$id").commit()
+        }
     }
 
     @Test fun selectionSurvivesRecreationAndOnlySaveChangesThisWidget() {

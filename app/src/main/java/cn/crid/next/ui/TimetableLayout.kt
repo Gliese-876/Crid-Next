@@ -4,6 +4,7 @@ import cn.crid.next.core.Occurrence
 import cn.crid.next.core.PreparedSchedule
 import java.time.LocalDate
 import cn.crid.next.core.Period
+import cn.crid.next.core.Semester
 import cn.crid.next.core.DisplayCourse
 import cn.crid.next.core.TimetableBreakDisplay
 import cn.crid.next.core.displayCourses
@@ -11,6 +12,15 @@ import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln1p
+
+/** Count completed local calendar days. Both boundary dates belong to the semester. */
+internal class SemesterProgress(term: Semester, today: LocalDate) {
+    private val first = LocalDate.parse(term.startDate).toEpochDay()
+    val total = LocalDate.parse(term.endDate).toEpochDay() - first + 1
+    val elapsed = (today.toEpochDay() - first).coerceIn(0L, total)
+    val fraction = elapsed.toFloat() / total
+    val percent = elapsed * 100 / total
+}
 
 internal data class MinuteSpan(val start: Int, val end: Int) {
     init { require(end > start) }
@@ -85,7 +95,8 @@ internal class WeekAxisCache(
 
 /** The visible week and its neighbours share no view state. Preparing an
  * adjacent week must never lock the UI behind a dense set of courses. */
-internal class WeekLayoutCache(private val schedule: PreparedSchedule, private val axes: WeekAxisCache) {
+internal class WeekLayoutCache(private val schedule: PreparedSchedule, private val axes: WeekAxisCache,
+    private val maximumLanes: Int = 1) {
     class Week(
         val dates: List<LocalDate>,
         val layouts: List<List<TimetableGroup>>,
@@ -102,7 +113,7 @@ internal class WeekLayoutCache(private val schedule: PreparedSchedule, private v
     fun resolve(first: LocalDate): Week {
         synchronized(recent) { recent[first]?.let { return it } }
         val dates = List(7) { first.plusDays(it.toLong()) }
-        val layouts = dates.map { timetableGroups(schedule.occurrences(it)) }
+        val layouts = dates.map { timetableGroups(schedule.occurrences(it), maximumLanes) }
         val axis = axes.resolve(buildSet { layouts.forEach { day -> day.mapTo(this) { it.span } } })
         val week = Week(dates, layouts, dates.map(schedule::isHoliday), axis)
         return synchronized(recent) { recent.getOrPut(first) { week } }
@@ -245,6 +256,7 @@ internal class TimetableAxis(
 
 internal data class TimetableColumns(val contentWidth: Float, val timeWidth: Float, val dayWidth: Float, val gap: Float, val scrolls: Boolean) {
     fun dayLeft(index: Int) = timeWidth + gap + index * (dayWidth + gap)
+    fun laneCapacity(fontScale: Float) = ((dayWidth + gap) / (48 * fontScale.coerceAtLeast(1f) + gap)).toInt().coerceAtLeast(1)
 }
 
 /** No lane count or font-size decision can expand a normal-width weekly grid. */
@@ -262,7 +274,7 @@ private val tileOrder = compareBy<DisplayCourse> { !it.isActual }
     .thenBy { cn.crid.next.core.OccurrenceStatus.OUT_OF_WEEK in it.representative.statuses }
     .thenBy { it.representative.start }
 
-internal class TimetableGroup(val courses: List<DisplayCourse>) {
+internal class TimetableGroup(val courses: List<DisplayCourse>, val lane: Int = 0, val lanes: Int = 1) {
     val occurrences = courses.singleOrNull()?.occurrences ?: courses.flatMap { it.occurrences }
     /** The tile and its chooser put exams first, followed by active classes and other weeks. */
     val previewOrder = if (courses.size == 1) courses else courses.sortedBy {
@@ -276,6 +288,26 @@ internal class TimetableGroup(val courses: List<DisplayCourse>) {
     /** Geometric stacking alone is not a conflict: both lessons must really occur. */
     val conflictCourseCount = if (courses.size == 1) 0 else countConflicts()
     val hasConflict: Boolean get() = conflictCourseCount > 0
+
+    /** Reuse a lane after its course ends. A crowded group stays a single tappable card. */
+    fun inLanes(limit: Int): List<TimetableGroup> {
+        if (limit < 2 || courses.size < 2 || !hasConflict) return listOf(this)
+        val ends = mutableListOf<LocalTime>()
+        val assigned = IntArray(courses.size)
+        courses.forEachIndexed { index, course ->
+            val item = course.representative
+            val free = ends.indexOfFirst { it <= item.start }
+            if (free < 0) {
+                if (ends.size >= limit) return listOf(this)
+                assigned[index] = ends.size
+                ends += item.end
+            } else {
+                assigned[index] = free
+                ends[free] = item.end
+            }
+        }
+        return courses.mapIndexed { index, course -> TimetableGroup(listOf(course), assigned[index], ends.size) }
+    }
 
     private fun countConflicts(): Int {
         val overlapping = BooleanArray(courses.size)
@@ -313,7 +345,7 @@ internal class TimetableGroup(val courses: List<DisplayCourse>) {
 }
 
 /** Shared positions stay selectable without widening the grid; only actual overlaps conflict. */
-internal fun timetableGroups(items: List<Occurrence>): List<TimetableGroup> {
+internal fun timetableGroups(items: List<Occurrence>, maximumLanes: Int = 1): List<TimetableGroup> {
     val groups = mutableListOf<MutableList<DisplayCourse>>()
     var groupEnd: LocalTime? = null
     displayCourses(items).forEach { course ->
@@ -327,5 +359,5 @@ internal fun timetableGroups(items: List<Occurrence>): List<TimetableGroup> {
             groupEnd = item.end
         }
     }
-    return groups.map(::TimetableGroup)
+    return groups.flatMap { TimetableGroup(it).inLanes(maximumLanes) }
 }

@@ -195,8 +195,13 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
                         color = secondary)
                 }
             }
-            status.current.take(2).forEachIndexed { index, occurrence ->
-                StatusCourse(occurrence, "today_current_$index", text, primary = true, active = true, onSelect = onSelect)
+            if (status.current.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    status.current.take(2).forEachIndexed { index, occurrence ->
+                        StatusCourse(occurrence, "today_current_$index", text, primary = true, active = true,
+                            onSelect = onSelect, modifier = Modifier.weight(1f), paired = status.current.size > 1)
+                    }
+                }
             }
             if (status.current.size > 2) Text(status.current.additionalLabel(text, 2, ongoing = true),
                 modifier = Modifier.fillMaxWidth().testTag("today_current_more"), style = MaterialTheme.typography.bodySmall,
@@ -227,28 +232,31 @@ internal fun TodayStatusCard(status: TodayCourseStatus, week: Int?, text: UiText
 
 @Composable
 private fun StatusCourse(occurrence: Occurrence, tag: String, text: UiText, primary: Boolean, active: Boolean,
-    onSelect: (Occurrence, ModalOrigin) -> Unit) {
+    onSelect: (Occurrence, ModalOrigin) -> Unit, modifier: Modifier = Modifier, paired: Boolean = false) {
     val origin = rememberModalOrigin()
     val ink = LocalContentColor.current
     val largeType = LocalDensity.current.fontScale > 1.3f
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).modalOrigin(origin).clip(MaterialTheme.shapes.small)
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).modalOrigin(origin).clip(MaterialTheme.shapes.small)
         .clickable(onClick = hapticClick { origin.capture(); onSelect(occurrence, origin) }).testTag(tag)
         .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        horizontalArrangement = Arrangement.spacedBy(if (paired) 6.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(bottom = if (active && !largeType) 4.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 EventTitle(courseNameSpacing(occurrence.course.name), occurrence.mark, text,
                     modifier = Modifier.weight(1f).testTag("${tag}_name"),
-                    style = if (primary && !largeType) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.titleMedium,
+                    style = if (primary && !largeType && !paired) MaterialTheme.typography.headlineMediumEmphasized else MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = if (largeType) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }
             Text(listOfNotNull("${occurrence.start}–${occurrence.end}",
                 occurrence.lesson.location.takeIf { it.isNotBlank() }?.let(::courseLocationSpacing),
-                if (occurrence.course.isExam) occurrence.lesson.examSeat()?.let(text::seatLabel) else null).joinToString(" · "),
-                modifier = Modifier.fillMaxWidth().testTag("${tag}_detail"), style = MaterialTheme.typography.bodyMedium,
+                if (occurrence.course.isExam) occurrence.lesson.examSeat()?.let(text::seatLabel) else null)
+                    .joinToString(if (paired) "\n" else " · "),
+                modifier = Modifier.fillMaxWidth().testTag("${tag}_detail"),
+                style = if (paired) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                 color = ink.copy(alpha = .86f), maxLines = if (largeType) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis)
         }
-        if (active && !largeType) CourseProgress(occurrence, ink, Modifier.size(44.dp))
+        if (active && !largeType) CourseProgress(occurrence, ink, Modifier.size(if (paired) 26.dp else 44.dp))
     }
 }

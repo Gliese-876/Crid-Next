@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/digest_row" android:layout_width="match_parent" android:layout_height="0dp"
+    android:layout_weight="1" android:layout_marginVertical="2dp" android:orientation="horizontal"
+    android:gravity="center_vertical" android:baselineAligned="false">
+    <TextView android:id="@+id/digest_weekday" style="@style/WidgetReading.Time"
+        android:layout_width="42dp" android:layout_height="match_parent" android:maxLines="2"
+        android:layout_marginEnd="4dp" android:gravity="center" android:background="@drawable/widget_course_fill" />
+    <LinearLayout android:id="@+id/board_cells" android:layout_width="0dp" android:layout_height="match_parent"
+        android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal"
+        android:baselineAligned="false" />
+    <TextView android:id="@+id/digest_more" style="@style/WidgetReading.Time" android:layout_width="wrap_content"
+        android:layout_marginStart="4dp" android:paddingHorizontal="4dp" android:paddingVertical="2dp"
+        android:background="@drawable/widget_capsule" android:visibility="gone" />
+</LinearLayout>

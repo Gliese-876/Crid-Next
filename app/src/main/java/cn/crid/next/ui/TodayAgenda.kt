@@ -1,6 +1,8 @@
 package cn.crid.next.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,6 +37,7 @@ import cn.crid.next.core.Period
 import cn.crid.next.core.courseLocationSpacing
 import cn.crid.next.core.courseNameSpacing
 import cn.crid.next.core.courseTextSpacing
+import cn.crid.next.core.timeBands
 import java.time.LocalTime
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -117,6 +120,8 @@ internal fun todayAgendaHeights(spans: List<MinuteSpan>, contentHeights: List<In
 
 private data class AgendaLabels(val title: String, val room: String?, val teacher: String?)
 
+private val progressSpace = 6.dp
+
 private fun Occurrence.agendaLabels(text: UiText): AgendaLabels {
     val room = lesson.location.takeIf { it.isNotBlank() }?.let {
         (if (course.isExam) text.t("考场： ", "Exam room: ", "考場： ") else text.t("地点： ", "Location: ")) +
@@ -139,7 +144,7 @@ internal fun TodayAgenda(agenda: DayAgenda, periods: List<Period>, text: UiText,
     val labels = remember(items, text) { items.map { it.agendaLabels(text) } }
     val spans = remember(items) { items.map { MinuteSpan(it.start.minuteOfDay(), it.end.minuteOfDay()) } }
     val groups = remember(items) {
-        TodayPeriod.entries.associateWith { period -> items.indices.filter { todayPeriod(items[it].start) == period } }
+        items.timeBands().groupBy { todayPeriod(items[it.first].start) to todayPeriod(items[it.last].start) }
     }
     val density = LocalDensity.current
     val reference = remember(periods) { todayReferenceDuration(periods) }
@@ -156,13 +161,25 @@ internal fun TodayAgenda(agenda: DayAgenda, periods: List<Period>, text: UiText,
     val timeWidth = measurer.measure("23:59", style = timeStyle).size.width
     val axisWidth = maxOf(54.dp, with(density) { timeWidth.toDp() + 8.dp })
     BoxWithConstraints(Modifier.fillMaxWidth().testTag("today_agenda")) {
-        val contentWidth = with(density) { (maxWidth - axisWidth - 8.dp - 24.dp).roundToPx().coerceAtLeast(1) }
+        val available = maxWidth
+        val minimum = maxOf(148.dp * density.fontScale.coerceAtLeast(1f), axisWidth * 2 + 12.dp)
+        val widths = remember(groups, available, minimum, axisWidth) {
+            MutableList(items.size) { available - axisWidth - 8.dp }.apply {
+                groups.values.flatten().forEach { band ->
+                    if (band.first != band.last) {
+                        val width = maxOf(minimum, (available + 8.dp) / (band.last - band.first + 1) - 8.dp)
+                        band.forEach { this[it] = width }
+                    }
+                }
+            }
+        }
         // Keep measured layouts in TextMeasurer so font resolution and density invalidate them.
-        val heights = remember(agenda, labels, contentWidth, sizing, current, titleStyle, detailStyle, measurer, gapPixels) {
-            val constraints = Constraints(maxWidth = contentWidth)
-            fun detailHeight(value: String?) = if (value == null) 0 else
-                gapPixels + measurer.measure(value, style = detailStyle, constraints = constraints).size.height
+        val heights = remember(agenda, labels, widths, sizing, current, titleStyle, detailStyle, measurer, gapPixels) {
             val content = labels.mapIndexed { index, fields ->
+                val contentWidth = with(density) { widths[index].roundToPx() - 2 * 12.dp.roundToPx() }.coerceAtLeast(1)
+                val constraints = Constraints(maxWidth = contentWidth)
+                fun detailHeight(value: String?) = if (value == null) 0 else
+                    gapPixels + measurer.measure(value, style = detailStyle, constraints = constraints).size.height
                 val mark = items[index].mark != null
                 val titleWidth = (contentWidth - if (mark) symbolSpace else 0).coerceAtLeast(1)
                 val title = measurer.measure(fields.title, style = if (items[index] in current) activeStyle else titleStyle,
@@ -170,33 +187,58 @@ internal fun TodayAgenda(agenda: DayAgenda, periods: List<Period>, text: UiText,
                 sizing.verticalPaddingPixels(items[index].durationMinutes.toInt()) * 2 +
                     maxOf(title, if (mark) with(density) { 18.dp.roundToPx() } else 0) +
                     detailHeight(fields.room) + detailHeight(fields.teacher) +
-                    if (items[index] in current) with(density) { 6.dp.roundToPx() } else 0
+                    if (items[index] in current) with(density) { progressSpace.roundToPx() } else 0
             }
             todayAgendaHeights(spans,
                 content, density.density, density.fontScale, reference)
         }
+        val card: @Composable (Int, Modifier) -> Unit = { i, frame ->
+            val event = items[i]
+            val active = event in current
+            TodayCourseRow(event, labels[i], i, text, active, selectedOrigin, onSelect,
+                frame.height(with(density) { heights[i].toDp() }), if (active) activeStyle else titleStyle, detailStyle,
+                with(density) { sizing.verticalPaddingPixels(event.durationMinutes.toInt()).toDp() }, gap)
+        }
+        val ink = MaterialTheme.colorScheme.onSurfaceVariant
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TodayPeriod.entries.forEach { period ->
-                val indices = groups.getValue(period)
-                if (indices.isEmpty()) return@forEach
-                Column(Modifier.fillMaxWidth().testTag("today_period_${period.id}"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(period.label(text), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = axisWidth + 8.dp).testTag("period_heading_${period.id}").semantics { heading() })
+            groups.forEach { (parts, bands) ->
+                val (period, lastPeriod) = parts
+                val sharedHeading = period == lastPeriod
+                val frame = if (sharedHeading) Modifier.testTag("today_period_${period.id}") else Modifier
+                Column(frame.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (sharedHeading) {
+                        PeriodHeading(period, text, if (bands.first().count() == 1) axisWidth + 8.dp else 6.dp)
+                    }
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        indices.forEach { index ->
-                            val occurrence = items[index]
-                            val ongoing = occurrence in current
-                            val height = with(density) { heights[index].toDp() }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Column(Modifier.width(axisWidth).height(height).testTag("agenda_time_$index"),
-                                    verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(occurrence.start.toString(), modifier = Modifier.testTag("agenda_start_$index"), style = timeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(occurrence.end.toString(), modifier = Modifier.testTag("agenda_end_$index"), style = timeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for (band in bands) {
+                            if (band.first == band.last) {
+                                val i = band.first
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.width(axisWidth).height(with(density) { heights[i].toDp() }).testTag("agenda_time_$i"),
+                                        verticalArrangement = Arrangement.SpaceBetween, horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(items[i].start.toString(), Modifier.testTag("agenda_start_$i"), style = timeStyle, color = ink)
+                                        Text(items[i].end.toString(), Modifier.testTag("agenda_end_$i"), style = timeStyle, color = ink)
+                                    }
+                                    card(i, Modifier.weight(1f))
                                 }
-                                TodayCourseRow(occurrence, labels[index], index, text, ongoing, selectedOrigin, onSelect,
-                                    Modifier.weight(1f).height(height), if (ongoing) activeStyle else titleStyle, detailStyle,
-                                    with(density) { sizing.verticalPaddingPixels(occurrence.durationMinutes.toInt()).toDp() }, gap)
+                            } else {
+                                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (i in band) {
+                                        val event = items[i]
+                                        val part = todayPeriod(event.start)
+                                        val header = if (sharedHeading) Modifier else Modifier.testTag("today_period_${part.id}")
+                                        Column(header.width(widths[i]), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            if (!sharedHeading) PeriodHeading(part, text, 6.dp)
+                                            Row(Modifier.testTag("agenda_time_$i").padding(start = 6.dp)) {
+                                                Text(event.start.toString(), Modifier.testTag("agenda_start_$i"), style = timeStyle, color = ink)
+                                                Text(" – ", style = timeStyle, color = ink)
+                                                Text(event.end.toString(), Modifier.testTag("agenda_end_$i"), style = timeStyle, color = ink)
+                                            }
+                                            card(i, Modifier.fillMaxWidth())
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -204,6 +246,13 @@ internal fun TodayAgenda(agenda: DayAgenda, periods: List<Period>, text: UiText,
             }
         }
     }
+}
+
+@Composable
+private fun PeriodHeading(period: TodayPeriod, text: UiText, inset: Dp) {
+    Text(period.label(text), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = inset).testTag("period_heading_${period.id}").semantics { heading() })
 }
 
 @Composable
@@ -225,12 +274,15 @@ private fun TodayCourseRow(occurrence: Occurrence, labels: AgendaLabels, index: 
     }
     val radius = CridDimensions.courseCorner
     Column(modifier.testTag("today_course_$index").modalOrigin(origin)
-        .clip(RoundedCornerShape(radius)).courseTileBackground(palette, highlight, radius, out, holiday, occurrence.takeIf { ongoing })
+        .clip(RoundedCornerShape(radius)).courseTileBackground(palette, highlight, radius, out, holiday,
+            occurrence.takeIf { ongoing }, showProgressDot = false)
         .clickable(onClick = hapticClick { origin.capture(); onSelect(occurrence, origin) }).semantics {
             contentDescription = description
             if (ongoing) stateDescription = text.inProgressLabel(occurrence.course.isExam)
         }
-        .padding(horizontal = 12.dp, vertical = verticalPadding), verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
+        .padding(horizontal = 12.dp, vertical = verticalPadding)
+        .padding(bottom = if (ongoing) progressSpace else 0.dp),
+        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             EventTitle(labels.title, occurrence.mark, text, titleStyle, Modifier.weight(1f).testTag("agenda_name_$index"),

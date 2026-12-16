@@ -5,6 +5,8 @@ import Foundation
 struct WeekGrid {
     struct Tile: Identifiable {
         let lesson: WidgetClass
+        let left: CGFloat
+        let width: CGFloat
         let top: CGFloat
         let height: CGFloat
         var id: WidgetClass.ID { lesson.id }
@@ -38,49 +40,48 @@ struct WeekGrid {
         starts = Self.sharedStarts(days, limit: Int(height / (slotHeight + rowSpacing)))
     }
 
-    /// Merge the already sorted daily lists. Simultaneous classes in a
-    /// single day need distinct slots, even when both start at the same time.
     private static func sharedStarts(_ days: [WidgetDay], limit: Int) -> [Int]? {
-        var starts: [Int] = []
+        var starts = Set<Int>()
         for day in days {
-            guard day.classCount <= limit else { return nil }
-            var row = 0
-            for lesson in day.classes {
-                let minute = lesson.startMinute
-                while row < starts.count && starts[row] < minute { row += 1 }
-                if row == starts.count || starts[row] != minute {
-                    guard starts.count < limit else { return nil }
-                    starts.insert(minute, at: row)
-                }
-                row += 1
+            for band in day.classes.timeBands {
+                starts.insert(day.classes[band.lowerBound].startMinute)
+                if starts.count > limit { return nil }
             }
         }
-        return starts
+        return starts.sorted()
     }
 
     func tiles(for day: WidgetDay, at now: Date) -> [Tile] {
-        let visible = day.visibleClasses(maximum: capacity, at: now)
-        guard !visible.isEmpty else { return [] }
-        let rows = starts?.count ?? visible.count
-        let rowHeight = max(0, min(64, (available + rowSpacing) / CGFloat(rows) - rowSpacing))
+        let lanes = max(1, Int((columnWidth + rowSpacing) / (Self.compactColumnWidth + rowSpacing)))
+        let slots = day.visibleBands(maximumRows: capacity, columns: lanes, at: now)
+        guard !slots.isEmpty else { return [] }
+        let rows = starts?.count ?? slots.count
+        let rowHeight = max(0, min(82, (available + rowSpacing) / CGFloat(rows) - rowSpacing))
         var row = 0
-        return visible.enumerated().map { index, lesson in
+        var tiles: [Tile] = []
+        for (index, slot) in slots.enumerated() {
+            let minute = slot.startMinute
             if let starts {
-                while row < starts.count && starts[row] < lesson.startMinute { row += 1 }
+                while row < starts.count && starts[row] < minute { row += 1 }
             }
             let top = CGFloat(row) * (rowHeight + rowSpacing)
             row += 1
             // A joined block can grow into an unused slot, but never push
             // the next class, cover an overlap, or cross the bottom edge.
             let next = index + 1
-            let last = next == day.classCount
+            let last = next == slots.count
             let freeRow = starts.map { times in
-                next < visible.count && row < times.count && times[row] < visible[next].startMinute
+                !last && row < times.count && times[row] < slots[next].startMinute
             } ?? false
-            let extend = lesson.isLongBlock && (last || freeRow)
-            let height = min(rowHeight * (extend ? 1.5 : 1), max(0, available - top))
-            return Tile(lesson: lesson, top: top, height: height)
+            let stride = (columnWidth + rowSpacing) / CGFloat(slot.items.count)
+            for (lane, lesson) in slot.items.enumerated() {
+                let extend = lesson.isLongBlock && (last || freeRow)
+                let height = min(rowHeight * (extend ? 1.5 : 1), max(0, available - top))
+                tiles.append(Tile(lesson: lesson, left: CGFloat(lane) * stride,
+                                  width: stride - rowSpacing, top: top, height: height))
+            }
         }
+        return tiles
     }
 
     /// Avoid an isolated level number or punctuation pushing a CJK character

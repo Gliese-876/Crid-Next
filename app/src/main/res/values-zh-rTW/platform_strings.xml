@@ -51,7 +51,11 @@
     <string name="widget_week_glance">一週概覽</string>
     <string name="widget_week_glance_description">查看每天的安排數量，點選日期開啟當天課表</string>
     <string name="widget_week_board">七日課表</string>
-    <string name="widget_week_board_description">一頁查看七天的安排，拉寬後按天分欄</string>
+    <string name="widget_week_board_description">按列或按欄查看一週的課程與時間</string>
+    <string name="board_layout">七日課表版面</string>
+    <string name="board_auto">自動</string>
+    <string name="board_rows">每天一列</string>
+    <string name="board_columns">每天一欄</string>
     <string name="widget_tomorrow">明天</string>
     <string name="widget_week_number">第 %1$d 週</string>
     <string name="widget_no_upcoming">本學期暫無後續安排</string>

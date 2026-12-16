@@ -3,6 +3,24 @@ package cn.crid.next.core
 import java.time.LocalDate
 import java.time.LocalTime
 
+/** Connected time intervals in a date- and start-sorted agenda. Adjacent meetings stay separate. */
+fun List<Occurrence>.timeBands(): List<IntRange> {
+    if (isEmpty()) return emptyList()
+    val result = mutableListOf<IntRange>()
+    var first = 0
+    var end = this[0].end
+    for (index in 1 until size) {
+        val event = this[index]
+        if (event.date != this[first].date || event.start >= end) {
+            result += first until index
+            first = index
+            end = event.end
+        } else end = maxOf(end, event.end)
+    }
+    result += first until size
+    return result
+}
+
 /** Use the displayed date, including on make-up days. End times are exclusive. */
 fun Occurrence.isInProgress(date: LocalDate, now: LocalTime): Boolean =
     isActual && this.date == date && start <= now && now < end

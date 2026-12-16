@@ -28,30 +28,37 @@ import java.time.LocalTime
 class ExamPresentationInstrumentedTest {
     @get:Rule val compose = createComposeRule()
 
-    @Test fun overlappingExamAndClassRemainSeparateTouchTargetsInTheSameWeekColumn() {
+    @Test fun overlappingExamAndClassShareOneNarrowTargetAndSitSideBySideWhenWide() {
         val date = LocalDate.of(2027, 1, 4)
         val lesson = Lesson(date = date.toString(), startTime = "08:00", endTime = "09:40")
         val course = Course(name = "Math", lessons = listOf(lesson))
         val regular = Occurrence(course, lesson, date, LocalTime.of(8, 0), LocalTime.of(9, 40), 1)
         val exam = regular.copy(course = course.copy(id = "exam", isExam = true))
         val group = timetableGroups(listOf(regular, exam)).single()
-        var selected: Occurrence? = null
+        var selected: TimetableGroup? = null
         var wide by mutableStateOf(false)
         compose.setContent {
             MaterialTheme {
-                WeekEventBlock(group, UiText(Language.EN), if (wide) 160.dp else 44.dp, 160.dp,
-                    rememberWeekTileMetrics(), Modifier.statusBarsPadding(), null) { part, _ ->
-                    selected = part.courses.single().representative
+                Row(Modifier.statusBarsPadding()) {
+                    val metrics = rememberWeekTileMetrics()
+                    val width = if (wide) 80.dp else 44.dp
+                    for (part in group.inLanes(if (wide) 2 else 1)) {
+                        WeekCourseTile(part, UiText(Language.EN), width, 160.dp, metrics,
+                            Modifier.width(width).testTag("lane_${part.lane}"), null) { selected = part }
+                    }
                 }
             }
         }
-        for (tablet in listOf(false, true)) {
-            compose.runOnIdle { wide = tablet }
-            compose.onNodeWithContentDescription("Exam · Math 08:00–09:40").assertIsDisplayed().performTouchInput { click() }
-            compose.runOnIdle { assertEquals(exam, selected) }
-            compose.onNodeWithContentDescription("Math 08:00–09:40").assertIsDisplayed().performTouchInput { click() }
-            compose.runOnIdle { assertEquals(regular, selected) }
-        }
+        compose.onNodeWithTag("lane_0").performClick()
+        compose.onNodeWithTag("lane_1").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(group, selected); wide = true }
+        val a = compose.onNodeWithTag("lane_0").fetchSemanticsNode().boundsInRoot
+        val b = compose.onNodeWithTag("lane_1").fetchSemanticsNode().boundsInRoot
+        assertTrue(a.right <= b.left && a.top == b.top && a.bottom == b.bottom)
+        compose.onNodeWithContentDescription("Exam · Math 08:00–09:40").assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(exam, selected?.representative) }
+        compose.onNodeWithContentDescription("Math 08:00–09:40").assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(regular, selected?.representative) }
     }
 
     @Test fun sameNamedClassAndExamKeepDistinctTilesAndAgendaRowsAcrossThemes() {

@@ -3,17 +3,18 @@
     android:id="@+id/next_root" android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:padding="16dp" android:gravity="center_vertical"
     android:background="@drawable/widget_background" android:backgroundTint="@color/widget_preview_secondary">
-    <RelativeLayout android:id="@+id/next_when" android:layout_width="match_parent" android:layout_height="wrap_content">
-        <ImageView android:id="@+id/next_mark" android:layout_width="18dp" android:layout_height="18dp"
-            android:layout_alignParentEnd="true" android:layout_centerVertical="true" android:layout_marginStart="4dp"
-            android:importantForAccessibility="no" android:visibility="gone" />
-        <TextView android:id="@+id/next_status" style="@style/WidgetReading.Time" android:layout_centerVertical="true"
-            android:layout_toStartOf="@id/next_mark" android:layout_alignParentStart="true" android:text="@string/widget_tomorrow" />
-    </RelativeLayout>
+    <LinearLayout android:id="@+id/next_when" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:baselineAligned="false">
+        <ImageView android:id="@+id/next_mark" android:layout_width="24dp" android:layout_height="24dp"
+            android:layout_marginEnd="6dp" android:padding="4dp" android:background="@drawable/widget_live_dot"
+            android:backgroundTint="@color/widget_preview_accent" android:src="@drawable/ms_schedule"
+            android:tint="@color/widget_preview_background" android:importantForAccessibility="no" />
+        <TextView android:id="@+id/next_status" style="@style/WidgetReading.Time" android:text="@string/widget_tomorrow" />
+    </LinearLayout>
     <TextView android:id="@+id/next_time" style="@style/WidgetReading.Time" android:text="@string/widget_sample_start"
-        android:textSize="28sp" android:textStyle="bold" android:paddingTop="3dp" />
+        android:textSize="30sp" android:textStyle="bold" android:paddingTop="6dp" />
     <TextView android:id="@+id/next_name" style="@style/WidgetReading.Title" android:text="@string/preview_studio"
-        android:maxLines="2" android:paddingTop="6dp" />
+        android:textSize="19sp" android:maxLines="2" android:paddingTop="8dp" />
     <TextView android:id="@+id/next_room" style="@style/WidgetReading" android:text="@string/preview_location"
         android:paddingTop="3dp" />
 </LinearLayout>

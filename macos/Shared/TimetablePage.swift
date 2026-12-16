@@ -36,14 +36,16 @@ struct TimetablePage {
         let event: ScheduledLesson
         let lines: [Line]
         let tone: CourseTone
+        let exams: Int
         var height: CGFloat { lines.reduce(0) { $0 + $1.height + $1.gap } + 16 }
     }
     private struct Slot {
-        let column: Int
+        let left: CGFloat
+        let width: CGFloat
         let start: Int
-        var end: Int
-        var entries: [Entry]
-        var height: CGFloat { entries.reduce(0) { $0 + $1.height + 5 } }
+        let end: Int
+        let entry: Entry
+        var height: CGFloat { entry.height + 5 }
     }
 
     private let dark: Bool
@@ -169,10 +171,22 @@ struct TimetablePage {
         items.append(.paper(CGRect(x: x, y: y, width: width, height: 0.75), 0, lineColor, nil))
     }
 
-    private func entry(_ event: ScheduledLesson, width: CGFloat, agenda: Bool) -> Entry {
+    private func entry(_ event: ScheduledLesson, width: CGFloat, agenda: Bool, group: [ScheduledLesson] = []) -> Entry {
         let tone = CourseTone(color: event.color, index: event.courseIndex, exam: event.isExam, dark: dark,
                               active: false, reference: !event.isActual)
         let textWidth = width - 16
+        if !group.isEmpty {
+            let summary = group.map { lesson in
+                let title = lesson.isExam ? String(crid: "Exam") + " · " + lesson.courseName : lesson.courseName
+                var details = [title, lesson.timeRange, lesson.lesson.location, lesson.lesson.teacher]
+                if lesson.isOtherWeek { details.append(String(crid: "Other Week")) }
+                if lesson.status.holiday != nil { details.append(String(crid: "Cancelled for holiday")) }
+                if lesson.status == .makeup { details.append(String(crid: "Make-up class")) }
+                return details.filter { !$0.isEmpty }.joined(separator: " · ")
+            }.joined(separator: " / ")
+            let text = lines(summary, width: textWidth, pointSize: agenda ? 14 : 11, color: tone.ink, marked: event.isExam)
+            return Entry(event: event, lines: text, tone: tone, exams: group.filter(\.isExam).count)
+        }
         let muted = CourseTone.mix(tone.ink, tone.fill, 0.11)
         var text = lines(event.courseName, width: textWidth, pointSize: agenda ? 16 : 12, color: tone.ink,
                          bold: true, marked: event.isExam)
@@ -185,12 +199,12 @@ struct TimetablePage {
         if event.status.holiday != nil { detail(String(crid: "Cancelled for holiday")) }
         if event.status == .makeup { detail(String(crid: "Make-up class")) }
         if event.isOtherWeek { detail(String(crid: "Other Week")) }
-        return Entry(event: event, lines: text, tone: tone)
+        return Entry(event: event, lines: text, tone: tone, exams: event.isExam ? 1 : 0)
     }
 
     private mutating func card(_ record: Entry, in rect: CGRect, radius: CGFloat) {
         courseBounds.append(rect)
-        if record.event.isExam { examCount += 1 }
+        examCount += record.exams
         let stroke = record.event.isOtherWeek ? CourseTone.mix(record.tone.ink, record.tone.fill, 0.45) : nil
         items.append(.paper(rect, radius, record.tone.fill, stroke))
         var y = rect.minY + 8
@@ -205,20 +219,32 @@ struct TimetablePage {
         guard !lessons.isEmpty else { return label(String(crid: "No classes"), margin, top + 24, width, 15, secondary, align: .center) + 42 }
         var previous = -1
         var y = top
-        for lesson in lessons {
+        for band in lessons.timeBands {
             try Task.checkCancellation()
+            let lesson = lessons[band.lowerBound]
             let group = lesson.startMinute < 720 ? 0 : lesson.startMinute < 1080 ? 1 : 2
             if group != previous {
                 let title = group == 0 ? String(crid: "Morning") : group == 1 ? String(crid: "Afternoon") : String(crid: "Evening")
                 y = label(title, margin, y + (previous == -1 ? 0 : 12), width, 12, accent, bold: true) + 8
                 previous = group
             }
-            let record = entry(lesson, width: width - 62, agenda: true)
-            let height = max(62, record.height)
-            label(ScheduleTime.format(lesson.startMinute), margin, y + 9, 54, 14, ink, bold: true)
-            label(ScheduleTime.format(lesson.endMinute), margin, y + 31, 54, 12, secondary)
-            card(record, in: CGRect(x: margin + 62, y: y, width: width - 62, height: height), radius: 11)
-            y += height + 8
+            let collapse = band.count > 3
+            let count = collapse ? 1 : band.count
+            let step = (width + 8) / CGFloat(count)
+            var rowHeight: CGFloat = 62
+            for lane in 0..<count {
+                let item = lessons[band.lowerBound + lane]
+                let left = margin + CGFloat(lane) * step
+                let cardWidth = step - 70
+                let record = entry(item, width: cardWidth, agenda: true, group: collapse ? Array(lessons[band]) : [])
+                let height = max(62, record.height)
+                let end = collapse ? lessons[band].map(\.endMinute).max() ?? item.endMinute : item.endMinute
+                label(ScheduleTime.format(item.startMinute), left, y + 9, 54, 14, ink, bold: true)
+                label(ScheduleTime.format(end), left, y + 31, 54, 12, secondary)
+                card(record, in: CGRect(x: left + 62, y: y, width: cardWidth, height: height), radius: 11)
+                rowHeight = max(rowHeight, height)
+            }
+            y += rowHeight + 8
         }
         return y
     }
@@ -251,15 +277,15 @@ struct TimetablePage {
             label(String(engine.calendar.component(.day, from: day.date)), left + 26, numberY, 32, 13,
                   current ? (dark ? 0x092C63 : 0xFFFFFF) : ink, bold: true, align: .center)
             label(day.date.formatted(format), left + 58, y + 36, 56, 11, secondary, align: .center)
-            for lesson in day.lessons {
+            // Keep simultaneous meetings at their actual time coordinates.
+            // More than two lanes would leave too little room for a time label.
+            for placement in LessonPlacement.place(day.lessons, minimumMinutes: 1, maximumLanes: 2, at: .distantPast) {
                 try Task.checkCancellation()
-                let event = entry(lesson, width: column, agenda: false)
-                if let last = slots.last, last.column == i, last.end > lesson.startMinute {
-                    slots[slots.count - 1].entries.append(event)
-                    slots[slots.count - 1].end = max(last.end, lesson.endMinute)
-                } else {
-                    slots.append(Slot(column: i, start: lesson.startMinute, end: lesson.endMinute, entries: [event]))
-                }
+                let step = (column + 4) / CGFloat(placement.lanes)
+                let width = step - 4
+                let event = entry(placement.lesson, width: width, agenda: false, group: placement.choices)
+                slots.append(Slot(left: left + CGFloat(placement.lane) * step, width: width,
+                                  start: placement.startMinute, end: placement.endMinute, entry: event))
             }
         }
         guard !slots.isEmpty else { return label(String(crid: "No classes"), x, body + 22, width, 13, secondary, align: .center) + 36 }
@@ -299,14 +325,7 @@ struct TimetablePage {
         }
         for slot in slots {
             guard let start = positions[slot.start], let end = positions[slot.end] else { continue }
-            let extra = max(0, end - start - slot.height) / CGFloat(slot.entries.count)
-            let left = x + axis + gutter + CGFloat(slot.column) * (column + gutter)
-            var top = start
-            for event in slot.entries {
-                let height = event.height + extra
-                card(event, in: CGRect(x: left, y: top, width: column, height: height), radius: 8)
-                top += height + 5
-            }
+            card(slot.entry, in: CGRect(x: slot.left, y: start, width: slot.width, height: end - start - 5), radius: 8)
         }
         return bottom
     }

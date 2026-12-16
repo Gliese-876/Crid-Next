@@ -55,16 +55,35 @@ struct AgendaView: View {
                     dayNote(day)
                 }
                 if !day.lessons.isEmpty && (!finished || showingHistory) {
+                    let bands = day.lessons.timeBands
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(day.lessons.indices, id: \.self) { i in
-                            let event = day.lessons[i]
-                            if i == 0 || part(day.lessons[i-1]) != part(event) {
+                        ForEach(bands.indices, id: \.self) { i in
+                            let band = bands[i]
+                            let event = day.lessons[band.lowerBound]
+                            if i == 0 || part(day.lessons[bands[i-1].lowerBound]) != part(event) {
                                 Text(partName(event)).font(.headline)
                                     .foregroundStyle(.secondary).padding(.vertical, 10)
                                     .accessibilityAddTraits(.isHeader)
                             }
-                            agendaRow(event, now: now)
-                            if i < day.lessons.count - 1 { Divider().padding(.leading, RowLayout.textStart) }
+                            if band.count == 1 {
+                                agendaRow(event, now: now)
+                            } else {
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(alignment: .top, spacing: 20) {
+                                        ForEach(band, id: \.self) { index in
+                                            agendaRow(day.lessons[index], now: now).frame(minWidth: 260, maxWidth: .infinity)
+                                        }
+                                    }
+                                    ScrollView(.horizontal) {
+                                        LazyHStack(alignment: .top, spacing: 20) {
+                                            ForEach(band, id: \.self) { index in
+                                                agendaRow(day.lessons[index], now: now).frame(width: 300)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if i < bands.count - 1 { Divider().padding(.leading, RowLayout.textStart) }
                         }
                     }
                 }
@@ -118,7 +137,13 @@ struct AgendaView: View {
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    if active { InProgressLabel(exam: event.isExam) }
+                    if active {
+                        InProgressLabel(exam: event.isExam)
+                        Spacer(minLength: 4)
+                        Text(timerInterval: now...event.end, countsDown: true, showsHours: true)
+                            .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                            .multilineTextAlignment(.trailing).accessibilityLabel("Time remaining")
+                    }
                     else {
                         Text(event.isExam ? "Next Exam" : "Up Next").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         Text(timerInterval: now...max(now, event.start), countsDown: true, showsHours: true)
@@ -175,7 +200,21 @@ struct AgendaView: View {
                 if active { InProgressLabel(exam: event.isExam) }
                 Image(systemName: "chevron.right").foregroundStyle(.tertiary).font(.caption)
             }
-            .padding(.vertical, 14)
+            .padding(.top, active ? 11 : 14)
+            .padding(.bottom, active ? 17 : 14)
+            .overlay(alignment: .bottomLeading) {
+                if active {
+                    let tint = CourseColor.tint(event.color, position: event.courseIndex)
+                    GeometryReader { proxy in
+                        Capsule().fill(tint.opacity(0.18))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(tint).frame(width: proxy.size.width * event.progress(at: now))
+                            }
+                    }
+                    .frame(height: 3).padding(.leading, RowLayout.textStart).padding(.trailing, 20)
+                    .padding(.bottom, 6).allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -44,12 +44,15 @@ enum ScheduleDate {
         return weekNumber(fromWeekStart: anchor, to: date, calendar: calendar)
     }
 
-    static func weekNumber(fromWeekStart anchor: Date, to date: Date, calendar: Calendar) -> Int {
+    static func days(from anchor: Date, to date: Date, calendar: Calendar) -> Int {
         // Use wall-clock noon on both dates to avoid short days that start after midnight.
         let anchorNoon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: anchor) ?? anchor
         let dateNoon = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: date) ?? date
-        let days = calendar.dateComponents([.day], from: anchorNoon, to: dateNoon).day ?? 0
-        return days / 7 + 1
+        return calendar.dateComponents([.day], from: anchorNoon, to: dateNoon).day ?? 0
+    }
+
+    static func weekNumber(fromWeekStart anchor: Date, to date: Date, calendar: Calendar) -> Int {
+        days(from: anchor, to: date, calendar: calendar) / 7 + 1
     }
 
     private struct DateFields {
@@ -239,6 +242,20 @@ final class ScheduleEngine: Sendable {
 
     func weekStart(containing date: Date) -> Date {
         ScheduleDate.weekStart(containing: date, calendar: calendar)
+    }
+
+    struct SemesterProgress {
+        let elapsed: Int
+        let total: Int
+        var fraction: Double { Double(elapsed) / Double(total) }
+        var percent: Int { elapsed * 100 / total }
+    }
+
+    func semesterProgress(on date: Date) -> SemesterProgress? {
+        guard let term else { return nil }
+        let total = ScheduleDate.days(from: term.first, to: term.last, calendar: calendar) + 1
+        let elapsed = ScheduleDate.days(from: term.first, to: date, calendar: calendar)
+        return SemesterProgress(elapsed: min(total, max(0, elapsed)), total: total)
     }
 
     func weekNumber(on date: Date) -> Int? {

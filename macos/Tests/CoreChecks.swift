@@ -1,4 +1,5 @@
 import AppKit
+import AppIntents
 import Foundation
 import QuartzCore
 import PDFKit
@@ -29,6 +30,9 @@ struct CoreChecks {
             ("Verified holiday notices and amendments", checkHolidayUpdates),
             ("On-device fallback and confirmed make-up dates", checkCalendarFallback),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
+            ("Upgrading appearance-only widgets and choosing a week layout", checkWeekConfiguration),
+            ("Week widget compact titles", checkWeekTitles),
+            ("Week widget layout choices, alignment and dense days", checkWeekGrid),
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
             ("Local storage revisions and selection", checkStoredRevisions),
@@ -942,6 +946,138 @@ struct CoreChecks {
         try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
     }
 
+    private static func checkWeekConfiguration() throws {
+        guard #available(macOS 26, *) else { return }
+        try expect(ScheduleConfiguration.persistentIdentifier == "ScheduleConfiguration",
+                   "Keep the configuration identifier used by all 2.3.0 widgets")
+        let preferences = ScheduleConfiguration()
+        try expect(preferences.weekLayout(for: .week) == .automatic, "A new week widget uses the automatic layout")
+        preferences.layout = nil
+        let source = WidgetInterface(appearance: .dark, language: .simplified)
+        let appearances: [(WidgetAppearance, AppAppearance)] = [
+            (.automatic, .system), (.app, .dark), (.light, .light), (.dark, .dark)
+        ]
+        for (saved, expected) in appearances {
+            preferences.appearance = saved
+            try expect(preferences.weekLayout(for: .week) == .automatic &&
+                       preferences.effective(source) == WidgetInterface(appearance: expected, language: .simplified),
+                       "A 2.3.0 widget with no layout keeps its appearance and language")
+        }
+        let second = ScheduleConfiguration()
+        second.layout = "rows"
+        let choices: [(String, WeekLayout)] = [
+            ("columns", .columns), ("rows", .rows), ("automatic", .automatic), ("unknown", .automatic)
+        ]
+        for (stored, layout) in choices {
+            preferences.layout = stored
+            try expect(preferences.weekLayout(for: .week) == layout, "Read the saved layout identifier \(stored)")
+            try expect(second.weekLayout(for: .week) == .rows, "Each week widget keeps its own layout")
+            try expect(preferences.weekLayout(for: .today) == .automatic && preferences.weekLayout(for: .next) == .automatic,
+                       "Only the week widget uses a saved week layout")
+        }
+    }
+
+    private static func checkWeekTitles() throws {
+        try expect(WeekGrid.title("数据结构", charactersPerLine: 3) == "数据\n结构",
+                   "Balance four ideographs when only three fit per line")
+        try expect(WeekGrid.title("Web应用开发", charactersPerLine: 3) == "Web应用\n开发",
+                   "Keep the last two characters of a mixed title together")
+        try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 3) == "基础\n物理Ⅱ",
+                   "A compact column keeps the level with the course name")
+        try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 4) == "基础\n物理Ⅱ",
+                   "A level marker should not be left on a line of its own")
+        try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 6) == "基础物理Ⅱ", "Short names remain intact")
+        try expect(WeekGrid.title("设计导论：实践", charactersPerLine: 4) == "设计导论\n实践", "Break at punctuation")
+        try expect(WeekGrid.title("Design 2", charactersPerLine: 4) == "Design 2", "Let SwiftUI wrap Latin text")
+    }
+
+    private static func checkWeekGrid() throws {
+        try expect(!WeekLayout.automatic.usesColumns(width: 439.99) && WeekLayout.automatic.usesColumns(width: 440),
+                   "Automatic preserves the previous breakpoint")
+        for width in [266.0, 308, 439, 440, 684] {
+            try expect(!WeekLayout.rows.usesColumns(width: width) && WeekLayout.columns.usesColumns(width: width),
+                       "Explicit choices survive resizing")
+        }
+        let monday = Date(timeIntervalSinceReferenceDate: 0)
+        func day(_ index: Int, _ minutes: [Int], longAt: Int? = nil) -> WidgetDay {
+            let date = monday.addingTimeInterval(Double(index * 86_400))
+            return WidgetDay(date: date, classes: minutes.enumerated().map { i, minute in
+                let start = date.addingTimeInterval(Double(minute * 60))
+                return WidgetClass(id: .init(courseIndex: index, lessonIndex: i), name: "Course", location: "",
+                                   color: 0, start: start, end: start.addingTimeInterval(900),
+                                   startMinute: minute, endMinute: minute + 15, isLongBlock: i == longAt)
+            })
+        }
+        let days = [day(0, [480, 780, 900]), day(1, [900]), day(2, [480, 600, 780], longAt: 2),
+                    day(3, [780, 1050], longAt: 0), day(4, [480, 600, 900, 1050]), day(5, []), day(6, [600])]
+        for width in [266.0, 308, 439, 440, 684] {
+            let size = CGSize(width: width, height: 265)
+            let grid = WeekGrid(size: size, days: days)
+            let columns = days.map { grid.tiles(for: $0, at: monday) }
+            try expect(abs(7 * grid.columnWidth + 6 * grid.columnSpacing - width) < 0.001,
+                       "All seven columns always fit across the widget")
+            try expect(columns.map(\.count) == days.map(\.classCount) && columns[5].isEmpty,
+                       "Sparse and empty days retain their positions")
+            try expect(columns[1][0].top > 0 && columns[1][0].top == columns[4][2].top &&
+                       columns[2][2].top == columns[3][0].top,
+                       "An afternoon-only class lines up with afternoon classes on busy days")
+            let cardsHeight = size.height - grid.headerHeight - grid.rowSpacing
+            for tiles in columns {
+                try expect(tiles.allSatisfy { $0.top >= 0 && $0.height > 0 && $0.top + $0.height <= cardsHeight + 0.001 },
+                           "Every tile fits in its day")
+            }
+            try expect(columns[3][0].height > columns[3][1].height &&
+                       columns[3][0].top + columns[3][0].height < columns[3][1].top &&
+                       columns[3][1].top == columns[4][3].top,
+                       "Joined classes use free space without moving evening classes")
+        }
+
+        let square = CGSize(width: 312, height: 268)
+        let weekdays = Array(days.prefix(5)) + [day(5, []), day(6, [])]
+        let emptyWeekend = WeekGrid(size: square, days: weekdays)
+        let weekendClasses = WeekGrid(size: square, days: days)
+        try expect(emptyWeekend.columnWidth == weekendClasses.columnWidth &&
+                   abs(7 * emptyWeekend.columnWidth + 6 * emptyWeekend.columnSpacing - square.width) < 0.001,
+                   "Weekends keep the same share of the grid even without classes")
+
+        let compact = WeekGrid(size: CGSize(width: 266, height: 226), days: weekdays)
+        let compactTiles = compact.tiles(for: weekdays[4], at: monday)
+        try expect(compactTiles.count == 4 && compactTiles.allSatisfy { $0.height >= WeekGrid.twoLineHeight },
+                   "Use empty time slots for wrapping before hiding classes on a small square widget")
+
+        let overlap = day(0, [480, 480, 900], longAt: 0)
+        let conflict = WeekGrid(size: CGSize(width: 308, height: 264), days: [overlap] + days.dropFirst())
+        let tiles = conflict.tiles(for: overlap, at: monday)
+        try expect(tiles.count == 3 && tiles[0].height + tiles[0].top < tiles[1].top &&
+                   tiles[2].top == conflict.tiles(for: days[1], at: monday)[0].top,
+                   "Equal starts get separate rows and do not knock later classes out of alignment")
+
+        let busy = day(0, (0..<24).map { 420 + 30 * $0 })
+        let short = CGSize(width: 308, height: 216)
+        let dense = WeekGrid(size: short, days: [busy] + days.dropFirst())
+        let final = try unwrap(busy.classes.last)
+        let visible = dense.tiles(for: busy, at: final.start)
+        try expect(visible.count == dense.capacity && visible.last?.lesson.id == final.id &&
+                   visible.allSatisfy { $0.showsTime && dense.headerHeight + dense.rowSpacing + $0.top + $0.height <= short.height + 0.001 },
+                   "The current class fits, with the overflow count in the header")
+
+        let nine = day(0, [480, 535, 600, 655, 840, 895, 960, 1015, 1140])
+        let tuesday = day(1, [960])
+        let mixed = [nine, tuesday] + days.dropFirst(2)
+        for width in [266.0, 308, 684] {
+            let grid = WeekGrid(size: CGSize(width: width, height: 277), days: mixed)
+            let full = grid.tiles(for: nine, at: monday)
+            let single = try unwrap(grid.tiles(for: tuesday, at: monday).first)
+            try expect(full.count == 8 && full.allSatisfy(\.showsTime) && single.showsTime &&
+                       single.height > full[0].height && single.lesson.startMinute == 960,
+                       "Nine Monday classes leave room for Tuesday's start time in its own column")
+            let exact = WeekGrid(size: CGSize(width: width, height: 300), days: mixed)
+            let all = exact.tiles(for: nine, at: monday)
+            try expect(all.count == 9 && all.allSatisfy(\.showsTime),
+                       "Keep the last start time when nine rows fit exactly")
+        }
+    }
+
     private static func checkWidgetTimelines() throws {
         let semester = ScheduleTerm(startDate: "2026-10-05", endDate: "2026-10-18")
         let course = Lesson(weeks: [1], weekday: 2, startTime: "08:00", endTime: "10:00")
@@ -1183,7 +1319,19 @@ struct CoreChecks {
         try expect(day.lessons.count == 2 && day.lessons[1].isOtherWeek, "Reference meetings remain visible separately")
         let joined = day.lessons[0]
         try expect(joined.timeRange == "08:00–09:40" && joined.teachingIntervals.count == 2, "Adjacent period projection")
+        try expect(!WidgetClass(joined).isLongBlock, "An ordinary pair of periods takes one row")
         let pause = date.addingTimeInterval(8 * 3600 + 45 * 60)
+        var triple = course
+        triple.lessons[2].weeks = [1]
+        let longPlan = SavedTimetable(plan: PlanPackage(name: "Test", courses: [triple]), term: term)
+        let week = WidgetSchedule(timetable: longPlan, timeZone: .gmt, holidays: HolidaySettings(enabled: false))
+        let entry = week.snapshot(for: .week, at: date)
+        guard case .week(let projected) = entry.content, let block = projected.days.first?.classes.first else {
+            throw CheckFailure("Missing joined class in week widget")
+        }
+        try expect(entry.weekLayout == .automatic && projected.days[0].classCount == 1 && block.isLongBlock &&
+                   block.isInClass(at: joined.start) && !block.isInClass(at: pause) && !block.isInClass(at: block.end),
+                   "Joined periods stay in one tall tile with real breaks and a half-open highlight")
         let agenda = DayAgenda(engine: engine, at: pause)
         let alerts = LessonReminder.upcoming(engine: engine, after: date, minutes: 15)
         try expect(alerts.count == 3 && alerts.first?.due == joined.start.addingTimeInterval(-900),

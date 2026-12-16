@@ -29,6 +29,10 @@
 "Reading Seminar" = "Reading Seminar";
 "History" = "History";
 "Make-up" = "Make-up";
+"Layout" = "Layout";
+"Automatic" = "Automatic";
+"One day per row" = "One day per row";
+"One day per column" = "One day per column";
 "Appearance" = "Appearance";
 "Follow System" = "Follow System";
 "Follow App" = "Follow App";

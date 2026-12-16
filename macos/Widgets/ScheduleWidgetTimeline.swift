@@ -1,7 +1,25 @@
+import AppIntents
 import Foundation
 import WidgetKit
 
 enum ScheduleWidgetMode: String, Sendable { case week, today, next }
+
+enum WeekLayout: String, AppEnum {
+    case automatic, rows, columns
+
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Layout"
+    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
+        .automatic: "Automatic", .rows: "One day per row", .columns: "One day per column"
+    ]
+
+    func usesColumns(width: CGFloat) -> Bool {
+        switch self {
+        case .automatic: width >= 440
+        case .rows: false
+        case .columns: true
+        }
+    }
+}
 
 struct WidgetClass: Identifiable {
     struct ID: Hashable {
@@ -19,6 +37,7 @@ struct WidgetClass: Identifiable {
     let endMinute: Int
     var isExam = false
     var isMakeup = false
+    var isLongBlock = false
     var teachingIntervals: [DateInterval] = []
 
     var timeRange: String {
@@ -46,6 +65,9 @@ extension WidgetClass {
             isMakeup: !lesson.isExam && lesson.status == .makeup,
             teachingIntervals: lesson.teachingIntervals
         )
+        if !lesson.isExam, let first = lesson.lesson.startPeriod, let last = lesson.lesson.endPeriod {
+            isLongBlock = first > 0 && last >= first && last - first >= 2
+        }
     }
 }
 
@@ -123,6 +145,7 @@ struct ScheduleWidgetEntry: TimelineEntry {
     let date: Date
     let content: Content
     var interface = WidgetInterface()
+    var weekLayout: WeekLayout = .automatic
 }
 
 /// The projection keeps display fields only. A full course graph never becomes a timeline entry.

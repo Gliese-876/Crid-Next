@@ -7,56 +7,89 @@ struct WeekWidgetView: View {
     @Environment(\.widgetRenderingMode) private var mode
     let week: WidgetWeek
     let now: Date
+    let layout: WeekLayout
 
     var body: some View {
-        let calendar = ScheduleDate.calendar(in: timeZone)
         VStack(alignment: .leading, spacing: 8) {
             heading
             GeometryReader { geometry in
-                let columns = geometry.size.width >= 440
-                let slots = max(1, week.days.count)
-                let size = columns ? geometry.size.width : geometry.size.height
-                let extent = max(1, (size + 4) / CGFloat(slots) - 4)
-                let group = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 4))
-                    : AnyLayout(VStackLayout(spacing: 4))
-                group {
-                    ForEach(week.days) { day in
-                        let current = calendar.isDate(day.date, inSameDayAs: now)
-                        let number = calendar.component(.day, from: day.date)
-                        let direction = columns ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-                        let room = columns ? geometry.size.height - 46 : geometry.size.width - 50
-                        let capacity = max(1, Int((room + 4) / (columns ? 51 : 80)))
-                        let selected = day.visibleClasses(maximum: capacity, at: now)
-                        let extra = day.classCount - selected.count
-                        let length = max(1, min(columns ? 76 : 180, (room + 4) / CGFloat(max(1, selected.count)) - 4))
-                        Link(destination: WidgetDay.url(day.date)) {
-                            direction {
-                                header(day, number: number, current: current, extra: extra)
-                                    .frame(width: columns ? extent : 44, height: columns ? 40 : extent)
-                                if selected.isEmpty {
-                                    if let holiday = day.holiday {
-                                        Text(LocalizedStringKey(holiday.name)).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
-                                    } else if !columns { Color.secondary.opacity(0.16).frame(maxWidth: .infinity).frame(height: 0.5) }
-                                } else {
-                                    let cells = columns ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 4))
-                                    cells {
-                                        ForEach(selected) { item in
-                                            cell(item, compact: !columns, showRoom: columns && length > 57 && extent > 65)
-                                                .frame(width: columns ? nil : length, height: columns ? length : nil)
-                                        }
-                                    }
-                                }
-                            }
-                            .frame(width: columns ? extent : geometry.size.width, height: columns ? geometry.size.height : extent,
-                                   alignment: columns ? .top : .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                if layout.usesColumns(width: geometry.size.width) {
+                    columns(size: geometry.size)
+                } else {
+                    rows(size: geometry.size)
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func rows(size: CGSize) -> some View {
+        let height = max(1, (size.height + 4) / CGFloat(max(1, week.days.count)) - 4)
+        let room = size.width - 50
+        let capacity = max(1, Int((room + 4) / 80))
+        return VStack(spacing: 4) {
+            ForEach(week.days) { day in
+                let selected = day.visibleClasses(maximum: capacity, at: now)
+                let width = max(1, min(180, (room + 4) / CGFloat(max(1, selected.count)) - 4))
+                Link(destination: WidgetDay.url(day.date)) {
+                    HStack(spacing: 6) {
+                        header(day, extra: day.classCount - selected.count)
+                            .frame(width: 44)
+                        if selected.isEmpty {
+                            if let holiday = day.holiday {
+                                holidayLabel(holiday)
+                            } else {
+                                Color.secondary.opacity(0.16).frame(maxWidth: .infinity).frame(height: 0.5)
+                            }
+                        } else {
+                            HStack(spacing: 4) {
+                                ForEach(selected) { item in
+                                    rowCell(item).frame(width: width)
+                                }
+                            }
+                        }
+                    }
+                    .frame(width: size.width, height: height, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func columns(size: CGSize) -> some View {
+        let grid = WeekGrid(size: size, days: week.days)
+        return HStack(alignment: .top, spacing: grid.columnSpacing) {
+            ForEach(week.days) { day in
+                let tiles = grid.tiles(for: day, at: now)
+                Link(destination: WidgetDay.url(day.date)) {
+                    VStack(spacing: grid.rowSpacing) {
+                        header(day, extra: day.classCount - tiles.count)
+                            .frame(height: grid.headerHeight)
+                        if tiles.isEmpty, let holiday = day.holiday {
+                            holidayLabel(holiday)
+                        } else {
+                            ZStack(alignment: .topLeading) {
+                                ForEach(tiles) { tile in
+                                    columnCell(tile, width: grid.columnWidth)
+                                        .frame(width: grid.columnWidth, height: tile.height)
+                                        .offset(y: tile.top)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        }
+                    }
+                    .frame(width: grid.columnWidth, height: size.height, alignment: .top)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func holidayLabel(_ holiday: ChineseHoliday) -> some View {
+        Text(LocalizedStringKey(holiday.name))
+            .font(.caption2).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.75)
     }
 
     private var heading: some View {
@@ -87,8 +120,11 @@ struct WeekWidgetView: View {
         }
     }
 
-    private func header(_ day: WidgetDay, number: Int, current: Bool, extra: Int) -> some View {
-        VStack(spacing: 1) {
+    private func header(_ day: WidgetDay, extra: Int) -> some View {
+        let calendar = ScheduleDate.calendar(in: timeZone)
+        let current = calendar.isDate(day.date, inSameDayAs: now)
+        let number = calendar.component(.day, from: day.date)
+        return VStack(spacing: 1) {
             CenteredGlyphs(day.date.formatted(.dateTime.weekday(.abbreviated).locale(locale)),
                            size: 10, weight: .medium).lineLimit(1)
             HStack(spacing: 2) {
@@ -111,24 +147,69 @@ struct WeekWidgetView: View {
         .accessibilityValue(extra > 0 ? Text("\(extra) more classes") : Text(""))
     }
 
-    private func cell(_ lesson: WidgetClass, compact: Bool, showRoom: Bool) -> some View {
+    private func rowCell(_ lesson: WidgetClass) -> some View {
         let active = lesson.isInClass(at: now)
-        return WidgetEvent(lesson: lesson, now: now, inset: compact ? 6 : 5) {
+        return WidgetEvent(lesson: lesson, now: now, inset: 6) {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstLineInk, spacing: 3) {
                     WidgetEventSymbol(lesson: lesson)
                     if active { Circle().frame(width: 4, height: 4) }
                     Text(verbatim: lesson.name)
-                        .font(.system(size: 11, weight: .semibold)).lineLimit(compact ? 1 : 2)
+                        .font(.system(size: 11, weight: .semibold)).lineLimit(1)
                         .minimumScaleFactor(0.85)
                         .firstLineInk(lesson.name, size: 11, weight: .semibold)
                 }
-                Text(verbatim: compact ? lesson.timeRange : ScheduleTime.format(lesson.startMinute))
+                Text(verbatim: lesson.timeRange)
                     .font(.system(size: 10).monospacedDigit()).opacity(0.84).lineLimit(1).minimumScaleFactor(0.8)
-                if showRoom && !lesson.location.isEmpty {
+            }
+        }
+    }
+
+    private func columnCell(_ tile: WeekGrid.Tile, width: CGFloat) -> some View {
+        let lesson = tile.lesson
+        let active = lesson.isInClass(at: now)
+        let wide = width >= 64
+        let inset: CGFloat = wide ? 5 : 2
+        // Leave room for four CJK glyphs per line on a square widget.
+        let size: CGFloat = wide ? 11 : min(10, max(8.5, floor((width - 2 * inset) / 4)))
+        let showTime = tile.height >= 26
+        let showRoom = wide && tile.height >= 54 && !lesson.location.isEmpty
+        let showEnd = !wide && lesson.isLongBlock && tile.height >= 58
+        let shortTitle = !wide && lesson.name.count <= 5 && lesson.name.last?.isNumber == true
+        let lines: Int
+        if shortTitle { lines = 1 }
+        else if tile.height >= 48 && !wide { lines = 3 }
+        else { lines = tile.height >= 36 || !showTime ? 2 : 1 }
+        return WidgetEvent(lesson: lesson, now: now, inset: inset) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 1) {
+                    if !showTime {
+                        WidgetEventSymbol(lesson: lesson)
+                        if active { Circle().frame(width: 3, height: 3) }
+                    }
+                    Text(verbatim: lesson.name)
+                        .lineLimit(lines).allowsTightening(true).minimumScaleFactor(0.8)
+                }
+                .font(.system(size: size, weight: active ? .bold : .semibold))
+                if showTime {
+                    Spacer(minLength: 0)
+                    HStack(spacing: 2) {
+                        WidgetEventSymbol(lesson: lesson)
+                        if active { Circle().frame(width: 3, height: 3) }
+                        Text(verbatim: wide ? lesson.timeRange : ScheduleTime.format(lesson.startMinute))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .font(.system(size: wide ? 10 : 9)).opacity(0.84).layoutPriority(1)
+                    if showEnd {
+                        Text(verbatim: "–\(ScheduleTime.format(lesson.endMinute))")
+                            .font(.system(size: 9).monospacedDigit()).opacity(0.84).lineLimit(1)
+                    }
+                }
+                if showRoom {
                     Text(verbatim: lesson.location).font(.caption2).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
+            .padding(.vertical, tile.height >= 40 ? 4 : 1)
         }
     }
 }

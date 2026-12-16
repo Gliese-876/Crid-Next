@@ -29,6 +29,7 @@ struct CoreChecks {
             ("Verified holiday notices and amendments", checkHolidayUpdates),
             ("On-device fallback and confirmed make-up dates", checkCalendarFallback),
             ("Holiday modes, confirmed make-up dates, and upcoming classes", checkHolidays),
+            ("Week widget configuration and compact titles", checkWeekConfiguration),
             ("Week widget layout choices, alignment and dense days", checkWeekGrid),
             ("Widget transitions for make-up days, exams and midnight", checkWidgetTimelines),
             ("Local wall-clock time across daylight saving", checkDaylightSaving),
@@ -943,6 +944,30 @@ struct CoreChecks {
         try expect(noMakeup.dayStatus(on: day("2027-01-01")) == .holiday(.newYear), "2027 dates remain available offline")
     }
 
+    private static func checkWeekConfiguration() throws {
+        if #available(macOS 26, *) {
+            let preferences = WeekConfiguration()
+            try expect(preferences.weekLayout == .automatic, "A new week widget uses the automatic layout")
+            let second = WeekConfiguration()
+            second.layout = "rows"
+            let choices: [(String, WeekLayout)] = [
+                ("columns", .columns), ("rows", .rows), ("automatic", .automatic), ("unknown", .automatic)
+            ]
+            for (stored, layout) in choices {
+                preferences.layout = stored
+                let options: any ScheduleOptions = preferences
+                try expect(options.weekLayout == layout, "Read the saved layout identifier \(stored)")
+                try expect(second.weekLayout == .rows, "Each week widget keeps its own layout")
+            }
+            try expect(ScheduleConfiguration().weekLayout == .automatic, "Agenda widgets do not inherit week choices")
+        }
+        try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 4) == "基础\n物理Ⅱ",
+                   "A level marker should not be left on a line of its own")
+        try expect(WeekGrid.title("基础物理Ⅱ", charactersPerLine: 6) == "基础物理Ⅱ", "Short names remain intact")
+        try expect(WeekGrid.title("设计导论：实践", charactersPerLine: 4) == "设计导论\n实践", "Break at punctuation")
+        try expect(WeekGrid.title("Design 2", charactersPerLine: 4) == "Design 2", "Let SwiftUI wrap Latin text")
+    }
+
     private static func checkWeekGrid() throws {
         try expect(!WeekLayout.automatic.usesColumns(width: 439.99) && WeekLayout.automatic.usesColumns(width: 440),
                    "Automatic preserves the previous breakpoint")
@@ -983,6 +1008,14 @@ struct CoreChecks {
                        columns[3][1].top == columns[4][3].top,
                        "Joined classes use free space without moving evening classes")
         }
+
+        let square = CGSize(width: 312, height: 268)
+        let weekdays = Array(days.prefix(5)) + [day(5, []), day(6, [])]
+        let emptyWeekend = WeekGrid(size: square, days: weekdays)
+        let weekendClasses = WeekGrid(size: square, days: days)
+        try expect(emptyWeekend.columnWidth == weekendClasses.columnWidth &&
+                   abs(7 * emptyWeekend.columnWidth + 6 * emptyWeekend.columnSpacing - square.width) < 0.001,
+                   "Weekends keep the same share of the grid even without classes")
 
         let overlap = day(0, [480, 480, 900], longAt: 0)
         let conflict = WeekGrid(size: CGSize(width: 308, height: 264), days: [overlap] + days.dropFirst())

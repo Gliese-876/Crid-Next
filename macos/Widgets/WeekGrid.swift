@@ -11,9 +11,10 @@ struct WeekGrid {
         var id: WidgetClass.ID { lesson.id }
     }
 
+    // All seven days use this same width, including empty weekends.
     let columnWidth: CGFloat
     let columnSpacing: CGFloat
-    let headerHeight: CGFloat = 32
+    let headerHeight: CGFloat = 30
     let rowSpacing: CGFloat = 2
     let rowHeight: CGFloat
     let capacity: Int
@@ -73,5 +74,23 @@ struct WeekGrid {
             let height = min(rowHeight * (extend ? 1.5 : 1), max(0, available - top))
             return Tile(lesson: lesson, top: top, height: height)
         }
+    }
+
+    /// Avoid an isolated level number or punctuation pushing a CJK character
+    /// onto the next line. Only the narrow visual label uses this break.
+    static func title(_ name: String, charactersPerLine count: Int) -> String {
+        guard count >= 3 else { return name }
+        let first = name.prefix(count)
+        let rest = name.dropFirst(count)
+        guard let next = rest.first,
+              first.allSatisfy({ $0.unicodeScalars.first?.properties.isIdeographic == true })
+        else { return name }
+        if next.isNumber && rest.dropFirst().isEmpty {
+            return String(first.dropLast(2)) + "\n" + String(name.suffix(3))
+        }
+        if "，：、".contains(next), !rest.dropFirst().isEmpty {
+            return String(first) + "\n" + String(rest.dropFirst())
+        }
+        return name
     }
 }

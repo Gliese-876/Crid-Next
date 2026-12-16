@@ -51,50 +51,6 @@ private struct NextScheduleWidget: Widget {
     var body: some WidgetConfiguration { ScheduleWidgetMode.next.configuration(ScheduleConfiguration.self) }
 }
 
-enum WidgetAppearance: String, AppEnum {
-    case automatic, app, light, dark
-
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Appearance"
-    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .automatic: "Follow System", .app: "Follow App", .light: "Light", .dark: "Dark"
-    ]
-}
-
-protocol ScheduleOptions {
-    var appearance: WidgetAppearance { get }
-    var layout: WeekLayout { get }
-}
-
-struct ScheduleConfiguration: WidgetConfigurationIntent, ScheduleOptions {
-    static let title: LocalizedStringResource = "Timetable Appearance"
-    @Parameter(title: "Appearance", default: .automatic)
-    var appearance: WidgetAppearance
-
-    var layout: WeekLayout { .automatic }
-}
-
-// Today also supports .systemLarge, so the family alone cannot identify a week widget.
-struct WeekConfiguration: WidgetConfigurationIntent, ScheduleOptions {
-    static let title: LocalizedStringResource = "Week Timetable"
-    @Parameter(title: "Appearance", default: .automatic)
-    var appearance: WidgetAppearance
-    @Parameter(title: "Layout", default: .automatic)
-    var layout: WeekLayout
-}
-
-extension ScheduleOptions {
-    func effective(_ source: WidgetInterface) -> WidgetInterface {
-        var result = source
-        switch appearance {
-        case .automatic: result.appearance = .system
-        case .app: break
-        case .light: result.appearance = .light
-        case .dark: result.appearance = .dark
-        }
-        return result
-    }
-}
-
 struct ScheduleWidgetTimeline<Options: WidgetConfigurationIntent & ScheduleOptions>: AppIntentTimelineProvider {
     let mode: ScheduleWidgetMode
 
@@ -106,7 +62,7 @@ struct ScheduleWidgetTimeline<Options: WidgetConfigurationIntent & ScheduleOptio
         if context.isPreview {
             var entry = ScheduleWidgetEntry.sample(for: mode)
             entry.interface = configuration.effective(entry.interface)
-            entry.weekLayout = configuration.layout
+            entry.weekLayout = configuration.weekLayout
             return entry
         }
         let now = Date()
@@ -117,7 +73,7 @@ struct ScheduleWidgetTimeline<Options: WidgetConfigurationIntent & ScheduleOptio
             let source = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
             var entry = source.snapshot(for: mode, at: now)
             entry.interface = configuration.effective(active.interface)
-            entry.weekLayout = configuration.layout
+            entry.weekLayout = configuration.weekLayout
             return entry
         } catch {
             return ScheduleWidgetEntry(date: now, content: .unavailable)
@@ -133,7 +89,7 @@ struct ScheduleWidgetTimeline<Options: WidgetConfigurationIntent & ScheduleOptio
             let source = WidgetSchedule(timetable: active.timetable, holidays: active.holidays)
             let timeline = source.timeline(for: mode, at: now)
             let settings = configuration.effective(active.interface)
-            let layout = configuration.layout
+            let layout = configuration.weekLayout
             let entries = timeline.entries.map { item -> ScheduleWidgetEntry in
                 var entry = item
                 entry.interface = settings

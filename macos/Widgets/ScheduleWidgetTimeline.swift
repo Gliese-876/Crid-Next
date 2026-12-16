@@ -1,16 +1,10 @@
-import AppIntents
 import Foundation
 import WidgetKit
 
 enum ScheduleWidgetMode: String, Sendable { case week, today, next }
 
-enum WeekLayout: String, AppEnum {
+enum WeekLayout: String, CaseIterable {
     case automatic, rows, columns
-
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Layout"
-    static let caseDisplayRepresentations: [Self: DisplayRepresentation] = [
-        .automatic: "Automatic", .rows: "One day per row", .columns: "One day per column"
-    ]
 
     func usesColumns(width: CGFloat) -> Bool {
         switch self {
@@ -22,7 +16,7 @@ enum WeekLayout: String, AppEnum {
 }
 
 struct WidgetClass: Identifiable {
-    struct ID: Hashable {
+    struct ID: Hashable, Codable {
         let courseIndex: Int
         let lessonIndex: Int
     }

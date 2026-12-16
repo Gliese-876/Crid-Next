@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="54" viewBox="0 0 160 54" role="img" aria-labelledby="title">
+  <title id="title">Download Crid Next for Android, 2.3.1 AAB</title>
+  <style>
+    .surface { fill: #f4efff; stroke: #d9c9f6 }
+    .icon { stroke: #7348ac }
+    .name { fill: #3a245b }
+    .arch { fill: #604582 }
+    @media (prefers-color-scheme: dark) {
+      .surface { fill: #271d39; stroke: #513b70 }
+      .icon { stroke: #caa6ff }
+      .name { fill: #f5efff }
+      .arch { fill: #c4b2da }
+    }
+  </style>
+  <rect class="surface" x=".5" y=".5" width="159" height="53" rx="13"/>
+  <g class="icon" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m24 15 11 6v12l-11 6-11-6V21zm0 24V27l11-6m-22 0 11 6m-5.5-9 11 6v5"/>
+    <path d="M137 18.5v11m-4.5-4.5 4.5 4.5 4.5-4.5M130 32v1.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V32"/>
+  </g>
+  <g font-family="system-ui, -apple-system, sans-serif">
+    <text class="name" x="45" y="24" font-size="16" font-weight="620" letter-spacing="-.35">Android</text>
+    <text class="arch" x="45" y="40" font-size="12" font-weight="500">2.3.1 AAB</text>
+  </g>
+</svg>

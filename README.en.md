@@ -8,9 +8,9 @@ Crid Next stores timetables locally on Android and macOS. It imports class and e
 
 The [2.3.1 notes](docs/releases/v2.3.1.md) cover semester progress and overlapping classes on both platforms. New Mac widgets include a monthly calendar, free time and an exam countdown. The Android seven-day timetable can show each day in a row or column.
 
-## Version 2.3.0 downloads and requirements
+## Version 2.3.1 downloads and requirements
 
-[![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg)
+[![Download Android ARM64 APK](docs/assets/download-android.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-arm64-v8a.apk) [![Download macOS Apple silicon DMG](docs/assets/download-macos.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-arm64.dmg)
 
 The Mac disk images use ad hoc signatures and have not been notarized by Apple.
 
@@ -19,11 +19,11 @@ The Mac disk images use ad hoc signatures and have not been notarized by Apple.
 
 **Android 13 or later**
 
-[![Download Android Universal APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk) [![Download Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-armeabi-v7a.apk) [![Download Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-x86_64.apk) [![Download Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-x86.apk)
+[![Download Android Universal APK](docs/assets/download-android-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.apk) [![Download Android armeabi-v7a APK](docs/assets/download-android-armeabi-v7a.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-armeabi-v7a.apk) [![Download Android x86_64 APK](docs/assets/download-android-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-x86_64.apk) [![Download Android x86 APK](docs/assets/download-android-x86.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-x86.apk)
 
 **macOS 26 or later**
 
-[![Download macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-x86_64.dmg) [![Download macOS Universal DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-universal.dmg)
+[![Download macOS Intel DMG](docs/assets/download-macos-x86_64.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-x86_64.dmg) [![Download macOS Universal DMG](docs/assets/download-macos-universal.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-universal.dmg)
 
 </details>
 
@@ -34,33 +34,33 @@ The Mac disk images use ad hoc signatures and have not been notarized by Apple.
 
 Use 2.1.0 on Android 12. That version predates exam imports.
 
-[![Download Android 2.2.0 APK](docs/assets/download-apk-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![Download Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![Download Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
+[![Download Android 2.3.0 APK](docs/assets/download-apk-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk) [![Download Android 2.2.0 APK](docs/assets/download-apk-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.apk) [![Download Android 2.1.0 APK](docs/assets/download-apk-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.apk) [![Download Android 2.0.0 APK](docs/assets/download-apk-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.apk)
 
 **Store distribution (AAB)**
 
 App bundles are intended for store distribution. For direct installation, use an APK.
 
-[![Download Android 2.3.0 AAB](docs/assets/download-aab-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.aab) [![Download Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![Download Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![Download Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
+[![Download Android 2.3.1 AAB](docs/assets/download-aab-2.3.1.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.aab) [![Download Android 2.3.0 AAB](docs/assets/download-aab-2.3.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.aab) [![Download Android 2.2.0 AAB](docs/assets/download-aab-2.2.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.2.0/Crid-Next-2.2.0.aab) [![Download Android 2.1.0 AAB](docs/assets/download-aab-2.1.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.1.0/Crid-Next-2.1.0.aab) [![Download Android 2.0.0 AAB](docs/assets/download-aab-2.0.0.svg)](https://github.com/Gliese-876/Crid-Next/releases/download/v2.0.0/Crid-Next-2.0.0.aab)
 
 </details>
 
-[Release notes](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.3.0) · [Documentation](docs/README.md)
+[Release notes](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.3.1) · [Documentation](docs/README.md)
 
 ### Android 13 or later
 
-The [ARM64 APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-arm64-v8a.apk) is suitable for most phones and tablets. If the device architecture is unknown, use the [universal APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0.apk). You can install the update over version 2.2.0 or an earlier build of 2.3.0. See the [package guide](docs/releases/v2.3.0.md) for other architectures.
+The [ARM64 APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-arm64-v8a.apk) is suitable for most phones and tablets. If the device architecture is unknown, use the [universal APK](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1.apk). You can install this update over the official 2.3.0 release. See the [package guide](docs/releases/v2.3.1.md) for other architectures.
 
 Android 12 devices can use [2.1.0](https://github.com/Gliese-876/Crid-Next/releases/tag/v2.1.0) or its [Gitee mirror](https://gitee.com/gliese-876/crid-next/releases/tag/v2.1.0). This version predates exam imports.
 
 ### macOS 26 or later
 
-Use the [arm64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-arm64.dmg) for Apple silicon or the [x86_64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-x86_64.dmg) for Intel. The [universal disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.0/Crid-Next-2.3.0-macOS-universal.dmg) contains both architectures for deployment on different Mac models.
+Use the [arm64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-arm64.dmg) for Apple silicon or the [x86_64 disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-x86_64.dmg) for Intel. The [universal disk image](https://github.com/Gliese-876/Crid-Next/releases/download/v2.3.1/Crid-Next-2.3.1-macOS-universal.dmg) contains both architectures for deployment on different Mac models.
 
 See the [Mac guide](macos/README.md) for installation and first launch.
 
 ## Features
 
-[Imported exams](docs/考试导入与提醒.md) retain their published dates when a holiday moves a class. Both platforms highlight current classes and exams on the timetable and in widgets. [Release notes for 2.3.0](docs/releases/v2.3.0.md)
+[Imported exams](docs/考试导入与提醒.md) retain their published dates when a holiday moves a class. Both platforms highlight current classes and exams on the timetable and in widgets. [Release notes for 2.3.1](docs/releases/v2.3.1.md)
 
 On the Android timetable, swipe a short distance horizontally to change weeks. To switch pages, swipe across more than half the timetable or swipe with two fingers together. The left and right edges remain available for the system back gesture. The screenshots show the same week using fictional classes.
 

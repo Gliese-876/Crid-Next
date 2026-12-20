@@ -101,4 +101,6 @@ Gliese-876 负责 Android 版开发与项目维护。方缘负责[原生 macOS �
 
 [提交问题](https://github.com/Gliese-876/Crid-Next/issues)时，请注明平台、安装来源和复现步骤。上传课表前请[移除个人信息与隐藏元数据](tests/README.md)。代码贡献流程见[贡献指南](CONTRIBUTING.md)。
 
-原 Flutter 项目 [Crid](https://github.com/Gliese-876/Crid) 已归档，迁移时需重新导入课表。本项目中贡献者有权授权的原创部分采用 [MIT 许可](LICENSE)。第三方组件、商标和头像的使用范围见[许可说明](LICENSING.md)。
+原 Flutter 项目 [Crid](https://github.com/Gliese-876/Crid) 已归档，迁移时需重新导入课表。
+
+Crid Next 贡献者有权许可的原创内容采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。该许可允许商业使用，但不向第 2 条所列的 Anthropic 等主体授权。已发布版本仍适用各自随附的许可，第三方组件、商标和头像的使用范围见[许可说明](LICENSING.md)。

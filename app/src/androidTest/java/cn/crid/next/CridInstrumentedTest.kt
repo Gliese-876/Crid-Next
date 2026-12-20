@@ -376,7 +376,7 @@ class CridInstrumentedTest {
         )}
         compose.onNodeWithTag("course_conflict",useUnmergedTree=true).assertExists()
     }
-    @Test fun aboutPageShowsAuthorMitAndThirdPartyLicenses() {
+    @Test fun aboutPageShowsAuthorsProjectLicenseAndThirdPartyLicenses() {
         runBlocking {repository.update {it.copy(settings=it.settings.copy(theme=ThemeMode.DARK))}}
         compose.onNodeWithTag("nav_settings").performClick()
         compose.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("about_entry"))
@@ -393,7 +393,8 @@ class CridInstrumentedTest {
             .assertTextContains("方缘 (@Fangyuanz06)").assertHasClickAction()
         compose.onNodeWithTag("about_content").performScrollToNode(hasTestTag("about_license"))
         compose.onNodeWithTag("about_license").performClick()
-        compose.onNodeWithTag("about_license_text").assertTextContains("Permission is hereby granted",substring=true)
+        compose.onNodeWithTag("about_license_text").assertTextContains("LicenseRef-MITNC-1.0",substring=true)
+            .assertTextContains("NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS",substring=true)
         compose.onNodeWithTag("about_document_back").performClick()
         compose.onNodeWithTag("about_content").performScrollToNode(hasTestTag("about_notices"))
         compose.onNodeWithTag("about_notices").performClick()

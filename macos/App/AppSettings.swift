@@ -138,7 +138,7 @@ private struct AboutCrid: View {
                     Link("ChiHuchen", destination: URL(string: "https://github.com/ChiHuchen")!)
                 }
                 Link("Original Crid", destination: URL(string: "https://github.com/Gliese-876/Crid")!)
-                Button("MIT License…") { showLicense = true }
+                Button("MITNC-1.0 License…") { showLicense = true }
             }
         }
         .formStyle(.grouped)
@@ -150,7 +150,7 @@ private struct AboutCrid: View {
                        let license = try? String(contentsOf: url, encoding: .utf8) {
                         Text(verbatim: license).textSelection(.enabled)
                     } else {
-                        Link("MIT License", destination: URL(string: "https://github.com/Gliese-876/Crid-Next/blob/main/LICENSE")!)
+                        Link("MITNC-1.0 License", destination: URL(string: "https://github.com/Gliese-876/Crid-Next/blob/main/LICENSE")!)
                     }
                 }
                 Button("Done") { showLicense = false }.keyboardShortcut(.defaultAction)

@@ -1,10 +1,9 @@
 Crid Next third-party notices
 =============================
 
-The project MIT license covers original work that the contributors can license.
-The Android distribution also includes the software and assets below. Each
-component retains its own rights and license. See LICENSING.md in the source
-repository for the scope of the project license.
+The MIT + NO CLAUDE License (MITNC-1.0) covers original work that Crid Next
+contributors have the right to license. The software and assets listed below
+retain their own terms. See LICENSING.md for the scope of the project license.
 
 Android libraries
 -----------------
@@ -72,7 +71,7 @@ https://github.com/ChiHuchen
 Local copies identify the project authors and acknowledged contributors. Copyright and
 other applicable rights belong to their respective rightsholders, who are not
 necessarily the account holders. Public availability is not an MIT, CC0 or other
-open license. These images are excluded from Crid Next's MIT grant. The recorded
+open license. These images are excluded from the project license. The recorded
 sources do not establish additional open-license permission from the image
 rightsholders. Reuse requires authorization or another legal basis.
 File and source records: docs/assets/ATTRIBUTION.md.
@@ -82,5 +81,5 @@ Full texts
 
 The file app/src/main/assets/licenses/THIRD_PARTY_NOTICES.txt contains this
 index and the full Apache 2.0, LGPL 2.1, jsoup MIT and CC0 texts. The Android
-app also includes the project MIT license. Development-only test tools are
+app also includes the project license. Development-only test tools are
 excluded from the production app.

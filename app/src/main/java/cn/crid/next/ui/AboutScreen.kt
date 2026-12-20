@@ -31,6 +31,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import cn.crid.next.R
 
+private const val PROJECT_LICENSE_FILE = "PROJECT_LICENSE.txt"
+
 @Composable
 internal fun AboutSettingsEntry(text: UiText, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(onClick = hapticClick(onClick), modifier = modifier.fillMaxWidth().testTag("about_entry"),
@@ -69,6 +71,7 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
     var document by rememberSaveable { mutableStateOf<String?>(null) }
+    val projectLicenseTitle = text.t("MITNC-1.0 许可协议", "MITNC-1.0 License", "MITNC-1.0 授權條款")
     val licenseOrigin = rememberModalOrigin()
     val noticesOrigin = rememberModalOrigin()
     var documentOrigin by remember { mutableStateOf<ModalOrigin?>(null) }
@@ -143,9 +146,9 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
                             text.t("最初的课格项目", "The original Crid project", "最初的課格專案"), "open",
                             onClick = { openLink(AboutProjectLinks.ORIGINAL_CRID) }, modifier = Modifier.testTag("about_original_project"))
                         AboutDivider()
-                        AboutRow("code", text.t("MIT 开源协议", "MIT License", "MIT 開源協議"),
+                        AboutRow("code", projectLicenseTitle,
                             text.t("本项目原创内容", "Original project content", "本專案原創內容"), "next",
-                            onClick = { licenseOrigin.capture(); documentOrigin = licenseOrigin; document = "MIT.txt" },
+                            onClick = { licenseOrigin.capture(); documentOrigin = licenseOrigin; document = PROJECT_LICENSE_FILE },
                             modifier = Modifier.testTag("about_license").modalOrigin(licenseOrigin))
                         AboutDivider()
                         AboutRow("thanks", text.t("第三方许可", "Third-party licenses", "第三方授權"),
@@ -165,7 +168,7 @@ internal fun AboutScreen(text: UiText, onBack: () -> Unit) {
         }
     }
     document?.let { filename ->
-        val title = if (filename == "MIT.txt") text.t("MIT 开源协议", "MIT License", "MIT 開源協議")
+        val title = if (filename == PROJECT_LICENSE_FILE) projectLicenseTitle
         else text.t("第三方许可", "Third-party licenses", "第三方授權")
         AboutDocumentDialog(filename, title, text, documentOrigin) { document = null }
     }
@@ -277,7 +280,7 @@ private fun AboutDocumentDialog(filename: String, title: String, text: UiText, o
                     contentPadding = PaddingValues(start = 24.dp, end = 24.dp,
                         top = 24.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    if (filename == "MIT.txt") item {
+                    if (filename == PROJECT_LICENSE_FILE) item {
                         Surface(modifier = Modifier.fillMaxWidth().testTag("about_license_scope_card"),
                             shape = appCardShape(), color = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
@@ -289,9 +292,9 @@ private fun AboutDocumentDialog(filename: String, title: String, text: UiText, o
                                         fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).semantics { heading() })
                                 }
                                 Text(text.t(
-                                    "MIT 适用于本项目有权许可的原创代码、文档与资源。第三方组件和素材另依其许可及权利声明。",
-                                    "MIT covers original code, documentation and assets this project has the right to license. Third-party components and assets retain their own licenses and rights notices.",
-                                    "MIT 適用於本專案有權授權的原創程式碼、文件與資源。第三方元件與素材另依其授權及權利聲明。",
+                                    "MITNC-1.0 适用于本项目有权许可的原创内容，但不向第 2 条所列的 Anthropic 等主体授权。第三方组件和素材沿用各自的许可。",
+                                    "MITNC-1.0 covers original work the project can license but excludes Anthropic and the other parties defined in Section 2. Third-party components and assets retain their own licenses.",
+                                    "MITNC-1.0 適用於本專案有權授權的原創內容，但不授權給第 2 條所列的 Anthropic 等對象。第三方元件與素材沿用各自的授權條款。",
                                 ), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("about_license_scope"))
                             }
                         }

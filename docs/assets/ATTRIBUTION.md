@@ -26,4 +26,4 @@ The Android credits use local WebP copies of the following avatars, retrieved on
 | [Fangyuanz06](https://github.com/Fangyuanz06) | [GitHub avatar](https://avatars.githubusercontent.com/u/27119657?v=4&s=128) | [avatar_fangyuanz06.webp](../../app/src/main/res/drawable-nodpi/avatar_fangyuanz06.webp) |
 | [ChiHuchen](https://github.com/ChiHuchen) | [GitHub avatar](https://avatars.githubusercontent.com/u/298964630?v=4&s=128) | [avatar_chihuchen.webp](../../app/src/main/res/drawable-nodpi/avatar_chihuchen.webp) |
 
-The project’s MIT license excludes these images. The records above do not establish an open license for the underlying works. Reuse or redistribution requires appropriate permission or another applicable legal basis, including consideration of privacy and personality rights.
+The [project license](../../LICENSE) excludes these images. The records above do not establish an open license for the underlying works. Reuse or redistribution requires appropriate permission or another applicable legal basis, including consideration of privacy and personality rights.

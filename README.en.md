@@ -101,4 +101,6 @@ Gliese-876 develops the Android app and maintains the project. Fangyuanz06 devel
 
 When [reporting a problem](https://github.com/Gliese-876/Crid-Next/issues), include the platform, build source and steps to reproduce it. [Remove personal data and hidden metadata](tests/README.md) before sharing a file. For code changes, start with the [contributing guide](CONTRIBUTING.md).
 
-The original Flutter project [Crid](https://github.com/Gliese-876/Crid) is archived. To migrate, import a fresh timetable from the portal. The [MIT License](LICENSE) covers original work that Crid Next contributors have the right to license. See [licensing scope](LICENSING.md) for dependencies, trademarks and profile images.
+The original Flutter project [Crid](https://github.com/Gliese-876/Crid) is archived. To migrate, import a fresh timetable from the portal.
+
+The [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) covers original work that Crid Next contributors have the right to license. It permits commercial use but excludes Anthropic and the other parties defined in Section 2. Earlier releases retain the licenses they shipped with. See [licensing scope](LICENSING.md#licensing-scope) for dependencies, trademarks and profile images.

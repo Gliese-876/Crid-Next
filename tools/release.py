@@ -126,9 +126,16 @@ def inspect_pair(tools, apk, aab, mapping, root, config):
             manifest.writestr(Path(name).name, bundle.read(name))
     verify_identity(tools / "aapt2", proto, config)
     app, bundle = payload(apk), payload(aab)
-    for name, filename in (("MIT.txt", "LICENSE"), ("THIRD_PARTY_NOTICES.txt", NOTICES)):
+    # Use the asset name from the selected --commit, including older MIT releases.
+    project_license = "PROJECT_LICENSE.txt"
+    if (root / NOTICES).with_name(project_license).is_file():
+        old_key = "assets/licenses/MIT.txt"
+        require(old_key not in app and "base/" + old_key not in bundle, "Stale MIT.txt in release.")
+    else:
+        project_license = "MIT.txt"
+    for name, filename in ((project_license, "LICENSE"), ("THIRD_PARTY_NOTICES.txt", NOTICES)):
         key = "assets/licenses/" + name
-        require(bundle["base/" + key] == app[key] == digest(root / filename), f"License mismatch: {name}.")
+        require(bundle.get("base/" + key) == app.get(key) == digest(root / filename), f"License mismatch: {name}.")
     dex = {k: h for k, h in app.items() if k.endswith(".dex")}
     require(dex and dex == {k.removeprefix("base/dex/"): h for k, h in bundle.items() if k.endswith(".dex")},
             "The APK and bundle have different compiled code.")
